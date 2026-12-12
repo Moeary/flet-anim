@@ -2,9 +2,8 @@
 
 import os
 import sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
-import glfw
 import numpy as np
 from OpenGL import GL
 
@@ -95,8 +94,19 @@ class Surface:
 @contextmanager
 def open_surface(width: int, height: int, backend: str):
     if sys.platform == "darwin":
-        glfw.init_hint(glfw.COCOA_MENUBAR, glfw.FALSE)
-        glfw.init_hint(glfw.COCOA_CHDIR_RESOURCES, glfw.FALSE)
+        from ._cgl import current_context
+
+        # Apple provides GLSL 120 in the legacy profile. Spine uses GLSL 330.
+        legacy = backend == "live2d"
+        with (
+            current_context(legacy=legacy),
+            closing(Surface(width, height, legacy=legacy)) as target,
+        ):
+            yield target
+        return
+
+    import glfw
+
     if not glfw.init():
         raise RuntimeError(
             "GLFW could not open a desktop display. On Linux check DISPLAY, XWayland or Xvfb."
@@ -107,15 +117,10 @@ def open_surface(width: int, height: int, backend: str):
         # unmapped windows. Keep the default back buffer on Linux.
         if sys.platform != "linux":
             glfw.window_hint(glfw.DOUBLEBUFFER, glfw.FALSE)
-        # Request a context per engine. Apple's compatibility context stops at
-        # GL 2.1, while its core profiles reject the Cubism 1.1.1 GLSL 120 shaders.
-        legacy = backend == "live2d" and sys.platform == "darwin"
         if backend == "spine":
             glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR, 3)
             glfw.window_hint(glfw.CONTEXT_VERSION_MINOR, 3)
             glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
-            if sys.platform == "darwin":
-                glfw.window_hint(glfw.OPENGL_FORWARD_COMPAT, glfw.TRUE)
         if sys.platform.startswith("linux") and os.getenv("PYOPENGL_PLATFORM") == "egl":
             glfw.window_hint(glfw.CONTEXT_CREATION_API, glfw.EGL_CONTEXT_API)
         window = glfw.create_window(32, 32, "FletAnim offscreen", None, None)
@@ -125,11 +130,8 @@ def open_surface(width: int, height: int, backend: str):
             )
         try:
             glfw.make_context_current(window)
-            surface = Surface(width, height, legacy=legacy)
-            try:
+            with closing(Surface(width, height)) as surface:
                 yield surface
-            finally:
-                surface.close()
         finally:
             glfw.destroy_window(window)
     finally:

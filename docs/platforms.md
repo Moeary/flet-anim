@@ -29,7 +29,7 @@ pixi run --locked demo
 
 上游 [live2d-py 1.1.1](https://pypi.org/project/live2d-py/1.1.1/#files) 的 macOS 文件名中有 universal2。检查其中的 `_live2d.so` 得到 arm64 单架构和最低 macOS 26。Intel 环境不选择这个二进制。较旧的 Apple Silicon 系统可在独立 venv 运行 `python -m pip install -e ".[spine,lottie]" "flet[desktop]==1.1.4"`，先验证其他组件。此路径没有覆盖所有旧版 macOS。
 
-[GLFW 在 macOS 的限制](https://www.glfw.org/docs/latest/compat_guide.html)要求区分 OpenGL 上下文。Spine 使用 3.3 Core，Live2D 1.1.1 的 GLSL 120 着色器使用兼容上下文和 EXT 帧缓冲。本地构建关闭上游附加调试回调，在仅有 EXT 入口时补齐帧缓冲函数映射。应用打包要求见 [Flet macOS 构建说明](https://flet.dev/docs/publish/macos/)。
+[GLFW 在 macOS 的限制](https://www.glfw.org/docs/latest/compat_guide.html)要求区分 OpenGL 上下文。Spine 在 macOS 上使用 4.1 Core，Live2D 1.1.1 的 GLSL 120 着色器使用兼容上下文和 EXT 帧缓冲。通过 [CGL](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGL-MacProgGuide/opengl_pixelformats/opengl_pixelformats.html) 直接创建离屏上下文，先尝试硬件加速，虚拟机可使用系统的软件渲染器。本地构建关闭上游附加调试回调，在仅有 EXT 入口时补齐帧缓冲函数映射。应用打包要求见 [Flet macOS 构建说明](https://flet.dev/docs/publish/macos/)。
 
 ## Windows
 
@@ -51,7 +51,7 @@ Ubuntu 24.04 图形环境可用下列命令安装依赖，其他发行版请按�
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 xvfb xauth dbus-x11
+sudo apt-get install -y build-essential cmake libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 xvfb xauth dbus-x11
 pixi install --locked
 pixi run --locked native
 pixi run --locked doctor --probe
