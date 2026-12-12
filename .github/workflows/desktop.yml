@@ -62,13 +62,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
       - name: Install the extension and tools
         run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff
-      - name: Build Live2D for the macOS OpenGL compatibility context
+      - name: Install the locked macOS environment
         if: runner.os == 'macOS'
-        run: |
-          uname -m
-          sw_vers
-          python -m flet_anim build-live2d --jobs 3
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.86.0
+          locked: true
+          cache: false
+      - name: Run the Apple Silicon verification script with Pixi
+        if: runner.os == 'macOS'
+        run: bash scripts/verify_mac.sh
       - name: Build all four official Spine runtime families
+        if: runner.os != 'macOS'
         run: python -m flet_anim build-spine all --jobs 3
       - name: Check code style
         run: python -m ruff check src scripts examples tests hatch_build.py

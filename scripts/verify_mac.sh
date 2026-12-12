@@ -16,10 +16,10 @@ if [[ "$(uname -m)" = "arm64" && "$(sw_vers -productVersion | cut -d. -f1)" -lt 
     exit 1
 fi
 xcrun --find clang++ >/dev/null || { echo "Xcode Command Line Tools are required." >&2; exit 1; }
-command -v cmake >/dev/null || { echo "Install CMake 3.26+ before running this script." >&2; exit 1; }
 pixi install --locked
-pixi run --locked native
-pixi run --locked python -m flet_anim build-live2d
+pixi run --locked cmake --version
+pixi run --locked native --jobs 3
+pixi run --locked python -m flet_anim build-live2d --jobs 3
 pixi run --locked doctor --probe --strict
 export REQUIRE_SPINE=1
 pixi run --locked test

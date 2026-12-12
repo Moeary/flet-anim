@@ -36,6 +36,13 @@ pyyaml = ">=6"
 packaging = ">=24"
 flet-cli = "==1.1.4"
 
+# Keep the Mac verification path reproducible with Pixi + Xcode CLI tools.
+[feature.desktop.target.mac-arm64.pypi-dependencies]
+cmake = ">=3.26,<4"
+
+[feature.desktop.target.mac-intel.pypi-dependencies]
+cmake = ">=3.26,<4"
+
 [feature.py311.dependencies]
 python = "3.11.*"
 [feature.py312.dependencies]

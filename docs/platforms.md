@@ -16,7 +16,7 @@ FletAnim 0.3 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 
 ## macOS
 
-准备 Git、[Pixi](https://pixi.prefix.dev/)、Xcode Command Line Tools 和 CMake 3.26 或更高版本。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
+准备 Git、[Pixi](https://pixi.prefix.dev/)、Xcode Command Line Tools。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
 
 ```bash
 git clone https://github.com/Moeary/flet-anim.git

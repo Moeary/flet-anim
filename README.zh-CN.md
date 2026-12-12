@@ -8,7 +8,7 @@
 
 ## 从源码开始
 
-M 系列 Mac、macOS 26 及以上，请先安装 Pixi、CMake 3.26+ 和 Xcode Command Line Tools。在图形桌面的终端中运行以下命令。私有仓库需要登录有访问权限的 GitHub 账号。
+M 系列 Mac、macOS 26 及以上，请先安装 Pixi 和 Xcode Command Line Tools。Mac 默认 Pixi 环境已锁定 CMake 3.31.10。在图形桌面的终端中运行以下命令。私有仓库需要登录有访问权限的 GitHub 账号。
 
 ```bash
 git clone https://github.com/Moeary/flet-anim.git

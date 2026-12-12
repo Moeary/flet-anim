@@ -10,7 +10,7 @@ Interactive Live2D and Spine players for Flet, with a shared playback API for sp
 
 This is a desktop development preview. The repository targets Windows, macOS and Linux with CPython 3.11–3.14 and Flet 1.1.4. No external Flet animation packages are needed. FletAnim has not been published to PyPI.
 
-For **Apple Silicon with macOS 26 or later**, install Pixi, CMake 3.26+ and the Xcode Command Line Tools, then run `bash scripts/verify_mac.sh` from a graphical login. For other platforms see the [setup and verification guide](docs/platforms.md).
+For **Apple Silicon with macOS 26 or later**, install Pixi and the Xcode Command Line Tools, then run `bash scripts/verify_mac.sh` from a graphical login. For other platforms see the [setup and verification guide](docs/platforms.md).
 
 To try an included animation from a source checkout on any supported desktop, use a fresh virtual environment.
 
