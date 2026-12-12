@@ -1,0 +1,104 @@
+"""Live2D contract tests independent of proprietary model assets."""
+
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from flet_anim import Live2D
+from flet_anim.live2d.renderer import Renderer, _interaction_info
+
+
+def test_lip_sync_uses_model_groups_and_named_areas():
+    settings = {
+        "Groups": [
+            {"Target": "Parameter", "Name": "EyeBlink", "Ids": ["Eyes"]},
+            {"Target": "Parameter", "Name": "LipSync", "Ids": ["Jaw", "Jaw", "Unknown"]},
+        ],
+        "HitAreas": [{"Name": "Head"}, None, {"Name": "Head"}, {"Name": "Body"}],
+    }
+    info = _interaction_info(settings, ["Eyes", "Jaw", "ParamMouthOpenY"])
+    assert info == {"lip_sync_ids": ["Jaw"], "hit_areas": ["Head", "Body"]}
+    legacy = _interaction_info({"hit_areas": [{"name": "Face"}]}, ["PARAM_MOUTH_OPEN_Y"])
+    assert legacy == {"lip_sync_ids": ["PARAM_MOUTH_OPEN_Y"], "hit_areas": ["Face"]}
+
+
+def test_pose_commands_coalesce_and_validate_before_queueing():
+    control = Live2D("test.json", lip_sync_ids=["jaw", "jaw"])
+    assert control.session().options["lip_sync_ids"] == ["jaw"]
+    control.set_parameters({"x": 0.1, "y": None})
+    control.set_parameters({"x": 0.6})
+    control.set_lip_sync(0.2)
+    control.set_lip_sync(0.7)
+    with pytest.raises(ValueError):
+        control.set_parameters({"x": 0.2, "y": float("nan")})
+    assert control._take_commands() == [
+        ("parameter", "x", 0.6),
+        ("parameter", "y", None),
+        ("lip_sync", 0.7),
+    ]
+    control.set_lip_sync(1)
+    control.set_parameter("x", 0.3)
+    control.reset_parameters()
+    control.set_expression("smile", duration=0.5)
+    assert control._take_commands() == [("reset_parameters",), ("expression", "smile", 0.5)]
+    with pytest.raises(ValueError):
+        Live2D("test.json", lip_sync_ids="jaw")
+    with pytest.raises(ValueError):
+        control.set_lip_sync(1.001)
+    with pytest.raises(ValueError):
+        control.set_expression(None, duration=0.5)
+
+
+def make_sdk():
+    model = Mock()
+    model.GetParamIds.return_value = ["Jaw"]
+    model.GetParamMinByIndex.return_value = -1
+    model.GetParamMaxByIndex.return_value = 1
+    model.GetParamDefaultByIndex.return_value = 0
+    model.GetExpressions.return_value = ["Smile"]
+    model.GetMotionGroups.return_value = {"Idle": 1}
+    model.GetPartIds.return_value = []
+    model.IsMotionFinished.return_value = False
+    model.IsAreaHit.side_effect = lambda name, *_: name == "Body"
+    return SimpleNamespace(Model=lambda: model, __version__="fixture"), model
+
+
+def test_temporary_expression_lip_sync_precedence_and_loops(tmp_path):
+    src = tmp_path / "fixture.json"
+    src.write_text(json.dumps({"HitAreas": [{"Name": "Head"}, {"Name": "Body"}]}))
+    sdk, model = make_sdk()
+    engine = Renderer(32, 32, src=src, sdk=sdk, lip_sync_ids=["Jaw"])
+    engine.command("expression", "Smile", 0.75)
+    model.SetExpression.assert_called_once_with("Smile", 750)
+    engine.command("lip_sync", 0.75)
+    assert engine.draw(0)["parameters"] == {"Jaw": 0.5}
+    model.SetParamById.assert_called_with("Jaw", 0.5, 1.0)
+    engine.command("parameter", "Jaw", 2)
+    assert engine.draw(0)["parameters"] == {"Jaw": 1}
+    engine.command("parameter", "Jaw", None)
+    assert engine.draw(0)["parameters"] == {"Jaw": 0.5}
+    engine.command("lip_sync", None)
+    assert engine.draw(0)["parameters"] == {}
+    assert engine.command("hit", 0, 0)["areas"] == ["Body"]
+    engine.command("motion", "Idle", 0, True)
+    model.IsMotionFinished.return_value = True
+    assert engine.draw(0.3)["iterations"] == 1
+    next_loop = engine.draw(0.2)
+    assert next_loop["iterations"] == 2 and next_loop["time"] == pytest.approx(0.2)
+    engine.command("stop_motion")
+    assert engine.draw(0)["iterations"] == 0
+    engine.close()
+
+
+def test_no_mouth_parameter_fails_explicitly(tmp_path):
+    src = tmp_path / "fixture.json"
+    src.write_text("{}")
+    sdk, _ = make_sdk()
+    engine = Renderer(32, 32, src=src, sdk=sdk)
+    with pytest.raises(ValueError, match="No lip sync"):
+        engine.command("lip_sync", 0.4)
+    engine.close()
+    with pytest.raises(ValueError, match="Unknown lip sync"):
+        Renderer(32, 32, src=src, sdk=sdk, lip_sync_ids=["missing"])

@@ -2,6 +2,7 @@
 
 ## 0.3.0 · Desktop preview
 
+- Support Live2D named hit areas, grouped parameter changes, normalized lip sync inputs, temporary expressions and motion replay counts.
 - Add Spine animation queues, crossfades, overlay tracks, animation-change events and ABI 2 bridges for 3.8, 4.0, 4.1 and 4.2. Rebuild cached bridges after upgrading.
 - Keep a real-time clock at low FPS, freeze hidden playback and report progress and loop counts. Await acknowledged poses with `flush()`.
 - Honor the player's loop setting during GIF, APNG and WebP export. Allow an explicit loop override.

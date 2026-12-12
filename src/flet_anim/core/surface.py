@@ -71,6 +71,7 @@ class Surface:
         self._bind(GL.GL_FRAMEBUFFER, self.fbo)
         GL.glViewport(0, 0, self.width, self.height)
         GL.glDisable(GL.GL_SCISSOR_TEST)
+        GL.glDisable(GL.GL_DITHER)
         GL.glColorMask(True, True, True, True)
         GL.glClearColor(0, 0, 0, 0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT | GL.GL_STENCIL_BUFFER_BIT)

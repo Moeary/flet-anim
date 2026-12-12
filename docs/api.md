@@ -47,7 +47,7 @@ particles = anim.SpriteSheet("particles.png", frame_size=(64, 64), frame_rate=12
 | `on_ready` | None | 首帧经客户端确认后触发，数据是模型信息 |
 | `on_hit` | None | 点击结果，坐标为物理像素，左上角是原点 |
 | `on_error` | None | 加载或控制指令错误说明 |
-| `on_loop` | None | 有限时间轴一次更新跨过循环时调用一次。状态中的 `loops_crossed` 是本帧跨过的次数 |
+| `on_loop` | None | 有限时间轴一次更新跨过循环时调用一次。状态中的 `loops_crossed` 是本帧跨过的次数。Live2D 只统计 SDK 报告结束并由本库重播的动作 |
 | `on_complete` | None | 非循环的有限时间轴播放结束，返回当帧状态。Live2D 使用动作回调 |
 
 同步与异步处理器都接收 `AnimationEvent`。`event.control` 是播放器，`event.data` 是事件数据。若回调修改其他 Flet 控件，调用 `page.update()` 显示变更。
@@ -77,9 +77,11 @@ actor.set_parameter("ParamAngleX", None)
 ```
 
 - `info["motions"]` 提供组名和动作数。使用 `play_motion(group, index=0, loop=False)`、`stop_motion()`，或在构造时传入 `motion=(group, index)`。动作结束原因见回调的 `reason`，可能是 `finished`、`stopped` 或 `replaced`。
-- `set_expression(name)` 切换表情，传入 None 重置。`set_parameter(name, value)` 约束参数至模型范围，None 释放覆盖。`reset_parameters()` 清除覆盖。
+- `set_expression(name, duration=None)` 切换表情。传入秒数启用临时表情，例如 `actor.set_expression("smile", duration=0.8)`。传入 `None` 重置。
+- `set_parameter(name, value)` 在模型允许范围内覆盖参数，None 释放。可用 `actor.set_parameters({"ParamAngleX": 8, "ParamAngleY": -4})` 在同一帧提交多个参数。覆盖在动作和物理更新后、绘制前应用，释放后恢复模型自行计算的姿态。`reset_parameters()` 清除参数和口型覆盖。
+- `set_lip_sync(level)` 将外部提供的 0 至 1 数值映射到模型的口型参数范围，None 释放。不会自动读取音频。优先使用模型的 LipSync 参数组，其次查找 `ParamMouthOpenY` 或 `PARAM_MOUTH_OPEN_Y`。可通过 `Live2D(path, lip_sync_ids=["ParamMouthOpen"])` 指定自定义通道。同一参数的显式覆盖优先于口型。查看 `info["lip_sync_ids"]` 和 `state["parameters"]` 确认目标。
 - `set_part_opacity(name, value)` 调节 Cubism Part 的透明度，值为 0 至 1，None 释放覆盖。这与旧项目的单 ArtMesh 着色器补丁是两种不同的能力。
-- `set_auto_blink(enabled)`、`set_auto_breath(enabled)` 控制自动行为。命中数据提供 `parts` 和 `drawables`。不执行 ViewerEX 的自定义脚本。
+- `set_auto_blink(enabled)`、`set_auto_breath(enabled)` 控制自动行为。命中数据提供 `parts`、`drawables` 和模型命名区域 `areas`。`info["hit_areas"]` 列出已定义的区域名称。不执行 ViewerEX 的自定义脚本。
 
 ### Spine 和 DragonBones
 

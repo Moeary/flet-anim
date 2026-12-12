@@ -113,7 +113,7 @@ def test_overlay_validation():
 
 
 @pytest.mark.parametrize("family", ["3.8", "4.0", "4.1", "4.2"])
-async def test_spine_tracks_queue_and_mix(tmp_path, family):
+async def test_spine_tracks_queue_and_mix(tmp_path, family, assert_same_pose):
     from examples.make_sample import generate
 
     if not anim.available("spine", family=family):
@@ -139,7 +139,7 @@ async def test_spine_tracks_queue_and_mix(tmp_path, family):
         )
         no_overlay = await session.frame(0, ("overlay", 1, None, False, 0, 1))
         assert no_overlay.state["overlays"] == {}
-        assert no_overlay.pixels == base.pixels
+        assert_same_pose(no_overlay, base)
         failure = await session.frame(0, ("animation", "missing", True))
         assert failure.state["loop"] is False and failure.events[0][0] == "error"
         await session.frame(0, ("queue", "idle", True, 0.1), ("clear_queue",))

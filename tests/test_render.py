@@ -20,7 +20,7 @@ def require(family):
 
 
 @pytest.mark.parametrize("family", list(PINS))
-async def test_render_animation_skin_seek_and_hit(tmp_path, family):
+async def test_render_animation_skin_seek_and_hit(tmp_path, family, assert_same_pose):
     require(family)
     view = Spine(generate(tmp_path / "样例", family), width=384, height=384, fit=0.74)
     session = view.session()
@@ -34,13 +34,14 @@ async def test_render_animation_skin_seek_and_hit(tmp_path, family):
         changed = await s.frame(0.4)
         assert changed.pixels != first.pixels
         reset = await s.frame(0, ("seek", 0))
-        assert reset.pixels == first.pixels
+        assert reset.state["time"] == 0
+        assert_same_pose(reset, first)
         hidden = await s.frame(0, ("hit", 192, 120), ("slot", "slot-body", False))
         assert hidden.state["vertices"] == 102
         assert hidden.events[0][1]["slot"] == "slot-body"
         restored = await s.frame(0, ("hit", 192, 120), ("slot", "slot-body", True))
         assert restored.events[0][1]["slot"] is None
-        assert restored.pixels == first.pixels
+        assert_same_pose(restored, first)
         pink = await s.frame(0, ("skin", "peach"))
         assert pink.pixels != first.pixels
         assert pink.image().getpixel((192, 100))[0] > first.image().getpixel((192, 100))[0]
@@ -92,7 +93,13 @@ async def test_user_live2d_model():
         assert frame.image().getbbox() is not None
         next_frame = await s.frame(0.1, ("drag", 190, 200), ("hit", 192, 224), ("view", 0.7, 0, 0))
         assert next_frame.events[0][0] == "hit"
+        assert set(next_frame.events[0][1]["areas"]) <= set(s.info["hit_areas"])
         assert next_frame.pixels != frame.pixels
+        if s.info["lip_sync_ids"]:
+            pose = await s.frame(0, ("lip_sync", 0.5))
+            assert pose.state["lip_sync"] == 0.5
+            assert set(pose.state["parameters"]) == set(s.info["lip_sync_ids"])
+            assert not (await s.frame(0, ("lip_sync", None))).state["parameters"]
         if s.info["motions"]:
             key = next(k for k, n in s.info["motions"].items() if n > 0)
             result = await s.frame(0.05, ("motion", key, 0, False))
