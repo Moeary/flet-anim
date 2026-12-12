@@ -1,0 +1,6 @@
+Flet Rive 1.1.4 — Flet contributors, Apache License 2.0
+The unmodified Flutter files in this directory come from
+https://pypi.org/project/flet-rive/1.1.4/
+Wheel SHA-256 e30c1e006d6cc4bc66ec15e3f973c098fc021207fc0b7671b51626f784197675
+They register Rive in built applications. No external flet-rive Python package is required.
+See LICENSE and https://github.com/flet-dev/flet/tree/v1.1.4/sdk/python/packages/flet-rive

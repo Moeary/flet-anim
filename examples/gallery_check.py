@@ -1,0 +1,123 @@
+"""Run the actual studio and verify a moving image in every bundled example."""
+
+import asyncio
+import io
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+
+import flet as ft
+from PIL import Image, ImageChops
+from studio import LIBRARY, Studio
+
+import flet_anim as anim
+
+success = False
+
+
+async def _poll(studio, condition):
+    async with asyncio.timeout(float(os.getenv("FLET_ANIM_TEST_TIMEOUT", "25"))):
+        while not condition():
+            if studio.error_box.visible:
+                raise RuntimeError(studio.error.value)
+            await asyncio.sleep(0.04)
+
+
+async def _capture(view):
+    image = Image.open(io.BytesIO(await view.capture(pixel_ratio=1))).convert("RGB")
+    w, h = image.size
+    # Exclude changing counters, timeline, status text and the controls.
+    return image.crop((55, 160, w - 390, h - 140))
+
+
+async def main(page):
+    global success
+    report = {}
+    try:
+        page.window.opacity = 0
+        page.window.visible = False
+        page.window.skip_task_bar = True
+        page.window.top = page.window.left = -11500
+        app = Studio(page)
+        view = ft.Screenshot(content=app.root, expand=True)
+        page.add(view)
+        await asyncio.sleep(0.4)
+        page.window.visible = True
+        page.update()
+        samples = LIBRARY.copy()
+        if os.environ.get("LIVE2D_MODEL"):
+            samples["Live2D"] = Path(os.environ["LIVE2D_MODEL"])
+        if os.environ.get("SPINE_MODEL"):
+            samples["Spine binary"] = Path(os.environ["SPINE_MODEL"])
+        for name, path in samples.items():
+            print(f"Testing {name}", flush=True)
+            app.load(path, os.getenv("SPINE_ATLAS") if name == "Spine binary" else None)
+            if app.error_box.visible:
+                raise RuntimeError(app.error.value)
+            control = app.current
+            if isinstance(control, anim.Rive):
+                await asyncio.sleep(1.1)
+                first = await _capture(view)
+                await asyncio.sleep(0.36)
+                second = await _capture(view)
+                control.pause()
+            else:
+                await _poll(app, lambda c=control: c.frames_rendered >= 2 or c.last_error)
+                if control.last_error:
+                    raise RuntimeError(control.last_error)
+                control.pause()
+                if hasattr(control, "seek"):
+                    control.seek(0.0)
+                await control.flush()
+                # RawImage acknowledges the data before Flutter composites the next scene.
+                await asyncio.sleep(0.12)
+                first = await _capture(view)
+                if isinstance(control, anim.Live2D):
+                    control.set_view(0.68, x=0.18)
+                else:
+                    control.seek(0.272)
+                    if name == "Spine binary":
+                        control.set_view(0.8, x=0.13)
+                await control.flush()
+                await asyncio.sleep(0.12)
+                second = await _capture(view)
+                if control.last_error:
+                    raise RuntimeError(control.last_error)
+                if not control.snapshot().getbbox():
+                    raise AssertionError(f"Empty buffer: {name}")
+            if not (await control.capture()).getbbox():
+                raise AssertionError(f"Control capture failed: {name}")
+            delta = ImageChops.difference(first, second).convert("L")
+            changed = sum(delta.histogram()[16:])
+            report[name] = changed
+            if changed < 100:
+                raise AssertionError(f"No visible motion in {name}: {changed} pixels")
+            if isinstance(control, anim.Rive):
+                await asyncio.sleep(0.3)
+                paused = await _capture(view)
+                await asyncio.sleep(0.25)
+                still = await _capture(view)
+                if sum(ImageChops.difference(paused, still).convert("L").histogram()[16:]) > 100:
+                    raise AssertionError("Rive did not pause")
+                control.resume()
+        success = True
+        print("GALLERY PASSED", report, flush=True)
+    except Exception:
+        report["error"] = traceback.format_exc()
+        traceback.print_exc()
+    finally:
+        if os.getenv("FLET_ANIM_GALLERY_CHECK"):
+            Path(os.environ["FLET_ANIM_GALLERY_CHECK"]).write_text(
+                json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
+            )
+        page.controls.clear()
+        page.update()
+        await asyncio.sleep(0.6)
+        await page.window.destroy()
+
+
+if __name__ == "__main__":
+    ft.run(main, view=ft.AppView.FLET_APP_HIDDEN)
+    sys.exit(0 if success else 1)

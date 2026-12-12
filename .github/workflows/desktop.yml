@@ -1,0 +1,104 @@
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} · CPython 3.13
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      FLET_SPINE_HOME: ${{ github.workspace }}/.native
+      REQUIRE_SPINE: "1"
+      FLET_ANIM_LIVE2D_HOME: ${{ github.workspace }}/.native/live2d-host
+      FLET_ANIM_TEST_TIMEOUT: "45"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Set up Linux desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11
+          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
+          echo "GDK_BACKEND=x11" >> "$GITHUB_ENV"
+          echo "DISPLAY=:97" >> "$GITHUB_ENV"
+          Xvfb :97 -screen 0 1360x900x24 +extension GLX -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
+      - name: Install Mesa software OpenGL for the hosted Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP mesa.7z
+          Invoke-WebRequest -Uri https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12') { throw 'Unexpected Mesa checksum' }
+          7z x $archive "-o$env:pythonLocation" opengl32.dll libEGL.dll -y
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
+      - name: Install the extension and tools
+        run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff
+      - name: Build Live2D for the macOS OpenGL compatibility context
+        if: runner.os == 'macOS'
+        run: |
+          uname -m
+          sw_vers
+          python -m flet_anim build-live2d --jobs 3
+      - name: Build all four official Spine runtime families
+        run: python -m flet_anim build-spine all --jobs 3
+      - name: Check code style
+        run: python -m ruff check src scripts examples tests hatch_build.py
+      - name: Build and inspect local wheels
+        run: python scripts/build.py --native
+      - name: Install platform wheel outside editable mode
+        shell: bash
+        run: |
+          python -m pip install --no-deps --force-reinstall $(ls dist/*-py3-none-*.whl | grep -v 'none-any')
+          python -m pip check
+          python -c "import flet_anim as a; print(a.__file__); print(a.sample('spine'))"
+      - name: Probe the native backends
+        run: python -m flet_anim doctor --probe --strict
+      - name: Run tests with bundled runtimes
+        env:
+          FLET_SPINE_HOME: ""
+        run: python -m pytest -q --tb=short
+      - name: Exercise real desktop controls
+        env:
+          FLET_SPINE_HOME: ""
+        run: python scripts/desktop_smoke.py
+      - name: Compare all bundled animations on screen
+        env:
+          FLET_SPINE_HOME: ""
+        run: python examples/gallery_check.py
+      - name: Retain the verified platform wheel
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: flet-anim-${{ matrix.os }}-${{ runner.arch }}
+          path: |
+            dist/*.whl
+            !dist/*-none-any.whl
+          if-no-files-found: error
+          retention-days: 7

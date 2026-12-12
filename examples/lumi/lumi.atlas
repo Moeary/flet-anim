@@ -1,0 +1,61 @@
+lumi.png
+size: 512,416
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+aqua_bell
+  rotate: false
+  xy: 4,4
+  size: 256,196
+  orig: 256,196
+  offset: 0,0
+  index: -1
+aqua_fin
+  rotate: false
+  xy: 268,4
+  size: 68,94
+  orig: 68,94
+  offset: 0,0
+  index: -1
+aqua_link
+  rotate: false
+  xy: 350,4
+  size: 34,80
+  orig: 34,80
+  offset: 0,0
+  index: -1
+aqua_tip
+  rotate: false
+  xy: 404,4
+  size: 46,58
+  orig: 46,58
+  offset: 0,0
+  index: -1
+peach_bell
+  rotate: false
+  xy: 4,212
+  size: 256,196
+  orig: 256,196
+  offset: 0,0
+  index: -1
+peach_fin
+  rotate: false
+  xy: 268,212
+  size: 68,94
+  orig: 68,94
+  offset: 0,0
+  index: -1
+peach_link
+  rotate: false
+  xy: 350,212
+  size: 34,80
+  orig: 34,80
+  offset: 0,0
+  index: -1
+peach_tip
+  rotate: false
+  xy: 404,212
+  size: 46,58
+  orig: 46,58
+  offset: 0,0
+  index: -1

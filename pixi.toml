@@ -1,0 +1,76 @@
+[workspace]
+name = "flet-anim"
+version = "0.3.0"
+channels = ["conda-forge"]
+platforms = [
+    "win-64",
+    { name = "linux-x64", subdir="linux-64", glibc="2.28" },
+    { name = "linux-arm64", subdir="linux-aarch64", glibc="2.31" },
+    { name = "mac-arm64", subdir="osx-arm64", macos="26.0" },
+    { name = "mac-intel", subdir="osx-64", macos="14.0" },
+]
+
+[activation.env]
+PYTHONUTF8 = "1"
+
+[pypi-dependencies]
+flet = { version = "==1.1.4", extras = ["desktop"] }
+pytest = ">=8"
+pytest-asyncio = ">=0.25"
+ruff = ">=0.12"
+build = ">=1.2"
+hatchling = ">=1.27"
+
+[feature.models.pypi-dependencies]
+flet-anim = { path = ".", editable = true, extras = ["live2d", "spine", "lottie"] }
+
+# Upstream's 1.1.1 macOS wheel is marked universal2, but the Mach-O only contains arm64.
+[feature.models.target.mac-intel.pypi-dependencies]
+flet-anim = { path = ".", editable = true, extras = ["spine", "lottie"] }
+
+[feature.lite.pypi-dependencies]
+flet-anim = { path = ".", editable = true }
+
+[feature.desktop.pypi-dependencies]
+pyyaml = ">=6"
+packaging = ">=24"
+flet-cli = "==1.1.4"
+
+[feature.py311.dependencies]
+python = "3.11.*"
+[feature.py312.dependencies]
+python = "3.12.*"
+[feature.py313.dependencies]
+python = "3.13.*"
+[feature.py314.dependencies]
+python = "3.14.*"
+
+[environments]
+default = ["py313", "models", "desktop"]
+py311 = ["py311", "models"]
+py312 = ["py312", "models"]
+py314 = ["py314", "models"]
+lite = ["py313", "lite"]
+
+[tasks]
+test = "python -m pytest -q"
+check = "ruff check src tests examples scripts hatch_build.py"
+format = "ruff format src tests examples scripts hatch_build.py"
+build = "python scripts/build.py"
+native = "python -m flet_anim.spine.build all"
+demo = "python examples/studio.py"
+verify = "python scripts/verify.py"
+matrix = "python scripts/matrix.py"
+desktop-test = "python scripts/desktop_smoke.py"
+studio-test = "python scripts/check_studio.py"
+native-wheel = "python scripts/build.py --native"
+wheel-test = { cmd = "python scripts/check_wheels.py", depends-on = ["native-wheel"] }
+gallery-test = "python examples/gallery_check.py"
+preview = "python examples/export_preview.py"
+lint = { cmd = "ruff format --check src tests examples scripts hatch_build.py", depends-on = ["check"] }
+doctor = "python -m flet_anim doctor"
+offline = { cmd = "python scripts/offline.py", depends-on = ["native-wheel"] }
+offline-test = "python scripts/check_offline.py"
+windows = { cmd = "python scripts/windows.py", depends-on = ["native-wheel"] }
+windows-test = "python scripts/check_windows.py"
+bundle = "python scripts/bundle.py"

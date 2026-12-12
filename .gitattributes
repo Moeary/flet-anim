@@ -1,0 +1,17 @@
+* text=auto
+*.py text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.png binary
+*.skel binary
+*.gif binary
+*.webp binary
+*.apng binary
+*.aseprite binary
+*.riv binary
+*.lottie binary
+*.tgs binary
+*.sh text eol=lf
+*.cpp text eol=lf
+*.yml text eol=lf
+pixi.lock text eol=lf

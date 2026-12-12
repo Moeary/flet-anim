@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Run on a Mac from an ordinary Terminal with a graphical login.
+set -euo pipefail
+if [[ -n "${1:-}" ]]; then
+    [[ -f "$1" ]] || { echo "Expected an existing local Live2D model JSON" >&2; exit 1; }
+    export LIVE2D_MODEL="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+fi
+cd "$(dirname "$0")/.."
+echo "Testing $(uname -m) / macOS $(sw_vers -productVersion)"
+if ! command -v pixi >/dev/null; then
+    echo "Install Pixi 0.86+ from https://pixi.prefix.dev and reopen Terminal." >&2
+    exit 1
+fi
+if [[ "$(uname -m)" = "arm64" && "$(sw_vers -productVersion | cut -d. -f1)" -lt 26 ]]; then
+    echo "The locked Apple Silicon environment targets macOS 26+. See docs/platforms.md." >&2
+    exit 1
+fi
+xcrun --find clang++ >/dev/null || { echo "Xcode Command Line Tools are required." >&2; exit 1; }
+command -v cmake >/dev/null || { echo "Install CMake 3.26+ before running this script." >&2; exit 1; }
+pixi install --locked
+pixi run --locked native
+pixi run --locked python -m flet_anim build-live2d
+pixi run --locked doctor --probe --strict
+export REQUIRE_SPINE=1
+pixi run --locked test
+pixi run --locked desktop-test
+pixi run --locked gallery-test
+echo "Desktop checks completed. Use pixi run demo to open Studio."

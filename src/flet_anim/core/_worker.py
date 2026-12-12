@@ -1,0 +1,93 @@
+"""One GL context per model, created on the worker's main thread."""
+
+import importlib
+import json
+import os
+import sys
+from contextlib import ExitStack, closing
+from multiprocessing.shared_memory import SharedMemory
+
+
+def serve(connection, name: str, module: str, options: dict, width: int, height: int):
+    # Pipe has its own handles. Native SDK diagnostic output cannot corrupt it.
+    def reply(**data):
+        connection.send_bytes(json.dumps(data, allow_nan=False).encode())
+
+    with connection:
+        try:
+            if module == "flet_anim.lottie":
+                from ..lottie import LottieSource
+                from .raster import RasterSession
+
+                raster = RasterSession(
+                    LottieSource, dict(options, render_size=(width, height)), width, height
+                )
+                with closing(SharedMemory(name=name)) as memory:
+                    try:
+                        raster._open()
+                        reply(info=raster.info)
+                        while True:
+                            message = json.loads(connection.recv_bytes())
+                            frame = raster._draw(message["delta"], message["commands"])
+                            memory.buf[: len(frame.pixels)] = frame.pixels
+                            reply(state=frame.state, events=frame.events)
+                    finally:
+                        raster._release()
+            if sys.platform.startswith("linux"):
+                # The GLFW and PyOpenGL bindings must use the same platform.
+                if os.getenv("DISPLAY"):
+                    os.environ.setdefault("PYGLFW_LIBRARY_VARIANT", "x11")
+                elif os.getenv("WAYLAND_DISPLAY"):
+                    os.environ.setdefault("PYGLFW_LIBRARY_VARIANT", "wayland")
+                wayland = os.environ.get("PYGLFW_LIBRARY_VARIANT", "").lower() == "wayland"
+                os.environ.setdefault("PYOPENGL_PLATFORM", "egl" if wayland else "glx")
+            engine = module.split(".")[1]
+            with ExitStack() as stack:
+                memory = stack.enter_context(closing(SharedMemory(name=name)))
+                sdk = None
+                if engine == "live2d":
+                    from ..live2d.renderer import validate_source
+                    from ..live2d.runtime import open_graphics, open_sdk
+
+                    if not module.endswith(".probe"):
+                        options["src"] = validate_source(options["src"])
+                    sdk = stack.enter_context(open_sdk())
+                from .surface import open_surface
+
+                target = stack.enter_context(open_surface(width, height, engine))
+                if sdk:
+                    stack.enter_context(open_graphics(sdk, target))
+                    options["sdk"] = sdk
+                if module.endswith(".probe"):
+                    from ..diagnostics import check_surface
+
+                    reply(info=check_surface(target, sdk))
+                    return
+                backend = importlib.import_module(module)
+                with closing(backend.Renderer(width, height, **options)) as renderer:
+                    reply(info=renderer.info)
+                    while True:
+                        message = json.loads(connection.recv_bytes())
+                        if message is None:
+                            break
+                        events = []
+                        for command, *args in message["commands"]:
+                            try:
+                                event = renderer.command(command, *args)
+                                if event is not None:
+                                    events.append([command, event])
+                            except (ValueError, TypeError, KeyError, IndexError) as exc:
+                                events.append(["error", str(exc)])
+                        target.begin()
+                        state = renderer.draw(message["delta"])
+                        # Windows rounds an attached mapping to a page boundary.
+                        target.read(memory.buf[: width * height * 4])
+                        events.extend(state.pop("_events", ()))
+                        reply(state=state, events=events)
+        except (EOFError, BrokenPipeError):
+            return
+        except Exception as error:
+            try:
+                reply(error=f"{type(error).__name__}: {error}")
+            except OSError:
+                pass

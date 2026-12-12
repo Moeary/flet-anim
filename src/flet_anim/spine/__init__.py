@@ -1,0 +1,105 @@
+"""Spine skeleton animation for Python Flet."""
+
+import math
+from pathlib import Path
+
+from flet_anim.core import AnimationEvent, AnimationView
+from flet_anim.core.view import Callback, _emit
+
+__all__ = ["Spine", "AnimationEvent"]
+
+
+class Spine(AnimationView):
+    """Display a JSON or binary skeleton with its atlas and texture pages."""
+
+    def __init__(
+        self,
+        src: str | Path,
+        *,
+        atlas: str | Path | list[str | Path] | None = None,
+        animation: str | None = None,
+        skin: str | None = None,
+        family: str | None = None,
+        loop: bool = True,
+        pma: bool | None = None,
+        fit: float = 0.9,
+        on_animation_change: Callback | None = None,
+        **kwargs,
+    ):
+        self._on_animation_change = on_animation_change
+        if not 0 < fit <= 4:
+            raise ValueError("fit must be in (0, 4]")
+        super().__init__(
+            "flet_anim.spine.renderer",
+            src,
+            options={
+                "atlas": [str(Path(p).expanduser().resolve()) for p in atlas]
+                if isinstance(atlas, (tuple, list))
+                else str(Path(atlas).expanduser().resolve())
+                if atlas
+                else None,
+                "animation": animation,
+                "skin": skin,
+                "family": family,
+                "loop": loop,
+                "pma": pma,
+                "fit": fit,
+            },
+            **kwargs,
+        )
+
+    @staticmethod
+    def _mix_time(seconds):
+        if not math.isfinite(seconds) or not 0 <= seconds <= 3600:
+            raise ValueError("Mix duration must be between zero and 3600 seconds")
+        return float(seconds)
+
+    def set_animation(self, name: str, *, loop: bool = True, mix: float = 0.0):
+        """Replace track zero and discard its queue. Mix is a crossfade in seconds."""
+        if mix:
+            self._send("animation", name, loop, self._mix_time(mix))
+        else:
+            self._send("animation", name, loop)
+
+    def queue_animation(self, name: str, *, loop: bool = False, mix: float = 0.0):
+        """Start the next animation at the end of the current cycle, with optional overlap."""
+        self._send("queue", name, loop, self._mix_time(mix))
+
+    def clear_queue(self):
+        self._send("clear_queue")
+
+    def set_overlay(
+        self,
+        track: int,
+        name: str | None,
+        *,
+        loop: bool = True,
+        mix: float = 0.0,
+        alpha: float = 1.0,
+    ):
+        """Start an overlay track (1..31), or fade it out by supplying None."""
+        if type(track) is not int or not 1 <= track <= 31 or not 0 <= alpha <= 1:
+            raise ValueError("Overlay tracks use indices 1..31 and alpha in [0, 1]")
+        self._send("overlay", track, name, loop, self._mix_time(mix), alpha)
+
+    async def _dispatch(self, kind, data):
+        if kind == "animation_change":
+            await _emit(self._on_animation_change, self, data)
+        else:
+            await super()._dispatch(kind, data)
+
+    def set_skin(self, name: str):
+        self._send("skin", name)
+
+    def seek(self, seconds: float):
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Time must be finite and non-negative")
+        self._send("seek", seconds)
+
+    def set_slot_visible(self, name: str, visible: bool):
+        """Toggle a slot without changing the underlying animation."""
+        self._send("slot", name, visible, key=("slot", name))
+
+    def refit(self):
+        """Fit to the next pose, then keep those bounds during playback."""
+        self._send("refit")

@@ -1,0 +1,48 @@
+"""Location and selection of an ABI-matched Spine runtime."""
+
+import os
+import sys
+from pathlib import Path
+
+ABI = 2
+PINS = {
+    "3.8": (
+        "c0699e23a0c8799710323bdf0e076e18f6ba41a2",
+        "a1e130bd8a01f06aedc52887b37cc61ca7cddb7ba9e842bf870b5756f2598ffe",
+    ),
+    "4.0": (
+        "425ce416bb218b28caeec47b317aa57cd7140375",
+        "b273c58cf318c0018415d55c926d1ead9362e59d3db7e51d1a4e86f53a9af3a6",
+    ),
+    "4.1": (
+        "77a5db0ec6d16331f5efbaa7662bba9355bd3424",
+        "e1f690112fac802b5a0e016aeb4243243243844aaa44d6b61ef459862ec9dedd",
+    ),
+    "4.2": (
+        "5cb78e77d3711ddcd80c7bd043bb11cf70fcc88c",
+        "3a6c3d93bb316641373904ffd1be4fa52299dbf4d71b26504b462265a187fedf",
+    ),
+}
+LIBRARY = "flet_spine" + {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+
+
+def runtime_home() -> Path:
+    """The runtime is external to the pure Python wheel."""
+    override = os.environ.get("FLET_SPINE_HOME")
+    if override:
+        return Path(override).expanduser().resolve()
+    if os.environ.get("PIXI_PROJECT_ROOT"):
+        return Path(os.environ["PIXI_PROJECT_ROOT"]) / ".native"
+    if sys.prefix != sys.base_prefix:
+        return Path(sys.prefix) / "share" / "flet-spine"
+    return Path.home() / ".cache" / "flet-spine"
+
+
+def runtime_dir(family: str) -> Path:
+    if family not in PINS:
+        raise ValueError(f"Unsupported Spine version {family!r}. Supported: {', '.join(PINS)}")
+    location = runtime_home() / f"abi{ABI}" / family
+    bundled = Path(__file__).resolve().parent / "runtime" / f"abi{ABI}" / family
+    if not os.getenv("FLET_SPINE_HOME") and (bundled / LIBRARY).is_file():
+        return bundled
+    return location

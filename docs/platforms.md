@@ -1,0 +1,85 @@
+# 桌面安装和排错
+
+FletAnim 0.3 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
+
+## 支持范围
+
+| 平台 | 已配置的安装路径 | 需要注意 |
+| --- | --- | --- |
+| Windows x64 | Pixi、原生 wheel、本地离线开发包 | 显卡驱动要能创建 OpenGL 上下文。远程会话的能力可能与本机显示器不同 |
+| Apple Silicon，macOS 26+ | Pixi、Mac 验证脚本、arm64 wheel | 使用原生 arm64 终端。Live2D 要单独构建本地绑定 |
+| Intel Mac，macOS 14+ | Pixi 不安装上游 Live2D 二进制，可尝试源码构建 | 仅有环境锁和构建配置，未做实机承诺 |
+| Linux x86_64 | Pixi 或 pip、X11 或 Xvfb、Mesa | 锁文件以 glibc 2.28 为下限，桌面客户端与本地编译产物另有系统依赖 |
+| Linux aarch64 | Pixi 和源码构建 | 锁文件以 glibc 2.31 为下限，尚未在 ARM Linux 上运行 |
+
+上表列出安装路径。测试结果见[验证记录](verification.md)和 [GitHub Actions](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml)。没有覆盖 Web、手机、无显示服务器的 EGL 直连和所有 Wayland 合成器。Linux 平台 wheel 用本机编译器构建，不具有 manylinux 可移植性保证。
+
+## macOS
+
+准备 Git、[Pixi](https://pixi.prefix.dev/)、Xcode Command Line Tools 和 CMake 3.26 或更高版本。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
+
+```bash
+git clone https://github.com/Moeary/flet-anim.git
+cd flet-anim
+bash scripts/verify_mac.sh
+pixi run --locked demo
+```
+
+如需检验自己的 Live2D 模型，用 `bash scripts/verify_mac.sh "/Users/me/Models/character.model3.json"` 代替第三行。脚本运行锁定环境、编译四个 Spine 版本和 Live2D 本地绑定、检查图形上下文、运行 pytest、Flet 重挂载和画廊对比。打开 Studio 后，从“打开动画”选择同一个 JSON，可手动检查表情、注视、参数和透明边缘。另有 Spine 素材时，用 `export SPINE_MODEL="/path/to/hero.skel"` 和 `export SPINE_ATLAS="/path/to/hero.atlas"` 指定。测试不上传模型或截图。
+
+上游 [live2d-py 1.1.1](https://pypi.org/project/live2d-py/1.1.1/#files) 的 macOS 文件名中有 universal2。检查其中的 `_live2d.so` 得到 arm64 单架构和最低 macOS 26。Intel 环境不选择这个二进制。较旧的 Apple Silicon 系统可在独立 venv 运行 `python -m pip install -e ".[spine,lottie]" "flet[desktop]==1.1.4"`，先验证其他组件。此路径没有覆盖所有旧版 macOS。
+
+[GLFW 在 macOS 的限制](https://www.glfw.org/docs/latest/compat_guide.html)要求区分 OpenGL 上下文。Spine 使用 3.3 Core，Live2D 1.1.1 的 GLSL 120 着色器使用兼容上下文和 EXT 帧缓冲。本地构建关闭上游附加调试回调，在仅有 EXT 入口时补齐帧缓冲函数映射。应用打包要求见 [Flet macOS 构建说明](https://flet.dev/docs/publish/macos/)。
+
+## Windows
+
+使用 x64 C++17 编译器、CMake 3.20+ 和 Pixi。若只试用 CI 产出的 wheel，不需要编译 Spine。开发时在 PowerShell 运行以下命令。
+
+```powershell
+pixi install --locked --all
+pixi run --locked native
+pixi run --locked doctor --probe --strict
+pixi run --locked matrix --desktop
+pixi run --locked demo
+```
+
+已有本机 SDK 缓存时，`pixi run --locked native --offline` 不访问网络。Windows Studio 便携程序、离线包构建和测试命令见[中文说明](../README.zh-CN.md)。使用远程桌面时，先看 doctor 返回的 renderer 和 opengl，再判断是否需要切换到有显卡加速的会话。
+
+## Linux
+
+Ubuntu 24.04 图形环境可用下列命令安装依赖，其他发行版请按库名匹配。桌面打包还需 [Flet Linux 工具链](https://flet.dev/docs/publish/linux/)。
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential cmake libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 xvfb xauth dbus-x11
+pixi install --locked
+pixi run --locked native
+pixi run --locked doctor --probe
+pixi run --locked test
+pixi run --locked gallery-test
+```
+
+有 DISPLAY 时优先走 X11，只有 WAYLAND_DISPLAY 时尝试 GLFW Wayland 与 EGL。在 SSH 或 CI 会话中可用虚拟显示，例如下列命令。
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" pixi run --locked doctor --strict
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" dbus-run-session -- pixi run --locked desktop-test
+```
+
+## Live2D 兼容构建
+
+在 OpenGL 低于 4.3 的 Linux 或 macOS 上，[1.1.1 绑定的初始化代码](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/Wrapper/Init.cpp)开启调试时会调用不可用的函数。库会在已知组合下给出提示。若出现原生初始化失败、载入模型异常，使用 CMake 3.26+、C++20 编译器和 Python 开发头文件运行以下命令。
+
+```bash
+pixi run --locked python -m flet_anim build-live2d --jobs 3
+pixi run --locked doctor --strict
+```
+
+命令校验 PyPI 源码和上游同版本的两个 CMake 文件，用 `DEBUG_ENABLE_CALLSTACK=OFF` 构建 Python 绑定。Cubism Core 使用上游自带版本。该命令只在本机生成绑定，不替换已安装的 PyPI 包。第二次可加 `--offline`。Pixi 默认写入 `.native`，venv 写入该环境下的 `share/flet-anim`。可用 `FLET_ANIM_LIVE2D_HOME` 指向自己信任的独立目录，或设 `FLET_ANIM_LIVE2D_STOCK=1` 强制使用安装的包。只在渲染子进程导入绑定。
+
+## 读懂检查结果
+
+- `doctor` 只查包和原生库路径。`doctor --probe` 实际初始化 SDK、验证帧缓冲读回及示例像素变化。`--strict` 会在任一探测目标缺失或失败时以非零状态退出。
+- Live2D 的 `initialized` 和 `model_tested: false` 表示尚未载入用户模型。Rive 由 gallery-test 在真实 Flet 客户端检查。
+- CI 从源码构建 Spine，安装对应平台的 wheel 后重新测试。测试阶段清空 `FLET_SPINE_HOME`，避免误用构建缓存。私有 CI 产物只保留平台 wheel，不含 Live2D 二进制、模型和虚拟机。下载 zip 解压后在干净环境使用 `python -m pip install --find-links . "flet-anim[all]==0.3.0" "flet[desktop]==1.1.4"`。需要兼容绑定时仍须在同一环境执行 `python -m flet_anim build-live2d`。
+- `FLET_ANIM_TEST_TIMEOUT` 可调整较慢虚拟机的桌面等待上限，单位为秒。它不会降低像素判定阈值。
