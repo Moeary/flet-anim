@@ -49,7 +49,7 @@ python -m pip install --find-links .\dist "flet-anim[all]==0.3.0" "flet[desktop]
 python -m flet_anim doctor
 ```
 
-只需要部分能力时，可将 `[all]` 换成 `[live2d]`、`[spine]`、`[lottie]` 或删除方括号和内容。基础版内置动图、图集、序列帧、Aseprite 和 DragonBones 播放。Rive 需要 Flet 完整桌面客户端，应用打包所用的 Flutter 端代码已随本库提供。无需另装 `flet-rive` 和 `flet-lottie`。
+只需要部分能力时，可将 `[all]` 换成 `[live2d]`、`[spine]`、`[lottie]` 或删除方括号和内容。基础版内置动图、图集、序列帧、Aseprite 和 DragonBones 播放。Rive 需要 Flet 完整桌面客户端，Linux 使用 Ubuntu 24.04 x86-64 的 full 客户端。应用打包所用的 Flutter 端代码已随本库提供。无需另装 `flet-rive` 和 `flet-lottie`。
 
 ### 最小示例
 

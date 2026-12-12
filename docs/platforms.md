@@ -66,6 +66,10 @@ LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" pi
 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" dbus-run-session -- pixi run --locked desktop-test
 ```
 
+### Linux 上的 Rive
+
+[Flet 桌面客户端说明](https://flet.dev/docs/getting-started/installation/)列出 Linux 默认使用 light，Rive 需要 Ubuntu 24.04 x86-64 对应的 full 客户端。此项目的 `pyproject.toml` 已设置 `[tool.flet]` 下的 `desktop_flavor = "full"`。在其他项目中也要配置这一项，或者启动前设置 `export FLET_DESKTOP_FLAVOR=full`。更改后请重新启动客户端。Debian 12 的预编译客户端即使选 full 也缺少 Rive 扩展。独立的 Live2D、Spine 等控件不依赖 Rive。
+
 ## Live2D 兼容构建
 
 在 OpenGL 低于 4.3 的 Linux 或 macOS 上，[1.1.1 绑定的初始化代码](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/Wrapper/Init.cpp)开启调试时会调用不可用的函数。库会在已知组合下给出提示。若出现原生初始化失败、载入模型异常，使用 CMake 3.26+、C++20 编译器和 Python 开发头文件运行以下命令。

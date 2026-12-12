@@ -65,7 +65,7 @@ Use a guarded entry point on every platform. Each native model lives in its own 
 
 All controls share the `flet_anim` import. The `all` extra installs the optional Python dependencies. A portable Python wheel includes bridge source only. To use Spine with that wheel, run `python -m flet_anim build-spine 4.2` for the relevant runtime. Platform-specific wheels include all four bridges. On macOS or Linux with OpenGL below 4.3, run `python -m flet_anim build-live2d` to compile a local compatibility binding before loading Live2D. Compiling the binding requires CMake 3.26+ and a C++20 toolchain.
 
-Rive is rendered by Flutter and supports capture after mounting. The other controls also support offscreen frame sessions and export. Not every authoring feature of every file format is supported. Read the [compatibility notes](docs/api.md) before integrating. Only open trusted local files.
+Rive is rendered by Flutter and supports capture after mounting. On Linux use the Ubuntu 24.04 x86-64 full client, with `FLET_DESKTOP_FLAVOR=full`. The other controls also support offscreen frame sessions and export. Not every authoring feature of every file format is supported. Read the [compatibility notes](docs/api.md) before integrating. Only open trusted local files.
 
 ## Development
 

@@ -147,12 +147,8 @@ class Renderer:
             raise
 
     def _setup(self):
-        self.program = compileProgram(
-            compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
-            compileShader(_FRAGMENT, GL.GL_FRAGMENT_SHADER),
-        )
-        self.transform = GL.glGetUniformLocation(self.program, "transform")
-        self.pma = GL.glGetUniformLocation(self.program, "pma")
+        # compileProgram also validates the current GL state. Core Profile on
+        # macOS requires a bound vertex array during that validation.
         self.vao = GL.glGenVertexArrays(1)
         self.vbo = GL.glGenBuffers(1)
         GL.glBindVertexArray(self.vao)
@@ -160,6 +156,12 @@ class Renderer:
         for i, (size, offset) in enumerate(((2, 0), (2, 2), (4, 4), (3, 8))):
             GL.glEnableVertexAttribArray(i)
             GL.glVertexAttribPointer(i, size, GL.GL_FLOAT, False, 44, ctypes.c_void_p(offset * 4))
+        self.program = compileProgram(
+            compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
+            compileShader(_FRAGMENT, GL.GL_FRAGMENT_SHADER),
+        )
+        self.transform = GL.glGetUniformLocation(self.program, "transform")
+        self.pma = GL.glGetUniformLocation(self.program, "pma")
         GL.glUseProgram(self.program)
         GL.glUniform1i(GL.glGetUniformLocation(self.program, "atlas"), 0)
         GL.glEnable(GL.GL_BLEND)

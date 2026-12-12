@@ -32,6 +32,21 @@ async def _capture(view):
     return image.crop((55, 160, w - 390, h - 140))
 
 
+def _changed(first, second):
+    return sum(ImageChops.difference(first, second).convert("L").histogram()[16:])
+
+
+async def _motion(view, first):
+    # The RawImage ACK precedes Flutter's scene composition. In a software
+    # renderer several vsyncs can pass before a screenshot contains the pose.
+    for delay in (0.12, 0.25, 0.4, 0.7, 1.0):
+        await asyncio.sleep(delay)
+        changed = _changed(first, await _capture(view))
+        if changed >= 100:
+            return changed
+    return changed
+
+
 async def main(page):
     global success
     report = {}
@@ -60,8 +75,7 @@ async def main(page):
             if isinstance(control, anim.Rive):
                 await asyncio.sleep(1.1)
                 first = await _capture(view)
-                await asyncio.sleep(0.36)
-                second = await _capture(view)
+                changed = await _motion(view, first)
                 control.pause()
             else:
                 await _poll(app, lambda c=control: c.frames_rendered >= 2 or c.last_error)
@@ -70,9 +84,8 @@ async def main(page):
                 control.pause()
                 if hasattr(control, "seek"):
                     control.seek(0.0)
-                await control.flush()
-                # RawImage acknowledges the data before Flutter composites the next scene.
-                await asyncio.sleep(0.12)
+                pose = await control.flush()
+                await asyncio.sleep(0.25)
                 first = await _capture(view)
                 if isinstance(control, anim.Live2D):
                     control.set_view(0.68, x=0.18)
@@ -80,17 +93,16 @@ async def main(page):
                     control.seek(0.272)
                     if name == "Spine binary":
                         control.set_view(0.8, x=0.13)
-                await control.flush()
-                await asyncio.sleep(0.12)
-                second = await _capture(view)
+                next_pose = await control.flush()
+                if pose.pixels == next_pose.pixels:
+                    raise AssertionError(f"Identical renderer output for {name}")
+                changed = await _motion(view, first)
                 if control.last_error:
                     raise RuntimeError(control.last_error)
                 if not control.snapshot().getbbox():
                     raise AssertionError(f"Empty buffer: {name}")
             if not (await control.capture()).getbbox():
                 raise AssertionError(f"Control capture failed: {name}")
-            delta = ImageChops.difference(first, second).convert("L")
-            changed = sum(delta.histogram()[16:])
             report[name] = changed
             if changed < 100:
                 raise AssertionError(f"No visible motion in {name}: {changed} pixels")
@@ -99,7 +111,7 @@ async def main(page):
                 paused = await _capture(view)
                 await asyncio.sleep(0.25)
                 still = await _capture(view)
-                if sum(ImageChops.difference(paused, still).convert("L").histogram()[16:]) > 100:
+                if _changed(paused, still) > 100:
                     raise AssertionError("Rive did not pause")
                 control.resume()
         success = True

@@ -49,6 +49,9 @@ include = ["/src/flet_anim", "/src/flutter", "/README.md", "/README.zh-CN.md", "
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 
+[tool.flet]
+desktop_flavor = "full"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

@@ -29,6 +29,7 @@ jobs:
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       FLET_SPINE_HOME: ${{ github.workspace }}/.native
       REQUIRE_SPINE: "1"
+      FLET_DESKTOP_FLAVOR: full
       FLET_ANIM_LIVE2D_HOME: ${{ github.workspace }}/.native/live2d-host
       FLET_ANIM_TEST_TIMEOUT: "45"
     steps:

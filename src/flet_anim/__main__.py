@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import platform
 import sys
 from importlib.metadata import PackageNotFoundError, version
@@ -116,6 +117,9 @@ def main():
 
         print(json.dumps(asyncio.run(inspect()), ensure_ascii=False, indent=2))
         return
+
+    if kind == "rive" and sys.platform == "linux":
+        os.environ.setdefault("FLET_DESKTOP_FLAVOR", "full")
 
     def app(page):
         page.title = "FletAnim"
