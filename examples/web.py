@@ -30,14 +30,14 @@ CLIPS = {
 def catalog(*, live2d: Path | None = None, spine: Path | None = None) -> dict[str, Path]:
     items = {}
     if anim.available("spine", family="4.2"):
-        items["Lumi · Spine"] = anim.sample("spine")
+        items["Lumi · Spine"] = anim.sample("spine", root=Path(__file__).parent)
     if live2d:
         items["Live2D"] = live2d.resolve(strict=True)
     if spine:
         items["Spine"] = spine.resolve(strict=True)
     for name, kind in CLIPS.items():
         if kind not in ("lottie", "dotlottie", "tgs") or anim.available("lottie"):
-            items[name] = anim.sample(kind)
+            items[name] = anim.sample(kind, root=Path(__file__).parent)
     return items
 
 
@@ -211,7 +211,7 @@ class WebDemo:
             self.player = anim.Spine(
                 src,
                 fit=0.78,
-                animation="idle" if name == "Lumi · Spine" else None,
+                action=0 if name == "Lumi · Spine" else None,
                 on_hit=self.inspector.on_hit,
                 **common,
             )
@@ -314,7 +314,8 @@ class WebDemo:
 
     async def _wave(self, event):
         if self._name == "Lumi · Spine" and isinstance(self.player, anim.Spine):
-            self.motions.play_once("wave")
+            if len(self.player.actions) > 1:
+                self.player.play_action(1, once=True)
             self._label()
 
     async def _reload(self, event):

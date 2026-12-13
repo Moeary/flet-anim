@@ -55,20 +55,22 @@ def response(player, choice):
     """Turn a dropdown selection into a portable tap rule."""
     if choice == "off":
         return {}
-    if isinstance(player, anim.Spine) and player.animations:
-        names = player.animations
-        action = next((key for key in names if key.lower() in ("wave", "tap", "hello")), None)
-        if action is None:
-            action = next((key for key in names if key != player.state.get("animation")), names[0])
-        return {"motion": names[int(choice)] if choice != "auto" else action}
-    if isinstance(player, anim.Live2D):
-        if choice.startswith("expr:"):
-            return {"expression": choice[5:], "duration": 1.2}
-        if player.motions:
-            motion = next((m for m in player.motions if "tap" in m[0].lower()), player.motions[0])
-            return {"motion": player.motions[int(choice)] if choice != "auto" else motion}
-        if player.expressions:
-            return {"expression": player.expressions[0], "duration": 1.2}
+    if not isinstance(player, anim.ModelView):
+        return {}
+    if isinstance(player, anim.Live2D) and choice.startswith("expr:"):
+        return {"expression": choice[5:], "duration": 1.2}
+    if player.actions:
+        if choice != "auto":
+            return {"motion": player.actions[int(choice)].motion}
+        current = (
+            player.state.get("animation")
+            if isinstance(player, anim.Spine)
+            else tuple(player.state.get("motion") or ())
+        )
+        selected = next((a for a in player.actions if a.motion != current), player.actions[0])
+        return {"motion": selected.motion}
+    if isinstance(player, anim.Live2D) and player.expressions:
+        return {"expression": player.expressions[0], "duration": 1.2}
     return {}
 
 
@@ -77,10 +79,7 @@ def reaction(player, choice):
         return
     action = response(player, choice)
     if "motion" in action:
-        if isinstance(player, anim.Spine):
-            player.play_once(action["motion"])
-        else:
-            player.play_once(*action["motion"])
+        player.play_action(action["motion"], once=True)
     elif "expression" in action:
         player.set_expression(action["expression"], duration=action["duration"])
         player.play()

@@ -22,11 +22,11 @@ def main(page: ft.Page, source: Path | None = None) -> None:
     if source is not None:
         actor = anim.Model.load(source).player(width=300, height=300)
     elif anim.available("spine", family="4.2"):
-        actor = anim.Spine(anim.sample(), width=300, height=300)
-        actor.behavior.idle("idle").random_motion("wave", interval=(15, 45))
-        actor.on_tap("slot-body", motion="wave")
+        actor = anim.Spine(anim.sample(root=Path(__file__).parent), width=300, height=300)
     else:
-        actor = anim.Aseprite(anim.sample("aseprite"), width=300, height=300)
+        actor = anim.Aseprite(
+            anim.sample("aseprite", root=Path(__file__).parent), width=300, height=300
+        )
 
     pets = anim.PetManager(page)
     dock = anim.PetController(pets, language="zh", compact=True)
@@ -39,6 +39,12 @@ def main(page: ft.Page, source: Path | None = None) -> None:
 
     def ready(event) -> None:
         status.value = Path(actor.src).name
+        if isinstance(actor, anim.ModelView) and actor.actions:
+            actions = actor.actions
+            actor.behavior.idle(actions[0])
+            if len(actions) > 1:
+                actor.behavior.random_motion(*actions[1:], interval=(15, 45))
+                actor.on_tap("*", motion=actions[1])
         button.disabled = False
         page.update()
 

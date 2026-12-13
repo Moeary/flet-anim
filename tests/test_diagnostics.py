@@ -91,8 +91,8 @@ async def test_single_family_probe():
     if not anim.available("spine", family="3.8"):
         pytest.skip("No Spine 3.8 installation")
     result = (await anim.probe("spine", family="3.8"))["spine"]
-    assert result["status"] == "initialized" and result["family"] == "3.8"
-    assert result["model_tested"] is False
+    assert result["status"] == "rendered" and result["family"] == "3.8"
+    assert result["source_kind"] == "generated"
 
 
 async def test_backend_selection_and_probe_failures(monkeypatch):

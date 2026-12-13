@@ -6,11 +6,11 @@ import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from .capabilities import check_backend
 from .core import RenderSession
-from .samples import sample
 
 
 def check_surface(target, sdk=None):
@@ -143,30 +143,30 @@ async def _probe_one(kind: str, family: str, timeout: float) -> dict[str, Any]:
                 "code": "sdk_initialized",
                 "model_tested": False,
             }
-        if family != "4.2":
-            return {
-                **entry,
-                "status": "initialized",
-                "code": "bridge_loaded",
-                "model_tested": False,
-                "hint": "The included Spine sample targets 4.2. Test this family with your own model.",
-            }
-    source = sample("gif" if kind == "image" else kind)
-    view = Player(source, width=160, height=160)
+    from ._probe_files import probe_file
     from .core import AnimationView
 
-    if not isinstance(view, AnimationView):
-        raise TypeError("Expected an offscreen animation backend")
-    async with view.session(timeout=timeout) as renderer:
-        first = await renderer.frame()
-        second = await renderer.frame(0.2)
-        if (
-            not first.image().getbbox()
-            or not second.image().getbbox()
-            or first.pixels == second.pixels
-        ):
-            raise RuntimeError("Missing or unchanged sample pixels")
-    return {**entry, "status": "rendered", "code": "sample_rendered"}
+    with TemporaryDirectory(prefix="flet-anim-probe-") as folder:
+        source = probe_file(Path(folder), kind, family)
+        view = Player(
+            source,
+            kind=backend,
+            width=64,
+            height=64,
+            **({"frame_rate": 6} if kind == "sequence" else {}),
+        )
+        if not isinstance(view, AnimationView):
+            raise TypeError("Expected an offscreen animation backend")
+        async with view.session(timeout=timeout) as renderer:
+            first = await renderer.frame()
+            second = await renderer.frame(0.2)
+            if (
+                not first.image().getbbox()
+                or not second.image().getbbox()
+                or first.pixels == second.pixels
+            ):
+                raise RuntimeError("Missing or unchanged diagnostic pixels")
+    return {**entry, "status": "rendered", "code": "sample_rendered", "source_kind": "generated"}
 
 
 async def probe(

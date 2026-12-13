@@ -29,7 +29,8 @@ async def prepare(source, model=None, *, animation=None, duration=None, structur
             src,
             width=352,
             height=352,
-            animation=animation or ("idle" if not model else None),
+            animation=animation,
+            action=0 if not model and animation is None else None,
             fit=0.78,
         )
     elif kind == "live2d":

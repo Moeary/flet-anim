@@ -14,9 +14,12 @@ if __package__:
 else:
     from pet_panel import PetPanel
 
-SAMPLE = anim.sample("spine")
-DEFAULT_SAMPLE = SAMPLE if anim.available("spine", family="4.2") else anim.sample("aseprite")
-ASSETS = anim.sample("gif").parent
+EXAMPLES = Path(__file__).resolve().parent
+SAMPLE = anim.sample("spine", root=EXAMPLES)
+DEFAULT_SAMPLE = (
+    SAMPLE if anim.available("spine", family="4.2") else anim.sample("aseprite", root=EXAMPLES)
+)
+ASSETS = anim.sample("gif", root=EXAMPLES).parent
 LIBRARY = {
     "Lumi · Spine": SAMPLE,
     "Ray · DragonBones": ASSETS / "ray_ske.json",
