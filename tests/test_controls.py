@@ -148,3 +148,48 @@ async def test_pacing_paused_start_and_error_dispatch(monkeypatch):
         await task
     assert order == [Fake.info, "bad animation", "closed"]
     assert model.renderer_pid is None
+
+
+async def test_independent_subscriptions_order_isolation_and_removal():
+    events = []
+    actor = Spine("a", on_hit=lambda e: e.data["parts"].clear())
+
+    async def first(e):
+        events.append(e.data)
+        remove_later()
+        raise ValueError("observer failed")
+
+    off = actor.subscribe("hit", first)
+    remove_later = actor.subscribe("hit", lambda e: events.append("should not run"))
+    actor.subscribe("error", lambda e: events.append(e.data))
+    tail = actor.subscribe("hit", lambda e: events.append(e.name))
+    await actor._dispatch("hit", {"parts": ["A"]})
+    assert events == [{"parts": ["A"]}, "on_hit: ValueError: observer failed", "hit"]
+    off()
+    off()
+    tail()
+    actor.on_hit = None
+    assert isinstance(actor.content, ft.RawImage)
+    with pytest.raises(ValueError):
+        actor.subscribe("bogus", first)
+    with pytest.raises(TypeError):
+        actor.subscribe("loop", "wrong")
+
+
+async def test_subscriber_generation_guard_and_late_subscription():
+    actor = Spine("a")
+    calls = []
+
+    def replace(event):
+        calls.append("first")
+        actor.subscribe("hit", lambda e: calls.append("late"))
+        actor.reload()
+
+    off = actor.subscribe("hit", replace)
+    actor.subscribe("hit", lambda e: calls.append("stale"))
+    assert isinstance(actor.content, ft.GestureDetector)
+    await actor._dispatch("hit", {})
+    assert calls == ["first"]
+    off()
+    await actor._dispatch("hit", {})
+    assert calls == ["first", "stale", "late"]

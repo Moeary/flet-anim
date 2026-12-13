@@ -144,10 +144,9 @@ class Studio:
             "", 13, MUTED, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, expand=True
         )
         self.fps = text("", 12, MUTED, font_family="Consolas")
-        self.animation = field(self.choose_motion)
-        self.appearance = field(self.choose_appearance)
+        self.animation = field(None, anim.MotionPlayer, language="zh")
+        self.appearance = field(None, anim.SkinSelector, language="zh")
         self.appearance_label = text("皮肤", 13, MUTED)
-        self.motion_map = {}
         self.play = ft.IconButton(
             icon=ft.Icons.PAUSE_ROUNDED,
             icon_color=BG,
@@ -188,32 +187,19 @@ class Studio:
         self.appearance_field = ft.Column(
             [self.appearance_label, ft.Row([self.appearance])], spacing=7
         )
-        self.seekbar = ft.Slider(
-            min=0,
-            max=1,
-            value=0,
-            active_color=MINT,
-            inactive_color=EDGE,
-            thumb_color=MINT,
-            height=20,
-            padding=ft.Padding.symmetric(horizontal=10),
-            on_change_start=self.begin_scrub,
-            on_change_end=self.end_scrub,
-            expand=True,
-        )
-        self.scrubbing = False
-        self.position = text("", 12, MUTED, font_family="Consolas")
-        self.timeline = ft.Container(
-            ft.Row([self.seekbar, self.position]),
-            padding=ft.Padding.only(left=12, right=20, top=12),
+        self.timeline = anim.AnimationTimeline(
+            auto_refresh=False, color=MINT, padding=ft.Padding.only(left=12, right=20, top=12)
         )
         self.note = text("", 13, MUTED)
         self.details = field(self.select_detail)
-        self.detail_value = self.make_slider(-1, 1, 200, self.set_detail)
+        self.parameters = anim.ParameterEditor(language="zh")
+        self.parameter_field = ft.Column(
+            [text("实时参数", 13, MUTED), self.parameters], spacing=8, visible=False
+        )
         self.detail_label = text("参数", 13, MUTED)
         self.detail_toggle = ft.Switch(label="显示插槽", value=True, on_change=self.set_visibility)
         self.detail_field = ft.Column(
-            [self.detail_label, ft.Row([self.details]), self.detail_value, self.detail_toggle],
+            [self.detail_label, ft.Row([self.details]), self.detail_toggle],
             spacing=8,
             visible=False,
         )
@@ -347,6 +333,7 @@ class Studio:
                 self.motion_field,
                 self.appearance_field,
                 self.detail_field,
+                self.parameter_field,
                 line(),
                 ft.Row(
                     [text("播放速度", 14), self.speed],
@@ -619,14 +606,15 @@ class Studio:
         self.speed_slider.value = self.zoom_slider.value = 1
         self.speed.value = "1.0×"
         self.zoom.value = "100%"
-        self.scrubbing = False
         self.detail_field.visible = False
-        self.timeline.visible = False
+        self.parameter_field.visible = False
+        self.parameters.bind(None)
+        self.timeline.bind(None)
         self.motion_field.visible = False
         self.appearance_field.visible = False
         self.note.value = "Rive 使用画板自带的动画和状态机。" if kind == "rive" else ""
-        set_options(self.animation, [], None)
-        set_options(self.appearance, [], None)
+        self.animation.bind(None)
+        self.appearance.bind(None)
         self.pets.preview_changed()
         self.page.update()
 
@@ -634,57 +622,27 @@ class Studio:
         if event.control is not self.current:
             return
         model, info = self.current, event.data
+        self.animation.bind(model)
+        self.appearance.bind(model)
+        self.timeline.bind(model)
         self._can_inspect = isinstance(model, anim.ModelView) and "structure" in info
         self.switch_panel.visible = self._can_inspect or self.inspector.visible
         if isinstance(model, anim.Live2D):
             self.kind.value = f"LIVE2D   V{info['version']}"
-            motions = [(group, i) for group, n in info["motions"].items() for i in range(n)]
-            self.motion_map = {str(i): m for i, m in enumerate(motions)}
-            set_options(
-                self.animation,
-                [("none", "待机")]
-                + [(k, f"{g or 'Motion'}  /  {i + 1}") for k, (g, i) in self.motion_map.items()],
-                "none",
-            )
-            set_options(
-                self.appearance, [("none", "默认")] + [(v, v) for v in info["expressions"]], "none"
-            )
+            motions = model.motions
             self.appearance_field.visible = bool(info["expressions"])
             self.motion_field.visible = bool(motions)
             self.status.value = f"{len(motions)} 个动作   ·   {len(info['parameters'])} 个参数"
             self.note.value = "移动指针控制视线，点击模型查看命中的 ArtMesh。"
-            names = list(info["parameters"])
-            labels = {p.id: p.name for p in model.structure.parameters}
-            self.detail_label.value = "实时参数"
-            set_options(
-                self.details,
-                [(k, labels.get(k, k)) for k in names],
-                next((k for k in names if "anglex" in k.casefold()), names[0] if names else None),
-            )
-            self.detail_field.visible = bool(names)
-            self.detail_toggle.visible = False
-            self.detail_value.visible = True
-            self.select_detail(None)
+            self.parameters.bind(model)
+            self.parameter_field.visible = bool(self.parameters.parameters)
         else:
             names = list(info.get("animations", {}))
-            selected = model.state.get("animation")
-            opts = [(n, n) for n in names]
-            if not isinstance(model, (anim.Spine, anim.DragonBones)):
-                opts.insert(0, ("__all__", "完整动画"))
             self.motion_field.visible = bool(names)
-            set_options(self.animation, opts, selected if selected is not None else "__all__")
-            self.timeline.visible = bool(model.duration)
-            self.seekbar.value = 0
-            self.position.value = f"0.00 / {model.duration or 0:.2f} s"
             if isinstance(model, (anim.Spine, anim.DragonBones)):
                 if isinstance(model, anim.Spine):
                     self.kind.value = f"SPINE   {info['version']}"
                 self.appearance_field.visible = bool(info.get("skins"))
-                set_options(
-                    self.appearance,
-                    [(n, n) for n in info["skins"]],
-                    model.state.get("skin") or next(iter(info["skins"]), None),
-                )
                 self.status.value = f"{len(names)} 个动作   ·   {len(info['skins'])} 套皮肤"
                 self.note.value = (
                     "点击画面选中插槽，可单独切换显隐。"
@@ -694,7 +652,6 @@ class Studio:
                 slots = info["slots"]
                 self.detail_field.visible = bool(slots)
                 self.detail_label.value = "插槽"
-                self.detail_value.visible = False
                 self.detail_toggle.visible = True
                 self.detail_toggle.value = True
                 set_options(self.details, [(k, k) for k in slots], slots[0] if slots else None)
@@ -716,26 +673,13 @@ class Studio:
             if self.page.window.minimized:
                 start, count = time.monotonic(), model.frames_rendered
                 continue
-            if self.timeline.visible and model.duration and not self.scrubbing:
-                self.seekbar.value = min(1, model.current_time / model.duration)
-                self.position.value = f"{model.current_time:.2f} / {model.duration:.2f} s"
-                self.timeline.update()
+            self.timeline.refresh()
             now = time.monotonic()
             if now - start >= 1:
                 rate = (model.frames_rendered - count) / (now - start)
                 self.fps.value = "PAUSED" if model.paused else f"{rate:.0f} FPS"
                 self.fps.update()
                 start, count = now, model.frames_rendered
-
-    def begin_scrub(self, e):
-        self.scrubbing = True
-
-    def end_scrub(self, e):
-        self.scrubbing = False
-        if hasattr(self.current, "seek") and self.current.duration:
-            self.current.seek(
-                min(self.current.duration - 1e-6, e.control.value * self.current.duration)
-            )
 
     def hit(self, event):
         if event.control is self.current:
@@ -764,38 +708,9 @@ class Studio:
         if event.control is self.current:
             self.show_error(event.data)
 
-    def choose_motion(self, event):
-        value = event.control.value
-        if isinstance(self.current, anim.Live2D):
-            if value == "none":
-                self.current.stop_motion()
-            else:
-                self.current.play_motion(*self.motion_map[value], loop=True)
-        else:
-            self.current.set_animation(None if value == "__all__" else value)
-
-    def choose_appearance(self, event):
-        value = event.control.value
-        if isinstance(self.current, anim.Live2D):
-            self.current.set_expression(None if value == "none" else value)
-        else:
-            self.current.set_skin(value)
-
     def select_detail(self, event):
-        if self.details.value is None:
-            return
-        if isinstance(self.current, anim.Live2D):
-            lo, hi, default = self.current.info["parameters"][self.details.value]
-            self.detail_value.min = lo
-            self.detail_value.max = max(hi, lo + 0.0001)
-            self.detail_value.value = default
-            self.detail_value.label = "{value}"
-        else:
+        if self.details.value is not None:
             self.detail_toggle.value = self.details.value not in self.hidden
-
-    def set_detail(self, event):
-        if isinstance(self.current, anim.Live2D) and self.details.value:
-            self.current.set_parameter(self.details.value, event.control.value)
 
     def set_visibility(self, event):
         slot = self.details.value

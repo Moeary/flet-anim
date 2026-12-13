@@ -353,6 +353,7 @@ class Renderer:
             "iterations": self.iterations,
             "loops_crossed": crossed,
             "parameters": pose,
+            "parameter_overrides": self.parameters.copy(),
             "lip_sync": self.lip_sync,
             "highlight": self.highlight,
             "hidden_parts": [self.info["parts"][i] for i in sorted(self._hidden)],

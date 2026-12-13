@@ -534,7 +534,7 @@ class PetPanel:
         if isinstance(source, anim.Spine):
             return name, source.clone(fit=0.84, autoplay=True, **opts)
         elif isinstance(source, anim.Live2D):
-            motion = self.studio.motion_map.get(self.studio.animation.value)
+            motion = self.studio.animation.selection
             if motion is not None:
                 opts.update(motion=motion, loop=True)
         elif isinstance(source, anim.DragonBones):
@@ -550,8 +550,8 @@ class PetPanel:
             if isinstance(source, anim.Live2D)
             else anim.Player(path, **opts)
         )
-        if isinstance(player, anim.Live2D) and self.studio.appearance.value not in ("none", None):
-            player.set_expression(self.studio.appearance.value)
+        if isinstance(player, anim.Live2D) and self.studio.appearance.selection:
+            player.set_expression(self.studio.appearance.selection)
         return name, player
 
     async def summon(self, event=None):
@@ -563,7 +563,7 @@ class PetPanel:
         self.page.update()
         try:
             name, player = self._new_player()
-            expression = self.studio.appearance.value or "none"
+            expression = self.studio.appearance.selection or "none"
             motion = self.studio.animation.value or "none"
             old = self.current
             x = y = None

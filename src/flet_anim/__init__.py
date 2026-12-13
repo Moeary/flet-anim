@@ -5,7 +5,15 @@ from .behavior import ModelBehavior, Motion, TapAction
 from .browser import ModelBrowser
 from .capabilities import BackendCheck, available, check_backend
 from .catalog import ModelFile, find_models
-from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession, Session
+from .core import (
+    AnimationEvent,
+    AnimationView,
+    EventName,
+    Frame,
+    RenderError,
+    RenderSession,
+    Session,
+)
 from .core.model import ModelSession, ModelView
 from .diagnostics import probe
 from .dragonbones import DragonBones
@@ -37,6 +45,7 @@ from .structure import (
     TreeRow,
 )
 from .web import run_web, web_app
+from .widgets import AnimationTimeline, MotionPlayer, ParameterEditor, SkinSelector
 
 __version__ = "0.6.0"
 __all__ = [
@@ -50,6 +59,7 @@ __all__ = [
     "BackendCheck",
     "DesktopPet",
     "DragonBones",
+    "EventName",
     "Frame",
     "Gif",
     "ImageSequence",
@@ -60,6 +70,10 @@ __all__ = [
     "Model",
     "ModelBehavior",
     "Motion",
+    "MotionPlayer",
+    "SkinSelector",
+    "AnimationTimeline",
+    "ParameterEditor",
     "TapAction",
     "ModelIssue",
     "ModelResource",

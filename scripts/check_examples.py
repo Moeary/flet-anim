@@ -29,6 +29,7 @@ def check(work: Path):
     runner = Path(shutil.copy2(ROOT / "scripts/run_example.py", work))
     annotations = Path(shutil.copy2(ROOT / "tests/typing/consumer.py", work))
 
+    companion = Path(shutil.copy2(ROOT / "examples/companion.py", work))
     snippets = []
     # Web entry points run in browser tests. Check their annotations against
     # the same clean consumer installation without starting a web server here.
@@ -66,7 +67,9 @@ def check(work: Path):
             "--follow-imports=silent",
             *paths,
             annotations,
+            companion,
         )
+        run(python, runner, companion, "companion-base" if kind == "gif" else "companion-spine")
         for path in paths:
             run(python, runner, path, kind)
 

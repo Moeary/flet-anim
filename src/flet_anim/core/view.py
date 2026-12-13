@@ -8,10 +8,12 @@ import math
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
 from copy import deepcopy
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 
@@ -51,20 +53,46 @@ class AnimationEvent(Generic[Data]):
 Callback: TypeAlias = Callable[[AnimationEvent[Data]], None | Awaitable[None]]
 
 
+class EventName(StrEnum):
+    READY = "ready"
+    ERROR = "error"
+    HIT = "hit"
+    COMPLETE = "complete"
+    LOOP = "loop"
+    ANIMATION_CHANGE = "animation_change"
+    MOTION_START = "motion_start"
+    MOTION_END = "motion_end"
+
+
+_EventKey: TypeAlias = Literal[
+    "ready", "error", "hit", "complete", "loop", "animation_change", "motion_start", "motion_end"
+]
+
+
 async def _emit(
     callback: Callback[Data] | None, control: "AnimationView", data: Data, name: str = "event"
 ) -> None:
-    if callback is None:
+    listeners = control._listeners.get(name, {})
+    if not listeners and callback is None:
         return
-    try:
-        result = callback(AnimationEvent(control, deepcopy(data), name))
-        if inspect.isawaitable(result):
-            await result
-    except Exception as exc:
-        if name == "error":
-            log.exception("Error in %s.on_error", type(control).__name__)
-        else:
-            await control._report(f"on_{name}: {type(exc).__name__}: {exc}")
+    generation = control._generation
+    # Snapshot keys, not callable objects: a handler may remove a later
+    # subscription or replace the player while an earlier callback awaits.
+    for token in (None, *listeners):
+        if generation != control._generation:
+            break
+        handler = callback if token is None else listeners.get(token)
+        if handler is None:
+            continue
+        try:
+            result = handler(AnimationEvent(control, deepcopy(data), name))
+            if inspect.isawaitable(result):
+                await result
+        except Exception as exc:
+            if name == "error":
+                log.exception("Error in %s.on_error", type(control).__name__)
+            else:
+                await control._report(f"on_{name}: {type(exc).__name__}: {exc}")
 
 
 class _FrameImage(ft.RawImage):
@@ -135,6 +163,7 @@ class AnimationView(ft.Container):
         self._logical = width, height
         self._module = module
         self._options = dict(options, src=str(Path(src).expanduser().resolve()))
+        self._listeners: dict[str, dict[object, Callback[Any]]] = {}
         self._on_ready = on_ready
         self._on_error = on_error
         self._on_hit = on_hit
@@ -414,6 +443,35 @@ class AnimationView(ft.Container):
         scale = min(lw / w, lh / h)
         return ((pos.x - (lw - w * scale) / 2) / scale, (pos.y - (lh - h * scale) / 2) / scale)
 
+    def subscribe(self, name: EventName | _EventKey, callback: Callback[Any]) -> Callable[[], None]:
+        """Receive events in registration order, after the constructor callback.
+
+        The returned function removes just this subscription and is safe to call twice.
+        Configure UI subscriptions on the owning page's event loop.
+        """
+        try:
+            event = EventName(name)
+        except ValueError as exc:
+            raise ValueError(f"Unknown animation event: {name!r}") from exc
+        if not callable(callback):
+            raise TypeError("An event listener must be callable")
+        token = object()
+        self._listeners.setdefault(event, {})[token] = callback
+        if event == "hit":
+            self._pointers()
+        owner = weakref.ref(self)
+
+        def remove() -> None:
+            actor = owner()
+            if (
+                actor is not None
+                and actor._listeners[event].pop(token, None) is not None
+                and event == "hit"
+            ):
+                actor._pointers()
+
+        return remove
+
     @property
     def on_hit(self) -> Callback[dict[str, Any]] | None:
         """Hit observer. Replacing it leaves the model's behavior rules intact."""
@@ -432,7 +490,7 @@ class AnimationView(ft.Container):
             self._tracking = tracking
         if taps is not None:
             self._tap_rules = taps
-        watch_tap = self._tap_rules or self._on_hit is not None
+        watch_tap = self._tap_rules or self._on_hit is not None or bool(self._listeners.get("hit"))
         active = watch_tap or self._tracking
         if not active and not self._mounted:
             self.content = self._image
@@ -460,7 +518,9 @@ class AnimationView(ft.Container):
             self._send("drag", *self._coords(e.local_position), key="drag")
 
     def _tap(self, e):
-        if e.local_position is not None and (self._on_hit is not None or self._tap_rules):
+        if e.local_position is not None and (
+            self._on_hit is not None or self._tap_rules or self._listeners.get("hit")
+        ):
             x, y = self._coords(e.local_position)
             if 0 <= x < self._size[0] and 0 <= y < self._size[1]:
                 self._send("hit", x, y)
@@ -644,7 +704,7 @@ class AnimationView(ft.Container):
 
     async def _report(self, message):
         self._error = message
-        if self._on_error is None:
+        if self._on_error is None and not self._listeners.get("error"):
             log.error("%s: %s", type(self).__name__, message)
         else:
             await _emit(self._on_error, self, message, "error")

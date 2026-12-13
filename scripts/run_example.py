@@ -14,6 +14,56 @@ import flet_anim as anim
 passed = False
 
 
+async def exercise_controls(page, kind):
+    _, view, timeline, choices, editor, status, button, dock = page.controls
+    motions, skins = choices.controls
+    assert isinstance(dock, anim.PetController)
+    assert isinstance(timeline, anim.AnimationTimeline)
+    assert isinstance(motions, anim.MotionPlayer) and isinstance(skins, anim.SkinSelector)
+    page.window.visible = True
+    page.update()
+    async with asyncio.timeout(45):
+        while button.disabled or view.frames_rendered < 2:
+            if view.last_error:
+                raise RuntimeError(status.value)
+            await asyncio.sleep(0.05)
+    assert (await view.capture()).getbbox()
+    if kind == "companion-base":
+        assert isinstance(view, anim.Aseprite) and view.renderer_pid is None
+    elif kind == "companion-live":
+        assert isinstance(view, anim.Live2D) and isinstance(editor, anim.ParameterEditor)
+        assert editor.parameters and not timeline.visible
+    else:
+        assert isinstance(view, anim.Spine)
+        assert "wave" in motions.choices and "peach" in skins.choices
+        skins.select("peach")
+        motions.select("idle")
+        await view.flush()
+        assert view.state["skin"] == "peach" and timeline.visible
+        view.pause()
+        timeline.seek(0.5)
+        await view.flush()
+        assert abs(view.progress - 0.5) < 0.001
+        view.resume()
+    try:
+        await button.on_click(None)
+        assert dock.current and dock.current.player is not view
+        pet = dock.current
+        assert pet.visible and pet.player.frames_rendered
+        await dock.toggle_visibility()
+        assert not pet.visible
+        await button.on_click(None)
+        assert pet.visible and dock.current is pet and len(dock.manager) == 1
+        await dock.dismiss()
+        assert not dock.visible and not dock.manager and pet.closed
+    finally:
+        await dock.manager.close()
+    page.controls.clear()
+    page.update()
+    await view.wait_closed()
+    print("Standalone controls OK", kind, flush=True)
+
+
 async def main(page: ft.Page):
     global passed
     path, kind = Path(sys.argv[1]), sys.argv[2]
@@ -25,6 +75,11 @@ async def main(page: ft.Page):
     try:
         assert Path(anim.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
         demo = runpy.run_path(str(path))
+        if kind.startswith("companion-"):
+            demo["main"](page, Path(sys.argv[3]) if len(sys.argv) > 3 else None)
+            await exercise_controls(page, kind)
+            passed = True
+            return
         demo["main"](page)
         if kind == "inspector":
             view, panel = page.controls[0].controls

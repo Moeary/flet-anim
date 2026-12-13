@@ -54,7 +54,8 @@ async def main(page):
         await asyncio.sleep(0.2)
         studio.toggle(None)
         page.update()
-        model.seek(0.5)
+        assert "wave" in studio.animation.choices and "peach" in studio.appearance.choices
+        studio.timeline.seek(0.5 / model.duration)
         await wait_for(studio, lambda: 0.49 < model.state["time"] < 0.51)
         await asyncio.sleep(0.35)
         first = await screenshot.capture(pixel_ratio=1)
@@ -105,8 +106,7 @@ async def main(page):
         assert not (await model.flush()).state["bones_visible"]
         studio.open_inspector(False)
         print("Detached file browsing leaves playback intact", flush=True)
-        studio.appearance.value = "peach"
-        model.set_skin("peach")
+        studio.appearance.select("peach")
         await wait_for(studio, lambda: model.state["skin"] == "peach")
         await asyncio.sleep(0.25)
         second = Image.open(io.BytesIO(await screenshot.capture(pixel_ratio=1))).convert("RGB")
@@ -117,6 +117,20 @@ async def main(page):
         if os.environ.get("LIVE2D_MODEL"):
             studio.load(Path(os.environ["LIVE2D_MODEL"]))
             await wait_for(studio, lambda: studio.current.frames_rendered >= 6)
+            assert studio.parameters.parameters
+            name = studio.parameters.selected
+            low, hi, default = studio.current.info["parameters"][name]
+            studio.parameters.set_value(hi)
+            held = await studio.current.flush()
+            assert abs(held.state["parameter_overrides"][name] - hi) < 0.001
+            studio.parameters.set_value(None)
+            assert name not in (await studio.current.flush()).state["parameter_overrides"]
+            if studio.animation.choices:
+                studio.animation.select(studio.animation.choices[0])
+                await studio.current.flush()
+                studio.animation.select(None)
+                await studio.current.flush()
+            print("Live2D parameter override and release OK", flush=True)
             studio.open_inspector(True)
             mesh = studio.current.structure.layers[-1]
             panel.select_layer(mesh.id)

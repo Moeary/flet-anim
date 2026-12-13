@@ -71,6 +71,28 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 - 除 Live2D 和 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 动作、物理和表情有累积状态，未提供任意时间跳转。
 - `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
 
+### 同一个播放器的多个订阅者
+
+`unsubscribe = actor.subscribe("hit", handler)` 在原来的 `on_hit` 回调之外新增独立观察者。调用 `unsubscribe()` 取消该订阅，重复取消安全。支持字符串和 `anim.EventName` 枚举。常用事件为 `ready`、`hit`、`loop`、`complete`、`error`，另有 Spine 的 `animation_change` 和 Live2D 的 `motion_start`、`motion_end`。只会收到订阅之后的事件。
+
+每个监听器都会收到独立的 `AnimationEvent` 快照。先执行构造时的回调，再按订阅顺序依次执行同步或异步函数。调度期间取消的回调会跳过，新增的回调从下一次开始。更换源时，旧模型尚未发出的事件会停止分发。请在页面的事件循环中绑定和移除 UI 监听器。需要等待下一帧时，请在回调外调用 `flush()`。
+
+## 可组合的 Flet 控件
+
+[独立的桌面伙伴示例](../examples/companion.py) 可以直接执行，使用当前环境可用的内置模型或 Aseprite。传入本地 Live2D 或 Spine 路径可改用自己的模型。它展示了多个控件共享同一预览、桌宠独立播放的做法。以下控件都从 `flet_anim` 导入。
+
+| 控件 | 用法 |
+| --- | --- |
+| `ModelBrowser` | 下拉框，异步 `scan(folder)` 扫描模型目录，`selected_path` 读取所选路径。支持预置的任意动画条目 |
+| `MotionPlayer(actor)` | 下拉框，`choices` 读取动作、标签或标记。`select(name)` 保留暂停状态。Live2D 可选 `(group, index)`，`None` 表示停止动作。模型可用 `play_once(motion)` 播放一次反应 |
+| `SkinSelector(actor)` | Spine 和 DragonBones 选择皮肤。Live2D 选择表情，`select(None)` 清除表情 |
+| `ParameterEditor(actor)` | Live2D 参数范围与当前覆盖值。`select(id)` 选择，`set_value(number)` 限制到模型的参数范围，`set_value(None)` 释放当前参数。未覆盖时显示声明的默认值 |
+| `AnimationTimeline(actor)` | 支持定位的动画可用 `seek(0.5)` 跳至中点。时间轴按 0 到 1 归一化，循环末端保留最后一帧。没有有限时长时自动隐藏。应用已有刷新循环时传 `auto_refresh=False` 并调用 `refresh()` |
+| `ModelInspector` | 树形骨架、图层、蒙版、姿态和选择，见[模型检查](inspection.md) |
+| `PetController(manager)` | 选择和控制独立桌面窗口，见[多实例管理](pets.md) |
+
+动作、外观、参数、时间轴控件在挂载时自动订阅播放器，在卸载时释放订阅。使用 `bind(new_player)` 切换，或 `bind(None)` 解除关联。绑定不会接管播放器的生命周期。外部代码直接改动动作、皮肤或参数后，可在 `await actor.flush()` 之后调用控件的 `refresh()` 同步当前状态。
+
 ## 查询模型
 
 `inspect_model(path)` 离线读取模型结构，无需挂载 Flet 组件。Spine 和 Live2D 还提供 `inspect()`、`list_bones()`、`list_parts()` 和 `list_layers()`，未挂载时会同步读取文件，挂载后复用本次加载的数据。由 `ModelInspector` 负责图形化浏览。完整的代码、CLI、数据边界与坐标说明见[模型结构](inspection.md)。
