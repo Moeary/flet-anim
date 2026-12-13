@@ -88,8 +88,7 @@ def inspect_model(
     """
     from .live2d.inspection import core_path, from_display
     from .spine.inspection import read_json
-    from .spine.runtime import PINS
-    from .spine.source import _binary_version, _get_skeleton
+    from .spine.source import _get_skeleton
 
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive")
@@ -119,6 +118,15 @@ def inspect_model(
         data, doc = _get_skeleton((path.parent / doc["skeleton"]).resolve(strict=True))
     if doc is not None:
         return read_json(doc, family)
+    return _inspect_binary(path, data, family, timeout, atlas)
+
+
+def _inspect_binary(
+    path: Path, data: bytes, family: str | None, timeout: float, atlas=None
+) -> ModelStructure:
+    from .spine.runtime import PINS
+    from .spine.source import _binary_version
+
     detected = ".".join(_binary_version(data).split(".")[:2])
     if detected not in PINS:
         raise ValueError(f"No supported Spine binary header found in {path.name}")

@@ -88,6 +88,8 @@ def test_live_pairs_and_keys_without_opening_any_references(tmp_path, monkeypatc
     actor.behavior.idle(0).on_tap("*", motion=table[1])
     assert actor.behavior.idle_motion == ("招手", 0)
     assert actor.behavior.taps[0].motion == ("招手", 1)
+    actor.on_tap("Head", motion=table[1].key)
+    assert actor.behavior.taps[1].motion == ("招手", 1)
 
 
 def test_live_legacy_and_empty_catalog(tmp_path):

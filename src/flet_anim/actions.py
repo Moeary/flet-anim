@@ -210,7 +210,7 @@ def _file_actions(
     src: str | Path, *, kind: str = "auto", family: str | None = None, timeout: float = 30
 ) -> ActionCatalog:
     """Read only the entry point and skeleton. Never open textures or motion sidecars."""
-    from .inspection import inspect_model
+    from .inspection import _inspect_binary
     from .spine.source import _get_skeleton
 
     kind = kind.lower()
@@ -219,8 +219,14 @@ def _file_actions(
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive")
     path = Path(src).expanduser().resolve(strict=True)
-    _, doc = _get_skeleton(path)
-    if doc is not None and kind != "spine" and ("FileReferences" in doc or "model" in doc):
+    data, doc = _get_skeleton(path)
+    if (
+        doc is not None
+        and kind != "spine"
+        and (
+            "FileReferences" in doc or ("model" in doc and not isinstance(doc.get("skeleton"), str))
+        )
+    ):
         if family is not None:
             raise ValueError("family applies to Spine only")
         refs = doc.get("FileReferences", doc)
@@ -232,10 +238,10 @@ def _file_actions(
         )
     if kind == "live2d" or path.suffix.lower() in (".moc", ".moc3"):
         raise ValueError("Use the Live2D settings JSON that declares the motions")
-    if doc is not None and not isinstance(doc.get("skeleton"), str):
-        from .spine.inspection import read_json
+    if doc and isinstance(doc.get("skeleton"), str) and doc.get("atlases"):
+        data, doc = _get_skeleton((path.parent / doc["skeleton"]).resolve(strict=True))
+    if doc is not None:
+        from .spine.inspection import animation_names
 
-        return _spine_actions(read_json(doc, family).animations)
-    return _spine_actions(
-        inspect_model(path, kind="spine", family=family, timeout=timeout).animations
-    )
+        return _spine_actions(animation_names(doc, family))
+    return _spine_actions(_inspect_binary(path, data, family, timeout).animations)

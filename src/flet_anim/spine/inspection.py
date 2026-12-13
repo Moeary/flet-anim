@@ -20,6 +20,22 @@ def _number(item: dict, key: str, default: float = 0) -> float:
     return float(number)
 
 
+def animation_names(doc: dict, family: str | None = None) -> tuple[str, ...]:
+    """Check just the skeleton identity and ordered animation keys."""
+    header = doc.get("skeleton", {})
+    if not isinstance(header, dict) or not isinstance(doc.get("bones"), list) or not doc["bones"]:
+        raise ValueError("Expected a Spine skeleton with bones")
+    version = str(header.get("spine", ""))
+    if family and version and family != ".".join(version.split(".")[:2]):
+        raise ValueError(f"Skeleton version {version} does not match requested runtime {family}")
+    animations = doc.get("animations", {})
+    if not isinstance(animations, dict) or not all(
+        name and isinstance(value, dict) for name, value in animations.items()
+    ):
+        raise ValueError("Invalid Spine animations")
+    return tuple(animations)
+
+
 def read_json(
     doc: dict,
     family: str | None = None,
@@ -120,11 +136,6 @@ def read_json(
                         item.get("sequence") if (detected or family) in ("4.1", "4.2") else None
                     )
                     check_region(entry, sequence)
-    animations = doc.get("animations", {})
-    if not isinstance(animations, dict) or not all(
-        name and isinstance(value, dict) for name, value in animations.items()
-    ):
-        raise ValueError("Invalid Spine animations")
     return ModelStructure(
         "spine",
         version or family or "",
@@ -133,5 +144,5 @@ def read_json(
         tuple(bones),
         skins=tuple(skin_names),
         attachments=tuple(entries),
-        animations=tuple(animations),
+        animations=animation_names(doc, family),
     )

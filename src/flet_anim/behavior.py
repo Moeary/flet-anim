@@ -80,6 +80,15 @@ class ModelBehavior:
             return self._actor.actions.resolve(value).motion
         if self._live:
             if isinstance(value, str):
+                if (
+                    value.endswith("]")
+                    and "[" in value
+                    and value[:-1].rsplit("[", 1)[1].isdecimal()
+                ):
+                    try:
+                        return self._actor.actions[value].motion
+                    except KeyError:
+                        pass  # A literal motion group may end in brackets.
                 value = (value, 0)
             if not (
                 isinstance(value, (tuple, list))
