@@ -62,15 +62,19 @@ def _infer_atlas(skeleton: Path):
     raise ValueError("Pass atlas=... when there is no unique matching atlas")
 
 
+def _atlas_pages(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8-sig").strip()
+    if not text:
+        raise ValueError(f"Empty Spine atlas: {path.name}")
+    return re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", text)
+
+
 def _combine(files):
     """Concatenate standard atlas pages in memory while preserving each texture's root."""
     pages = []
     textures = []
     for path, mapped in files:
-        text = path.read_text(encoding="utf-8-sig").strip()
-        if not text:
-            raise ValueError(f"Empty Spine atlas: {path.name}")
-        chunks = re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", text)
+        chunks = _atlas_pages(path)
         if mapped and len(chunks) != len(mapped):
             raise ValueError(
                 f"Atlas {path.name} has {len(chunks)} pages but {len(mapped)} texture mappings"

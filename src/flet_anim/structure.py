@@ -124,6 +124,7 @@ class ModelStructure:
     attachments: tuple[Attachment, ...] = ()
     notes: tuple[str, ...] = ()
     parameters: tuple[Parameter, ...] = ()
+    animations: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Create a detached, JSON-serializable copy."""
@@ -148,6 +149,7 @@ class ModelStructure:
             attachments=tuple(Attachment(**a) for a in data.get("attachments", ())),
             notes=tuple(data.get("notes", ())),
             parameters=tuple(Parameter(**p) for p in data.get("parameters", ())),
+            animations=tuple(data.get("animations", ())),
         )
 
     def bone(self, name: str) -> Bone:

@@ -149,12 +149,17 @@ def inspect_source(data: bytes, family: str, *, binary: bool = True) -> ModelStr
         ):
             raise ValueError(lib.fs_error(handle).decode(errors="replace") or "Invalid skeleton")
         skins = [lib.fs_skin(handle, i).decode() for i in range(lib.fs_skins(handle))]
-        return _decode_setup(result, family, skins)
+        animations = tuple(
+            lib.fs_animation(handle, i).decode() for i in range(lib.fs_animations(handle))
+        )
+        return _decode_setup(result, family, skins, animations)
     finally:
         lib.fs_destroy(handle)
 
 
-def _decode_setup(result: _Setup, family: str, skins: list[str]) -> ModelStructure:
+def _decode_setup(
+    result: _Setup, family: str, skins: list[str], animations: tuple[str, ...]
+) -> ModelStructure:
     bones = []
     for i in range(result.bone_count):
         b = result.bones[i]
@@ -211,6 +216,7 @@ def _decode_setup(result: _Setup, family: str, skins: list[str]) -> ModelStructu
         tuple(bones),
         skins=tuple(skins),
         attachments=tuple(attachments),
+        animations=animations,
     )
 
 
@@ -265,7 +271,7 @@ class Skeleton:
         self._require_inspection()
         result = _Setup()
         self._check(self.lib.fs_inspect_setup(self.handle, c.byref(result)))
-        return _decode_setup(result, self.family, self.skins)
+        return _decode_setup(result, self.family, self.skins, tuple(self.animations))
 
     def pose(self) -> PoseInfo:
         self._require_inspection()

@@ -1,10 +1,35 @@
 # 模型结构、图层与骨骼
 
-FletAnim 0.6 支持三种用法。脚本可以直接读取文件，Flet 应用可以复用已加载的模型，Studio 可以在画面和层级树之间选择对象。所有操作只影响当前预览，源文件保持不变。
+FletAnim 0.7 支持三种用法。脚本可以直接读取文件，Flet 应用可以复用已加载的模型，Studio 可以在画面和层级树之间选择对象。所有操作只影响当前预览，源文件保持不变。
 
 ![Studio 选中 Lumi 的 arm1b 骨骼](inspector.png)
 
 在 Studio 中，右侧「模型结构」会关联当前播放器。顶部的树形图标可独立打开 `.skel`、`.moc3` 或 JSON 文件，即使缺少贴图也可以浏览清单。只读面板不改变左侧的播放进度或显隐状态。
+
+## 加载后先检查资源
+
+`Model.load()` 接受路径或 `find_models()` 返回的条目。它只读取本地文件，默认无需渲染器。以下示例可在基础安装中执行。
+
+```python
+import flet_anim as anim
+
+model = anim.Model.load(anim.sample("spine"))
+print(model.animations, model.skins, len(model.bones))
+report = model.validate(check_runtime=True)
+for issue in report.issues:
+    print(issue.code, issue.path, issue.message)
+if report.runtime and not report.runtime.ready:
+    print(report.runtime.hint)
+if report.ok:
+    preview = model.player(width=400, height=400)
+```
+
+- `model.resources` 含入口、图集、贴图、动作、表情等引用。相同角色和路径只列一次。`model.changed_files` 按大小和修改时间检查已记录的文件，不能识别保留时间和大小的改动。`model.refresh()` 获取新快照，`validate()` 每次重新检查磁盘。
+- Spine JSON 直接提供 `animations`、`skins`、`bones` 和 `layers`。Live2D 配置提供 `motions`（组名和从零起算的序号）、`expressions` 和 `hit_areas`。有显示信息时还可取得参数和部件标签。
+- 默认的空列表可能表示尚未解析二进制。用 `Model.load(path, inspect=True)` 或 `model.refresh(inspect=True)` 取得完整清单。它会启动隔离进程，需要下文的运行时和入口保护。用 `model.inspect()` 可单独返回 `ModelStructure`。
+- `report.valid` 只表示文件检查没有错误。`report.ok` 还要求所请求的运行时依赖检查通过。这个检查不创建 OpenGL 上下文，也不会证明二进制完整可播。驱动和实际渲染请用 `doctor --probe` 和播放器验证。
+- `validate_model(path)` 也可以直接检查损坏的入口。`missing` 含缺失的可选文件，声音和显示标签缺失属于警告。默认校验贴图文件头和 Pillow 支持的完整性信息，`check_images=False` 可以跳过。路径可以跨目录，只对可信的本地模型使用。Flet 事件里用 `await asyncio.to_thread(anim.validate_model, path)`。
+- `python -m flet_anim validate --sample spine --runtime` 仅向标准输出写 JSON。传入文件路径可替换 `--sample spine`，多图集可重复指定 `--atlas`。检查失败退出码为 1，`--strict` 还会对警告返回 1，命令行参数错误返回 2。
 
 ## 不开窗口查看模型
 

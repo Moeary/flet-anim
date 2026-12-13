@@ -187,6 +187,21 @@ def main():
     models = commands.add_parser("models", help="List local Live2D and Spine entry points")
     models.add_argument("folder", type=Path)
     models.add_argument("--shallow", action="store_true")
+    validate = commands.add_parser(
+        "validate", help="Preflight trusted Live2D and Spine resources as JSON"
+    )
+    validate.add_argument("src", type=Path, nargs="?")
+    validate.add_argument("--sample", choices=["spine"])
+    validate.add_argument("--atlas", action="append", type=Path)
+    validate.add_argument("--family", choices=tuple(PINS))
+    validate.add_argument("--kind", choices=("auto", "spine", "live2d"), default="auto")
+    validate.add_argument(
+        "--runtime", action="store_true", help="Also check installed dependencies"
+    )
+    validate.add_argument("--no-images", action="store_true", help="Skip image verification")
+    validate.add_argument(
+        "--strict", action="store_true", help="Treat optional file warnings as errors"
+    )
     for name in ("play", "inspect", "pet"):
         cmd = commands.add_parser(name)
         cmd.add_argument("src", type=Path, nargs="?")
@@ -234,6 +249,26 @@ def main():
         return build(sys.argv[2:])
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
+    if args.cmd == "validate":
+        from . import validate_model
+
+        if bool(args.src) == bool(args.sample):
+            validate.error("Choose one model file or --sample spine")
+        try:
+            result = validate_model(
+                args.src or sample(args.sample),
+                kind=args.kind,
+                atlas=args.atlas,
+                family=args.family,
+                check_runtime=args.runtime,
+                check_images=not args.no_images,
+            )
+        except (OSError, ValueError) as exc:
+            validate.error(str(exc))
+        print(json.dumps(result.to_dict(), allow_nan=False, indent=2))
+        if not result.ok or (args.strict and result.warnings):
+            raise SystemExit(1)
+        return
     if args.cmd == "models":
         from . import find_models
 

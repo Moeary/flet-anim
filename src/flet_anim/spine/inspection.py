@@ -108,6 +108,11 @@ def read_json(doc: dict, family: str | None = None) -> ModelStructure:
                 entries.append(
                     Attachment(slot_name, skin_name, _name(key, "attachment key"), kind, path)
                 )
+    animations = doc.get("animations", {})
+    if not isinstance(animations, dict) or not all(
+        name and isinstance(value, dict) for name, value in animations.items()
+    ):
+        raise ValueError("Invalid Spine animations")
     return ModelStructure(
         "spine",
         version or family or "",
@@ -116,4 +121,5 @@ def read_json(doc: dict, family: str | None = None) -> ModelStructure:
         tuple(bones),
         skins=tuple(skin_names),
         attachments=tuple(entries),
+        animations=tuple(animations),
     )

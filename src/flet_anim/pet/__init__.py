@@ -18,6 +18,7 @@ import flet as ft
 from ..core.session import Frame, finish_cleanup
 from ..core.view import AnimationView
 from ..live2d import Live2D
+from ..model import Model
 from ..player import Player
 from ..spine import Spine
 from ._window import Backend, Changes, Notify, PetMode, PetSettings, Point, Surface, model_point
@@ -375,7 +376,7 @@ async def summon(
 
 @overload
 async def summon(
-    source: str | Path,
+    source: str | Path | Model,
     *,
     mode: PetMode | str = ...,
     backend: Backend = ...,
@@ -395,7 +396,7 @@ async def summon(
 
 
 async def summon(
-    source: AnimationView | str | Path,
+    source: AnimationView | str | Path | Model,
     *,
     mode: PetMode | str = PetMode.FLOATING,
     backend: Backend = "auto",
@@ -451,10 +452,14 @@ async def summon(
                 "Pass player options when constructing the player, not when summoning it"
             )
         player = source
-    elif isinstance(source, (str, Path)):
+    elif isinstance(source, (str, Path, Model)):
         player_options.setdefault("width", 320)
         player_options.setdefault("height", 320)
-        view = Player(source, **player_options)
+        view = (
+            source.player(**player_options)
+            if isinstance(source, Model)
+            else Player(source, **player_options)
+        )
         if not isinstance(view, AnimationView):
             raise TypeError("Rive requires a Flutter artboard. Use a frame-based player.")
         if not view.visible:

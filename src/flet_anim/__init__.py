@@ -13,6 +13,7 @@ from .inspection import inspect_model
 from .inspector import ModelInspector
 from .live2d import Live2D
 from .lottie import Lottie
+from .model import Model, ModelIssue, ModelResource, ModelValidation, validate_model
 from .pet import DesktopPet, PetCloseError, PetMode, PetSettings, summon
 from .player import Player, detect
 from .rive import Rive
@@ -52,6 +53,10 @@ __all__ = [
     "LayerMesh",
     "LayerPose",
     "Live2D",
+    "Model",
+    "ModelIssue",
+    "ModelResource",
+    "ModelValidation",
     "ModelFile",
     "ModelInspector",
     "ModelPose",
@@ -80,6 +85,7 @@ __all__ = [
     "sample",
     "summon",
     "web_app",
+    "validate_model",
     "export_animation",
     "find_models",
     "inspect_model",
