@@ -30,7 +30,7 @@ python -m flet_anim examples run actions ./skeleton.skel --atlas ./skeleton.atla
 | 组件名 | 内容与适用场景 | 运行入口 |
 | --- | --- | --- |
 | `minimal` | 一个 Python 文件。用自己的 Live2D 或 Spine 模型填充动作下拉框 | `examples run minimal PATH` |
-| `actions` | 动作浏览器与 Lumi。按键、名称或下标搜索，循环或播放一次，复制调用代码。无后端时可查看 JSON 清单 | `examples run actions [PATH]` |
+| `actions` | 动作浏览器与 Lumi。按键、名称或下标搜索，循环或播放一次，复制调用代码或整个动作表。无后端时可查看 JSON 清单 | `examples run actions [PATH]` |
 | `live2d` | 仅取最小选择器、动作浏览器和伙伴程序的源码。使用自己的模型文件 | `examples run actions PATH` |
 | `companion` | 独立 Flet 项目，带 Lumi 和 Aseprite 样例，可召唤与管理透明窗口 | `examples run companion [PATH]` |
 | `export` | 传入文件与动作序号，离屏生成 WebP 等预览 | `examples run export PATH --index 0` |

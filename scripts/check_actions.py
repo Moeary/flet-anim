@@ -1,5 +1,6 @@
 """Drive the action browser through real Flet frames and asset-only fallback."""
 
+import ast
 import asyncio
 import json
 import os
@@ -9,6 +10,7 @@ import tempfile
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import flet as ft
 
@@ -60,6 +62,20 @@ async def main(page: ft.Page):
             browser.rows.controls[0].on_click(None)
             assert browser.selected.index == 50 and browser.copy.disabled is False
             assert browser.loop.disabled and browser.code.value.endswith("(50)")
+            assert not browser.copy_table.disabled
+            # Never touch the user's clipboard in automated runs.
+            with patch.object(browser, "_copy", new_callable=AsyncMock) as clipboard:
+                for menu in browser.copy_table.items:
+                    await menu.on_click(SimpleNamespace(control=menu))
+                    content = clipboard.await_args.args[0]
+                    if menu.data == "pairs":
+                        assert ast.literal_eval(content) == list(browser.actions.pairs())
+                    elif menu.data == "dict":
+                        assert ast.literal_eval(content) == browser.actions.as_dict()
+                    else:
+                        assert json.loads(content) == browser.actions.to_list()
+                assert clipboard.await_count == 3
+            print("Filtered view exported all 51 actions in three formats", flush=True)
         source = anim.sample("spine")
         inputs = [source]
         if anim.available("live2d") and os.getenv("LIVE2D_MODEL"):
@@ -99,7 +115,11 @@ async def main(page: ft.Page):
             browser.toggle(None)
             assert actor.paused
             browser.play_once(None)
+            assert browser.code.value.endswith(", once=True)")
+            assert browser.key_code.value.endswith(", once=True)")
             await actor.flush()
+            browser.repeat(None)
+            assert "once=" not in browser.code.value
             assert not actor.paused
             print("Browser played", len(items), items.kind, "actions", flush=True)
         passed = True
@@ -111,8 +131,6 @@ async def main(page: ft.Page):
 
 def check():
     """A successful Python run must also close the native window cleanly."""
-    from unittest.mock import patch
-
     import flet_desktop
 
     clients = []

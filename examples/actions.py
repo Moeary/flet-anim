@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,7 @@ class ActionBrowser:
         self._offset = 0
         self._size = 24
         self._closed = False
+        self._once = False
 
         page.title = "FletAnim · 动作浏览器"
         page.theme_mode = ft.ThemeMode.DARK
@@ -83,6 +85,19 @@ class ActionBrowser:
             color=BG,
         )
         self.counter = label("0", 14, MINT)
+        self.copy_table = ft.PopupMenuButton(
+            icon=ft.Icons.DATA_OBJECT_ROUNDED,
+            tooltip="复制全部动作",
+            disabled=True,
+            items=[
+                ft.PopupMenuItem(content=title, icon=icon, data=key, on_click=self.copy_actions)
+                for title, icon, key in (
+                    ("复制下标与动作列表", ft.Icons.VIEW_LIST_OUTLINED, "pairs"),
+                    ("复制动作键索引字典", ft.Icons.DATA_OBJECT_ROUNDED, "dict"),
+                    ("复制完整 JSON 清单", ft.Icons.COPY_ALL_OUTLINED, "json"),
+                )
+            ],
+        )
         self.search = ft.TextField(
             hint_text="搜索名称、动作组或序号",
             dense=True,
@@ -161,6 +176,7 @@ class ActionBrowser:
                         [
                             ft.Text("模型动作", size=18, weight=ft.FontWeight.W_600, expand=True),
                             self.counter,
+                            self.copy_table,
                         ]
                     ),
                     self.search,
@@ -231,6 +247,8 @@ class ActionBrowser:
         self.search.value = ""
         self.badge.value = ""
         self.status.value = "正在读取…"
+        self.status.tooltip = None
+        self._once = False
         self.stage.content = ft.ProgressRing(color=MINT)
         self.actions = None
         self.selected = None
@@ -277,7 +295,10 @@ class ActionBrowser:
         if event.control is not self.actor or self.actor is None:
             return
         self.actions = self.actor.actions
+        previous = self.selected
         self.selected = self.actions[0] if self.actions else None
+        if previous and previous.index and previous.key in self.actions.as_dict():
+            self.selected = self.actor.play_action(previous)
         self.timeline.bind(self.actor)
         self.status.value = "正在循环" if self.actions else "没有可播放的动作"
         self.draw()
@@ -300,11 +321,13 @@ class ActionBrowser:
             ft.Icons.PLAY_ARROW_ROUNDED if actor and actor.paused else ft.Icons.PAUSE_ROUNDED
         )
         self.once.disabled = self.loop.disabled = not ready or selected is None
+        self.copy_table.disabled = not table
         self.copy_key.disabled = self.copy.disabled = selected is None
+        suffix = ", once=True" if self._once else ""
         self.code.value = (
-            f"actor.play_action({selected.index})" if selected else "选中后显示调用方式"
+            f"actor.play_action({selected.index}{suffix})" if selected else "选中后显示调用方式"
         )
-        self.key_code.value = f"actor.play_action({selected.key!r})" if selected else ""
+        self.key_code.value = f"actor.play_action({selected.key!r}{suffix})" if selected else ""
         self.key_code.tooltip = self.key_code.value
         q = (self.search.value or "").strip().casefold()
         filtered = [a for a in table or () if not q or q in a.label.casefold() or q == str(a.index)]
@@ -369,6 +392,7 @@ class ActionBrowser:
         ):
             return
         self.selected = action
+        self._once = once
         if self.actor and self.actor.frames_rendered:
             self.actor.play_action(action, once=once)
             self.status.value = "播放一次" if once else "正在循环"
@@ -389,11 +413,34 @@ class ActionBrowser:
             self.status.value = "已暂停" if self.actor.paused else "播放中"
             self.draw()
 
+    async def copy_actions(self, event: Any) -> None:
+        """Keep the original indices even when a search or page is active."""
+        table = self.actions
+        if not table or self._closed:
+            return
+        match event.control.data:
+            case "pairs":
+                value = repr(list(table.pairs()))
+            case "dict":
+                value = repr(table.as_dict())
+            case "json":
+                value = json.dumps(table.to_list(), ensure_ascii=False, allow_nan=False, indent=2)
+            case _:
+                return
+        await self._copy(value, f"已复制全部 {len(table)} 个动作")
+
+    async def _copy(self, value: str, message: str) -> None:
+        try:
+            await ft.Clipboard().set(value)
+        except (OSError, RuntimeError, TimeoutError) as exc:
+            message = f"无法访问剪贴板 · {exc}"
+        if not self._closed:
+            self.page.show_dialog(ft.SnackBar(ft.Text(message)))
+
     async def copy_code(self, event: Any) -> None:
         if self.selected:
             row = self.key_code if event.control.data == "key" else self.code
-            await ft.Clipboard().set(row.value or "")
-            self.page.show_dialog(ft.SnackBar(ft.Text("已复制播放代码")))
+            await self._copy(row.value or "", "已复制播放代码")
 
     async def close(self, event: Any) -> None:
         if event.type != ft.WindowEventType.CLOSE or self._closed:
