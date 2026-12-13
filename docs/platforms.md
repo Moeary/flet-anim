@@ -33,6 +33,12 @@ pixi run --locked demo
 
 [macOS 26.7.3 arm64 CI](https://github.com/Moeary/flet-anim/actions/runs/49112049491/job/151073853188) 在 Apple Software Renderer 上完成了上述流程，以及安装后验证和私有仓库示例获取。桌宠检查包含四种窗口模式、隐藏、恢复、布局和客户端退出码。真机仍需核对透明合成、Metal、Retina 与外部模型。
 
+## 日常 CI 和全量检查
+
+推送和拉取请求在 Windows、Ubuntu、macOS 上分别验证安装后的 wheel、原生后端、pytest 和桌面画廊。macOS 额外验证桌宠移动、隐藏后恢复出帧和布局替换。独立环境里的安装顺序、卸载和 README 交互示例在 Ubuntu 集中运行。源码目录中的 `bash scripts/verify_mac.sh` 仍执行完整本机流程。
+
+需要复核各平台独立安装或发布前验收时，可在 [Desktop 工作流](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml) 选择 **Run workflow**。手动运行会额外检查 Mac 的 Pixi 源码环境，并在三端执行独立安装和示例测试。两种模式均不发布包。
+
 ## Windows
 
 使用 x64 C++17 编译器、CMake 3.20+ 和 Pixi。安装独立的 Windows Spine 运行时 wheel 后，使用方不需要再编译。开发时在 PowerShell 运行以下命令。
