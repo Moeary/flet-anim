@@ -162,6 +162,6 @@ pixi run --locked -e quality pypi-check
 pixi run --locked -e quality release-check
 ```
 
-默认 Python 3.13，另有 py311、py312、py314、lite、minimum、quality 和 web。lite 检查缺少可选后端时的行为，minimum 只用随包素材验证 Python 3.11 和 Pillow 11.0.0 下限。quality 用于类型、文档和分发文件检查，完整验收需要支持 Rive 的桌面客户端。Windows 另可执行 `pixi run windows`、`pixi run offline`、`pixi run bundle --verify` 生成和验证本地便携程序与离线开发包。
+默认 Python 3.13，另有 py311、py312、py314、lite、minimum、quality 和 web。lite 检查缺少可选后端时的行为，minimum 使用仓库中的测试数据验证 Python 3.11 和 Pillow 11.0.0 下限。quality 用于类型、文档和分发文件检查，完整验收需要支持 Rive 的桌面客户端。Windows 另可执行 `pixi run windows`、`pixi run offline`、`pixi run bundle --verify` 生成和验证本地便携程序与离线开发包。
 
 自有代码的许可证尚未决定。第三方库、运行时和模型的分发条件见[第三方说明](THIRD_PARTY.md)。

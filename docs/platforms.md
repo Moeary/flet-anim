@@ -1,6 +1,6 @@
 # 桌面安装和排错
 
-FletAnim 0.7 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
+FletAnim 0.8 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
 
 [桌宠窗口模式与限制](pets.md)包含 Windows 原生窗口、X11 轮廓和 Flet 备用窗口的说明。
 
@@ -18,7 +18,7 @@ FletAnim 0.7 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 
 ## macOS
 
-在带有本地 0.7 改动的项目根目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
+在带有本地 0.8 改动的项目根目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
 
 ```bash
 bash scripts/verify_mac.sh

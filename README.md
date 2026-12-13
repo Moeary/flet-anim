@@ -171,6 +171,6 @@ pixi run --locked -e quality release-check
 
 The local `pypi-check` task verifies the package contents, wheel hashes and metadata. It stages only the portable wheel and sdist under `dist/pypi/0.8.0/`. It never uploads files. The full release checks also exercise the separate native runtime and example programs.
 
-The matrix also checks two lightweight environments. The `minimum` environment runs the built-in fixtures with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client. Browser dependencies are isolated in the `web` Pixi environment.
+The matrix also checks two lightweight environments. The `minimum` environment uses the fixtures in the source tree with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client. Browser dependencies are isolated in the `web` Pixi environment.
 
 The project is independent of Flet, Live2D and Esoteric Software. No license has been selected for the project's own code. Check [distribution boundaries](THIRD_PARTY.md) before sharing the library, optional runtimes or Studio.

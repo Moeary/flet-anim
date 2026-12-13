@@ -106,10 +106,19 @@ async def test_backend_selection_and_probe_failures(monkeypatch):
     async def fake(kind, family, timeout):
         if kind == "live2d":
             raise RuntimeError("GLFW display unavailable")
+        if kind == "webp":
+            raise OSError("No space left on device")
+        if kind in {"apng", "lottie", "rive"}:
+            raise RuntimeError("Missing or unchanged diagnostic pixels")
         return {"status": "rendered"}
 
     monkeypatch.setattr(diagnostics, "_probe_one", fake)
-    result = await anim.probe("live2d", "gif")
+    result = await anim.probe("live2d", "webp", "apng", "lottie", "rive", "gif")
+    assert "temporary directory" in result["webp"]["hint"]
+    assert "Pillow" in result["apng"]["hint"]
+    assert "rlottie-python" in result["lottie"]["hint"]
+    assert "FLET_VIEW_PATH" in result["rive"]["hint"]
+    assert "bundled sample" not in str(result)
     assert result["live2d"]["status"] == "error" and result["live2d"]["hint"]
     assert result["gif"]["status"] == "rendered"
 

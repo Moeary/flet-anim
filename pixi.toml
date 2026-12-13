@@ -27,7 +27,7 @@ flet-anim = { path = ".", editable = true, extras = ["live2d", "spine", "lottie"
 [feature.lite.pypi-dependencies]
 flet-anim = { path = ".", editable = true }
 
-# Regression environment for the declared Pillow floor. Only use bundled test data.
+# Regression environment for the declared Pillow floor. Use the test data in the checkout.
 [feature.minimum.pypi-dependencies]
 pillow = "==11.0.0"
 

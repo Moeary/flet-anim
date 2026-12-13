@@ -54,6 +54,17 @@ PROBE_BACKENDS = (*DEFAULT_BACKENDS, "image", "dotlottie", "tgs")
 
 def _failure_hint(kind, error, family):
     lower = error.lower()
+    if any(
+        reason in lower
+        for reason in (
+            "no space left",
+            "read-only file system",
+            "no usable temporary directory",
+            "permission denied",
+            "[winerror 5]",
+        )
+    ):
+        return "Check available space and access to the reported path. Render probes need a writable temporary directory (TMPDIR, TEMP or TMP)."
     if sys.platform == "linux" and "egl" in lower:
         return "Install libEGL and a desktop OpenGL driver. With Mesa, try EGL_PLATFORM=surfaceless or Xvfb with GLX."
     if any(s in lower for s in ("display", "glfw", "glx", "cgl", "pixel format")):
@@ -66,7 +77,11 @@ def _failure_hint(kind, error, family):
         return "Use a 64-bit Python, the live2d extra and a current desktop OpenGL driver."
     if kind == "spine":
         return f"python -m flet_anim build-spine {family}"
-    return f"Verify the {kind} installation and bundled sample files."
+    if kind in {"lottie", "dotlottie", "tgs"}:
+        return "Check the rlottie-python installation and native library support for this platform."
+    if kind == "rive":
+        return "Check flet-rive and the Flet desktop client selected by FLET_VIEW_PATH."
+    return f"Verify Pillow and its image codecs for {kind}. The probe generates its own test data."
 
 
 def _rive_probe() -> dict[str, Any]:

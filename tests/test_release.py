@@ -1,4 +1,4 @@
-"""Release contract: built-in demo paths, offline exports and playback semantics."""
+"""Release contract: local demo paths, offline exports and playback semantics."""
 
 import asyncio
 import json

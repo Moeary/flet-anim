@@ -48,7 +48,7 @@ Python 中可用 `report = await model.probe()` 或 `await anim.probe_model(path
 
 ### 在页面中浏览目录
 
-`anim.ModelBrowser(samples={"Lumi": anim.sample()})` 是 Flet 下拉框，可以通过 `on_select` 读取 `event.control.selected_path`。异步调用 `await picker.scan(folder)` 替换扫描结果，保留内置条目，重名自动编号。多次扫描仅应用最后一次请求。选中外部模型后，`picker.selected_model` 提供 `ModelFile`，`await picker.validate_selected(check_runtime=True)` 可用来显示安装提示和资源清单。在 Studio 中，点播放设置下模型名旁的清单图标即可检查当前模型。
+`anim.ModelBrowser(samples={"Lumi": anim.sample()})` 是 Flet 下拉框，可以通过 `on_select` 读取 `event.control.selected_path`。异步调用 `await picker.scan(folder)` 替换扫描结果，保留创建控件时提供的条目，重名自动编号。多次扫描仅应用最后一次请求。选中外部模型后，`picker.selected_model` 提供 `ModelFile`，`await picker.validate_selected(check_runtime=True)` 可用来显示安装提示和资源清单。在 Studio 中，点播放设置下模型名旁的清单图标即可检查当前模型。
 
 ## 不开窗口查看模型
 
