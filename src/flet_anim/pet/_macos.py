@@ -148,6 +148,11 @@ def window_info(
         # Report a single unambiguous candidate so a stale size can be reset.
         # Never substitute another window once the actual ID is known.
         candidates = [w for w in windows if w.width > 1 and w.height > 1]
+        # AppKit can attach multiple thin system windows to the same PID.
+        # A title-bar transition can alter only the height of the pet.
+        same_width = [w for w in candidates if w.width == width]
+        if len(same_width) == 1:
+            return same_width[0]
         if len(candidates) == 1:
             return candidates[0]
     return max(matches, key=lambda w: (w.onscreen is True, w.alpha), default=None)

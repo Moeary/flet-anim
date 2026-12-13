@@ -137,7 +137,7 @@ class FletWindow:
             win.prevent_close = True
             win.on_event = self._event
             # Give Flutter a correctly sized image from the first layout.
-            self._set(page, self._options, place=sys.platform != "darwin")
+            self._set(page, self._options)
             page.add(
                 ft.GestureDetector(
                     content=self._container,
@@ -151,19 +151,13 @@ class FletWindow:
                 )
             )
             await win.wait_until_ready_to_show()
-            if sys.platform == "darwin":
-                # Flet 1.1.4 applies the title bar and frameless mask *after*
-                # geometry in a single update. That can shift the origin by
-                # a title bar. center() drains the pending native update while
-                # hidden, unlike wait_until_ready_to_show() on macOS. Send the
-                # final position only after the mask has settled.
-                await win.center()
-                win.opacity = self._options.opacity if self._options.visible else 0
-            elif sys.platform != "linux":
+            if sys.platform != "linux":
                 # An unchanged size on some clients produces no resize event.
                 with suppress(TimeoutError):
                     await asyncio.wait_for(self._placed.wait(), timeout=0.75)
             self._set(page, self._options)
+            if sys.platform == "darwin":
+                win.opacity = self._options.opacity if self._options.visible else 0
             win.visible = True
             page.update()
             if sys.platform == "linux":
@@ -369,47 +363,73 @@ class FletWindow:
         self._placement_version += 1
         self._placing = True
         try:
-            actual = None
             expected_size = settings.size(self._logical)
-            actual_size = None
-            for attempt in range(2):
-                for _ in range(12):
+            startup = self._window_number is None
+            observations: list[tuple[int, int, int, int, int] | None] = []
+            previous_match = None
+            # An NSWindow may report its decorated bounds until AppKit
+            # completes a resize and posts a final MOVED snapshot. On startup
+            # wait for a second matching sample from the very same window.
+            attempts = (12, 24, 36) if startup else (12, 12)
+            for attempt, samples in enumerate(attempts):
+                info = None
+                for sample in range(samples + 1):
+                    # Every wait is followed by a measurement. If the first
+                    # match comes at the boundary, verify its stability too.
+                    if sample == samples and previous_match is None:
+                        break
+                    if attempt or sample:
+                        await asyncio.sleep(0.04)
                     info = await self._read_mac_window(settings)
-                    if info is not None:
-                        actual = info.x, info.y
-                        actual_size = info.width, info.height
-                        if actual_size == expected_size:
+                    bounds = (
+                        None
+                        if info is None
+                        else (
+                            info.number,
+                            info.x,
+                            info.y,
+                            info.width,
+                            info.height,
+                        )
+                    )
+                    if not observations or observations[-1] != bounds:
+                        observations.append(bounds)
+                    if (
+                        info is not None
+                        and (info.x, info.y) == target
+                        and (info.width, info.height) == expected_size
+                    ):
+                        if not startup or previous_match == info.number:
                             self._window_number = info.number
-                        if actual == target and actual_size == expected_size:
+                            win.left, win.top = target
+                            win.width, win.height = expected_size
                             return settings
-                    await asyncio.sleep(0.04)
-                if attempt == 0:
-                    # Reapply both size and position, even if an intermediate
-                    # frame was too large or too small to identify the window.
-                    if actual is not None and actual_size is not None:
-                        win.maximized = win.minimized = False
-                        win.left, win.top = actual
-                        win.width, win.height = actual_size
-                        win.update()
-                        await asyncio.wait_for(win.wait_until_ready_to_show(), timeout=2)
-                    self._set(page, settings)
-                    win.update()
-            if actual is not None:
-                win.left, win.top = actual
-                self._options = replace(self._options, x=actual[0], y=actual[1])
-                self._notify("move", *actual)
-            if actual is None:
-                from ._macos import _api
-
-                candidates = await asyncio.to_thread(_api().windows, pid)
-                raise RuntimeError(
-                    f"WindowServer did not find the expected {expected_size} window for {pid}. "
-                    f"Client windows: {candidates}. Flet bounds: {(win.left, win.top, win.width, win.height)}"
-                )
+                        previous_match = info.number
+                    else:
+                        previous_match = None
+                if attempt == len(attempts) - 1:
+                    break
+                # Reconcile stale Python/Dart geometry before resubmitting the
+                # target. wait_until_ready_to_show can unmaximize a window;
+                # it does not wait for the native geometry patch to finish.
+                if info is not None:
+                    win.maximized = win.minimized = False
+                    win.left, win.top = info.x, info.y
+                    win.width, win.height = info.width, info.height
+                    page.update()
+                    await asyncio.sleep(0.05)
+                self._set(page, settings)
+                win.opacity = settings.opacity if settings.visible else 0
+                win.visible = True
+                page.update()
+            if info is not None:
+                win.left, win.top = info.x, info.y
+                self._options = replace(self._options, x=info.x, y=info.y)
+                self._notify("move", info.x, info.y)
             raise RuntimeError(
                 f"WindowServer did not confirm move to {target} at {expected_size}. "
-                f"Last position: {actual}, size: {actual_size}, client PID: {pid}, "
-                f"Flet bounds: {(win.left, win.top, win.width, win.height)}"
+                f"Observed (window, x, y, width, height): {observations[-8:]}. "
+                f"Client PID: {pid}, Flet bounds: {(win.left, win.top, win.width, win.height)}"
             )
         finally:
             self._placing = False
@@ -458,13 +478,14 @@ class FletWindow:
                 self._shape.close()
                 self._shape = None
         try:
+            # A failed initial placement can race the client's own teardown.
+            # Avoid issuing control patches into a session that already ended.
             if (
                 page is not None
                 and process is not None
-                and (
-                    process.returncode is None
-                    or (sys.platform == "darwin" and self._server.session is not None)
-                )
+                and self._server is not None
+                and self._server.session is not None
+                and (process.returncode is None or sys.platform == "darwin")
             ):
                 if sys.platform == "linux":
                     # Let GTK detach the native surface before destroying the Flutter

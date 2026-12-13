@@ -24,7 +24,7 @@ async def client(monkeypatch, *, visible=True):
     notify = Mock()
     surface = _flet.FletWindow((192, 192), notify)
     surface._options = anim.PetSettings(x=64, y=100, opacity=0.35, visible=visible)
-    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock(), center=AsyncMock())
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
     changes = []
 
     def update():
@@ -189,7 +189,7 @@ async def test_position_retry_confirms_second_native_position(monkeypatch):
     monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
     result = await surface.apply(replace(surface._options, x=212, y=170))
     assert (result.x, result.y) == (212, 170)
-    assert win.wait_until_ready_to_show.await_count == 2
+    win.wait_until_ready_to_show.assert_awaited_once()
     assert [item[:2] for item in changes[-3:]] == [(212, 170), (64, 100), (212, 170)]
     assert win.maximized is False and win.minimized is False
     assert surface._window_number == 1001
@@ -318,33 +318,25 @@ async def test_explicit_same_move_still_verifies_the_native_location(monkeypatch
     notify.assert_not_called()
 
 
-async def test_hidden_startup_finishes_window_chrome_before_first_placement(monkeypatch):
-    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
-    surface = _flet.FletWindow((192, 192), Mock())
-    surface._options = anim.PetSettings(x=64, y=100, opacity=0.35)
-    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock(), left=None, top=None)
-    updates = []
-
-    async def center():
-        assert win.frameless and win.title_bar_hidden
-        assert not win.visible and win.opacity == 0.35
-        assert (win.left, win.top) == (None, None)
-        # Model a delayed Cocoa frame change while the title bar is removed.
-        win.left, win.top = 64, 132
-        win.width, win.height = 192, 160
-
-    win.center = AsyncMock(side_effect=center)
-    page = SimpleNamespace(
-        window=win,
-        add=lambda _: None,
-        update=lambda: updates.append(
-            (win.left, win.top, win.width, win.height, win.visible, win.opacity)
-        ),
+async def test_startup_ignores_transient_matches_until_native_frame_settles(monkeypatch):
+    surface, win, _, _, _ = await client(monkeypatch)
+    surface._window_number = None
+    read = Mock(
+        side_effect=[
+            native(),
+            native(64, 132),
+            replace(native(), height=160),
+            None,
+            native(number=60),
+            native(number=61),
+            native(number=61),
+        ]
     )
-    await surface._connected(SimpleNamespace(page=page))
-    await surface._ready
-    win.center.assert_awaited_once()
-    assert updates == [(64, 100, 192, 192, True, 0.35)]
+    monkeypatch.setattr(_macos, "window_info", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    assert await surface._confirm_mac_position(surface._options) == surface._options
+    assert read.call_count == 7 and surface._window_number == 61
+    assert all(call.kwargs["number"] is None for call in read.call_args_list)
 
 
 async def test_unmatched_startup_size_is_reasserted_before_position_is_accepted(monkeypatch):
@@ -384,7 +376,7 @@ async def test_right_position_wrong_size_cannot_pass_mac_confirmation(monkeypatc
     read = Mock(return_value=old)
     monkeypatch.setattr(_macos, "window_info", read)
     monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
-    with pytest.raises(RuntimeError, match="size: .*160"):
+    with pytest.raises(RuntimeError, match="Observed .*160"):
         await surface._confirm_mac_position(surface._options)
 
 
@@ -401,5 +393,58 @@ async def test_visible_initial_placement_waits_for_client_paint(monkeypatch):
     read = Mock(side_effect=inspect)
     monkeypatch.setattr(_macos, "window_info", read)
     await surface.draw(frame())
-    read.assert_called_once()
+    assert read.call_count == 2
     assert surface._window_number == 1001
+
+
+def test_title_bar_transition_can_be_found_among_menu_windows(monkeypatch):
+    bars = [replace(native(number=i), x=0, y=0, width=1470, height=33) for i in range(4)]
+    frame = replace(native(639, 370), height=160, alpha=0)
+    rows = [*bars, frame]
+    monkeypatch.setattr(_macos, "_api", lambda: SimpleNamespace(windows=lambda pid: rows))
+    assert _macos.window_info(7123, (192, 192)) is None
+    assert _macos.window_info(7123, (192, 192), settling=True) == frame
+    rows.append(replace(frame, number=5))
+    assert _macos.window_info(7123, (192, 192), settling=True) is None
+    assert _macos.window_info(7123, (192, 192), number=5, settling=True).number == 5
+
+
+async def test_hidden_replacement_reconciles_height_and_position_without_publishing(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch, visible=False)
+    surface._options = replace(surface._options, x=212, y=170)
+    old = replace(native(639, 370), height=160, alpha=0)
+    ready = replace(native(212, 170), alpha=0)
+    read = Mock(side_effect=[None] * 4 + [old] * 8 + [ready, ready])
+    monkeypatch.setattr(_macos, "window_info", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    assert await surface._confirm_mac_position(surface._options) == surface._options
+    assert all(entry[3:] == (0, True) for entry in changes)
+    assert [u[:2] for u in changes[-2:]] == [(639, 370), (212, 170)]
+    assert (win.width, win.height) == (192, 192)
+    assert surface._window_number == ready.number
+    render.assert_not_awaited()
+    notify.assert_not_called()
+
+
+async def test_final_geometry_observation_is_used_for_confirmation(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    surface._window_number = None
+    # The first usable observation is at the very end of the last retry.
+    read = Mock(side_effect=[None] * (12 + 24 + 36 - 1) + [native(), native()])
+    monkeypatch.setattr(_macos, "window_info", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    assert await surface._confirm_mac_position(surface._options) == surface._options
+    assert surface._window_number == 1001
+    assert read.call_count == 73
+
+
+async def test_already_disconnected_session_never_receives_destroy(monkeypatch):
+    surface, win, _, _, _ = await client(monkeypatch)
+    surface._process = SimpleNamespace(returncode=0)
+    server = surface._server = SimpleNamespace(session=None, close=AsyncMock())
+    surface._page.controls = []
+    surface._page.update = Mock(side_effect=RuntimeError("Session closed"))
+    win.destroy = AsyncMock(side_effect=RuntimeError("Session closed"))
+    await surface.close()
+    win.destroy.assert_not_awaited()
+    server.close.assert_awaited_once()
