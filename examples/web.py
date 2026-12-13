@@ -80,13 +80,18 @@ class WebDemo:
             "Wave", icon=ft.Icons.WAVING_HAND_OUTLINED, on_click=self._wave
         )
         self.stage = ft.Container(
-            height=384,
+            height=360,
             alignment=ft.Alignment.CENTER,
             border_radius=14,
             gradient=ft.RadialGradient(
                 center=ft.Alignment.CENTER, radius=0.86, colors=["#1F4B55", "#0F1B2C"]
             ),
         )
+        self.timeline = anim.AnimationTimeline(color=MINT)
+        self.motions = anim.MotionPlayer(label="Motion", expand=True)
+        self.looks = anim.SkinSelector(label="Appearance", expand=True)
+        self.choices = ft.Row([self.motions, self.looks], spacing=12)
+        self.parameters = anim.ParameterEditor(visible=False)
         self.player: anim.AnimationView
         self._load(self.selector.value)
         left = ft.Column(
@@ -112,13 +117,16 @@ class WebDemo:
                     wrap=True,
                 ),
                 ft.Row([self.status], alignment=ft.MainAxisAlignment.CENTER),
+                self.timeline,
+                self.choices,
             ],
-            spacing=14,
+            spacing=9,
         )
         right = ft.Column(
             [
                 ft.Text("Inspector", size=19, weight=ft.FontWeight.W_600),
                 self.hint,
+                self.parameters,
                 self.inspector,
                 self.details,
             ],
@@ -130,7 +138,7 @@ class WebDemo:
             return ft.Container(
                 content,
                 col={bp.XS: 12, bp.MD: columns},
-                height=584,
+                height=642,
                 padding=16,
                 bgcolor=PANEL,
                 border_radius=20,
@@ -171,6 +179,10 @@ class WebDemo:
                 self.selector.value = self._name
                 return
             old = self.player
+            self.timeline.bind(None)
+            self.motions.bind(None)
+            self.looks.bind(None)
+            self.parameters.bind(None)
             self.stage.content = None
             self.page.update()
             await old.wait_closed()
@@ -203,13 +215,18 @@ class WebDemo:
                 on_hit=self.inspector.on_hit,
                 **common,
             )
+        self.timeline.bind(self.player)
+        self.motions.bind(self.player)
+        self.looks.bind(self.player)
+        self.parameters.bind(self.player if isinstance(self.player, anim.Live2D) else None)
+        self.parameters.visible = self.choices.visible = False
         self.inspector.visible = isinstance(self.player, anim.ModelView)
         self.details.visible = not self.inspector.visible
         self.details.controls.clear()
         self.hint.value = (
             "Pick a mesh in the preview or search below."
             if self.inspector.visible
-            else "Choose a position to pause and inspect the frame."
+            else "Pause and drag the timeline to inspect a frame."
         )
         self.stage.content = self.player
         self._label()
@@ -217,6 +234,14 @@ class WebDemo:
     def _ready(self, event):
         if event.control is not self.player or not self.player.mounted:
             return
+        self.motions.refresh()
+        self.looks.refresh()
+        self.motions.visible = bool(self.motions.choices)
+        self.looks.visible = bool(self.looks.choices)
+        self.choices.visible = self.motions.visible or self.looks.visible
+        self.parameters.visible = isinstance(self.player, anim.Live2D) and bool(
+            event.data.get("parameters")
+        )
         codec = "Lossless PNG" if self.web_format == "png" else "WebP"
         if isinstance(self.player, anim.ModelView):
             if not event.data.get("structure"):
@@ -231,27 +256,10 @@ class WebDemo:
             self.status.value = f"{self._name}  ·  384 × 384  ·  {codec}"
             player = self.player
             duration = player.duration or 0
-            cursor = ft.Text(f"Duration  ·  {duration:.2f} s", color=MINT)
-
-            async def scrub(e):
-                if (
-                    self.player is not player
-                    or not player.mounted
-                    or not duration
-                    or not hasattr(player, "seek")
-                ):
-                    return
-                player.pause()
-                t = min(float(e.control.value) * duration, max(0, duration - 0.001))
-                player.seek(t)
-                cursor.value = f"{t:.2f} s / {duration:.2f} s"
-                self._label()
-
             self.details.controls = [
                 ft.Divider(color=BORDER),
                 ft.Text(self._name, size=17, weight=ft.FontWeight.W_600),
-                cursor,
-                ft.Slider(min=0, max=1, value=0, disabled=not duration, on_change=scrub),
+                ft.Text(f"Duration  ·  {duration:.2f} s", color=MINT),
                 ft.Text("Playback speed", color=SUBTLE),
                 ft.Row(
                     [
@@ -306,9 +314,7 @@ class WebDemo:
 
     async def _wave(self, event):
         if self._name == "Lumi · Spine" and isinstance(self.player, anim.Spine):
-            self.player.set_animation("wave", loop=False, mix=0.15)
-            self.player.queue_animation("idle", loop=True, mix=0.15)
-            self.player.resume()
+            self.motions.play_once("wave")
             self._label()
 
     async def _reload(self, event):

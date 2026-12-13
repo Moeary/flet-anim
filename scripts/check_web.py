@@ -176,6 +176,10 @@ async def exercise(browser, origin, sessions, events, sources):
     pid = first.renderer_pid
     assert pid in workers()
     assert len(first.list_bones()) == 19 and len(first.list_layers()) == 18
+    assert view.timeline.visible and view.motions.player is first
+    assert "wave" in view.motions.choices and "peach" in view.looks.choices
+    hits = []
+    unsubscribe = first.subscribe("hit", lambda event: hits.append(event.data["slot"]))
     await tab.mouse.click(324, 340)
     await wait_for(
         lambda: first.state.get("highlight") == "slot-body",
@@ -183,12 +187,23 @@ async def exercise(browser, origin, sessions, events, sources):
         first,
     )
     assert view.inspector.selection.id == "slot-body"
+    unsubscribe()
+    assert hits == ["slot-body"]
     assert len((await first.get_mesh("slot-body")).triangles) == 2
-    await tab.mouse.click(202, 566)
+    await tab.mouse.click(202, 532)
     await wait_for(lambda: first.state.get("animation") == "wave", "Wave failed", first)
-    await tab.mouse.click(91, 566)
+    await tab.mouse.click(91, 532)
     await wait_for(lambda: first.paused, "Pause failed")
     await first.flush()
+    await tab.mouse.click(216, 600)
+    await wait_for(
+        lambda: first.progress is not None and abs(first.progress - 0.35) < 0.04,
+        "Timeline click did not seek while paused",
+        first,
+    )
+    view.looks.select("peach")
+    frame = await first.flush()
+    assert frame.state["skin"] == "peach" and abs(first.progress - 0.35) < 0.04
     saved = first.frames_rendered
     await view.select("../unlisted")
     await view.select(["bad"])
@@ -201,6 +216,7 @@ async def exercise(browser, origin, sessions, events, sources):
     assert second.renderer_pid in workers() and webp
     print("WebP", len(webp), "frames,", round(sum(webp) / len(webp)), "bytes/frame", flush=True)
     assert not second.paused and another.inspector.selection is None
+    assert second.state["skin"] != "peach" and another.looks.player is second
     await second_tab.set_viewport_size({"width": 390, "height": 840})
     await asyncio.sleep(0.3)
     assert isinstance(second, anim.Spine)
@@ -235,7 +251,7 @@ async def exercise(browser, origin, sessions, events, sources):
         first,
     )
     assert first.paused and len(sessions) == 2
-    await tab.mouse.click(91, 566)
+    await tab.mouse.click(91, 532)
     await ready(view, 5)
     assert not first.paused
     await tab.reload()
@@ -262,6 +278,14 @@ async def exercise(browser, origin, sessions, events, sources):
         model = await ready(another)
         assert previous not in workers()
         if isinstance(model, anim.ModelView):
+            if isinstance(model, anim.Live2D):
+                assert another.parameters.visible and another.parameters.parameters
+                key = another.parameters.selected
+                high = model.info["parameters"][key][1]
+                another.parameters.set_value(high)
+                assert key in (await model.flush()).state["parameter_overrides"]
+                another.parameters.set_value(None)
+                assert key not in (await model.flush()).state["parameter_overrides"]
             layer = model.list_layers()[-1]
             another.inspector.select_layer(layer.id)
             assert (await model.flush()).state["highlight"] == layer.id
@@ -270,9 +294,10 @@ async def exercise(browser, origin, sessions, events, sources):
         else:
             assert not another.inspector.visible and another.details.visible
             model.pause()
-            model.seek(0)
+            assert another.timeline.visible
+            another.timeline.seek(0)
             beginning = await model.flush()
-            model.seek(0.37)
+            another.timeline.seek(min(0.95, 0.37 / model.duration))
             assert (await model.flush()).pixels != beginning.pixels
         total += 1
     await asyncio.sleep(0.15)
