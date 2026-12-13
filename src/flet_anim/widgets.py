@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import flet as ft
 
-from .behavior import Motion
+from .actions import Action, ActionRef, Motion
 from .core import AnimationEvent, AnimationView, EventName
 from .core.raster import RasterView
 from .dragonbones import DragonBones
@@ -146,10 +146,8 @@ class MotionPlayer(_Picker):
         selected: Motion | None = None
         if isinstance(actor, Live2D):
             items.append(("none", "待机" if self._zh else "Stop motion", None))
-            items.extend(
-                (str(i), f"{group or 'Motion'} / {index + 1}", (group, index))
-                for i, (group, index) in enumerate(actor.motions)
-            )
+            if actor._info:
+                items.extend((str(a.index), a.label, a.motion) for a in actor.actions)
             if motion := actor._state.get("motion"):
                 selected = (motion[0], motion[1])
         elif isinstance(actor, (Spine, RasterView, Lottie)):
@@ -166,11 +164,26 @@ class MotionPlayer(_Picker):
     def _apply(self) -> None:
         self.select(self.selection)
 
-    def select(self, motion: Motion | None, *, loop: bool = True) -> None:
+    def _resolve_motion(self, motion: ActionRef) -> Motion:
+        actor = self.player
+        if isinstance(motion, (Action, int)):
+            if not isinstance(actor, (Spine, Live2D)):
+                raise ValueError("Action indices require a Spine or Live2D model")
+            return actor.actions.resolve(motion).motion
+        if isinstance(actor, Live2D) and isinstance(motion, str):
+            if motion in actor._info.get("motions", {}):
+                return (motion, 0)
+            try:
+                return actor.actions[motion].motion
+            except KeyError as exc:
+                raise ValueError(f"Unknown motion: {motion!r}") from exc
+        return motion
+
+    def select(self, motion: ActionRef | None, *, loop: bool = True) -> None:
         """Change track. None stops Live2D or selects the full raster timeline."""
         actor = self.player
-        if isinstance(actor, Live2D) and isinstance(motion, str):
-            motion = (motion, 0)
+        if motion is not None:
+            motion = self._resolve_motion(motion)
         key = self._key(motion)
         if isinstance(actor, Live2D):
             if isinstance(motion, tuple):
@@ -187,10 +200,9 @@ class MotionPlayer(_Picker):
         if self._binding.attached:
             self.update()
 
-    def play_once(self, motion: Motion) -> None:
+    def play_once(self, motion: ActionRef) -> None:
         actor = self.player
-        if isinstance(actor, Live2D) and isinstance(motion, str):
-            motion = (motion, 0)
+        motion = self._resolve_motion(motion)
         self._key(motion)
         if isinstance(actor, Live2D) and isinstance(motion, tuple):
             actor.play_once(*motion)

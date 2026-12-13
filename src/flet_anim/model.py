@@ -5,14 +5,16 @@ from __future__ import annotations
 import asyncio
 import math
 import sys
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Self
 
+from .actions import ActionCatalog, ActionRef, _file_actions, _live_actions, _spine_actions
 from .capabilities import BackendCheck, check_backend
 from .catalog import ModelFile
 from .core import Frame
+from .core.model import ModelSession, ModelView
 from .core.session import frame_size, validate_frame
 from .inspection import inspect_model
 from .live2d import Live2D
@@ -231,6 +233,7 @@ class Model:
     expressions: tuple[str, ...]
     hit_areas: tuple[str, ...]
     _requested_family: str | None
+    _actions: ActionCatalog | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def load(
@@ -266,6 +269,9 @@ class Model:
             tuple(result.expressions),
             tuple(result.hit_areas),
             family,
+            _live_actions(result.motions, result.motion_labels)
+            if result.file.kind == "live2d"
+            else None,
         )
         if inspect:
             return replace(model, structure=model.inspect(core=core, timeout=timeout))
@@ -306,6 +312,25 @@ class Model:
     @property
     def animations(self) -> tuple[str, ...]:
         return self.structure.animations if self.structure else ()
+
+    @property
+    def actions(self) -> ActionCatalog:
+        """All declared motions. First access inspects a binary rig in an isolated worker."""
+        return self._get_actions(30)
+
+    def _get_actions(self, timeout: float) -> ActionCatalog:
+        if self._actions is None:
+            if self.kind == "live2d":
+                table = _live_actions(self.motions)
+            elif self.structure is not None:
+                table = _spine_actions(self.structure.animations)
+            else:
+                table = _file_actions(
+                    self.path, kind=self.kind, family=self._requested_family, timeout=timeout
+                )
+            object.__setattr__(self, "_actions", table)
+            return table
+        return self._actions
 
     @property
     def changed_files(self) -> tuple[Path, ...]:
@@ -371,10 +396,40 @@ class Model:
         frame_size(width, height)
         return await _preview(self.player(width=width, height=height, **options), delta, timeout)
 
-    def player(self, **options: Any) -> Spine | Live2D:
-        """Make an independent, unmounted player. No native state is shared."""
+    def player(self, *, action: ActionRef | None = None, **options: Any) -> Spine | Live2D:
+        """Make an independent player and optionally select from this snapshot."""
+        if action is not None:
+            key = "animation" if self.kind == "spine" else "motion"
+            if options.get(key) is not None:
+                raise TypeError(f"Specify action or {key}, not both")
+            options[key] = self.actions.resolve(action).motion
         if self.kind == "spine":
             options.setdefault("family", self._requested_family)
             options.setdefault("atlas", list(self.atlas) or None)
             return Spine(self.path, **options)
         return Live2D(self.path, **options)
+
+
+def list_actions(
+    src: str | Path | ModelFile | Model | ModelView | ModelSession,
+    *,
+    kind: str = "auto",
+    family: str | None = None,
+    timeout: float = 30,
+) -> ActionCatalog:
+    """List model actions without rendering a frame.
+
+    JSON needs only Python. Spine binary inspection runs in a worker, with no
+    atlas or OpenGL requirement. Use asyncio.to_thread for file I/O in a UI.
+    """
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    if isinstance(src, (Model, ModelView, ModelSession)):
+        if kind != "auto" or family is not None:
+            raise ValueError("kind and family apply to file inputs")
+        return src._get_actions(timeout) if isinstance(src, Model) else src.actions
+    if isinstance(src, ModelFile):
+        if kind == "auto":
+            kind = src.kind
+        src = src.path
+    return _file_actions(src, kind=kind, family=family, timeout=timeout)

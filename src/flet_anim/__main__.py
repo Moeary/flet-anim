@@ -106,6 +106,21 @@ def _inventory(args, source: Path) -> None:
     print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
 
 
+def _action_options(args, src, kind):
+    from . import list_actions
+
+    choice = args.action if args.action is not None else args.action_key
+    if choice is None:
+        return {}
+    if kind not in {"live2d", "spine"}:
+        raise ValueError("Action indices apply to Live2D and Spine")
+    try:
+        motion = list_actions(src, kind=kind).resolve(choice).motion
+    except (KeyError, IndexError) as exc:
+        raise ValueError(f"Unknown action {choice!r}. List actions for this file first.") from exc
+    return {"animation" if kind == "spine" else "motion": motion, "loop": True}
+
+
 async def _pet(args):
     import asyncio
 
@@ -123,6 +138,7 @@ async def _pet(args):
         if kind != "live2d":
             raise ValueError("--motion applies to Live2D")
         player_options.update(motion=(args.motion[0], int(args.motion[1])), loop=True)
+    player_options.update(_action_options(args, src, kind))
     if args.seconds is not None and not (math.isfinite(args.seconds) and args.seconds > 0):
         raise ValueError("--seconds must be finite and positive")
     x, y = args.position or (None, None)
@@ -208,12 +224,27 @@ def main():
     validate.add_argument(
         "--strict", action="store_true", help="Treat optional file warnings as errors"
     )
+    actions = commands.add_parser(
+        "actions", help="List Live2D or Spine actions as JSON without rendering"
+    )
+    actions.add_argument("src", type=Path, nargs="?")
+    actions.add_argument("--sample", choices=["spine"])
+    actions.add_argument("--kind", choices=["auto", "spine", "live2d"], default="auto")
+    actions.add_argument("--family", choices=tuple(PINS))
+    actions.add_argument("--timeout", type=float, default=30)
+    actions.add_argument("--format", choices=["list", "pairs", "dict"], default="list")
     for name in ("play", "inspect", "pet"):
         cmd = commands.add_parser(name)
         cmd.add_argument("src", type=Path, nargs="?")
         cmd.add_argument("--sample", choices=list(SAMPLES))
         cmd.add_argument("--atlas", type=Path)
         cmd.add_argument("--kind", default="auto")
+        if name in ("pet", "play"):
+            initial = cmd.add_mutually_exclusive_group()
+            initial.add_argument(
+                "--action", type=int, metavar="INDEX", help="Zero-based action index"
+            )
+            initial.add_argument("--action-key", metavar="KEY", help="Exact action key")
         if name == "pet":
             cmd.add_argument(
                 "--mode", choices=("floating", "desktop", "compatible", "panel"), default="floating"
@@ -227,9 +258,9 @@ def main():
             cmd.add_argument("--click-through", action="store_true")
             cmd.add_argument("--lock", action="store_true", help="Lock dragging")
             cmd.add_argument("--mirror", action="store_true")
-            cmd.add_argument("--animation", help="Initial Spine animation")
+            initial.add_argument("--animation", help="Initial Spine animation")
             cmd.add_argument("--skin", help="Initial Spine skin")
-            cmd.add_argument("--motion", nargs=2, metavar=("GROUP", "INDEX"))
+            initial.add_argument("--motion", nargs=2, metavar=("GROUP", "INDEX"))
             cmd.add_argument(
                 "--seconds", type=float, help="Dismiss automatically after this interval"
             )
@@ -255,6 +286,29 @@ def main():
         return build(sys.argv[2:])
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
+    if args.cmd == "actions":
+        from . import list_actions
+
+        if bool(args.src) == bool(args.sample):
+            actions.error("Choose one model file or --sample spine")
+        try:
+            table = list_actions(
+                args.src or sample(args.sample),
+                kind=args.kind,
+                family=args.family,
+                timeout=args.timeout,
+            )
+        except (ValueError, RuntimeError, OSError, TypeError) as exc:
+            actions.exit(1, f"Could not list actions: {exc}\n")
+        data = (
+            table.pairs()
+            if args.format == "pairs"
+            else table.as_dict()
+            if args.format == "dict"
+            else table.to_list()
+        )
+        print(json.dumps(data, allow_nan=False, indent=2))
+        return
     if args.cmd == "validate":
         import asyncio
 
@@ -380,6 +434,11 @@ def main():
 
         print(json.dumps(asyncio.run(inspect()), ensure_ascii=True, allow_nan=False, indent=2))
         return
+
+    try:
+        options.update(_action_options(args, source, kind))
+    except (ValueError, RuntimeError, OSError, TypeError) as exc:
+        parser.exit(1, f"Could not select action: {exc}\n")
 
     if kind == "rive" and sys.platform == "linux":
         os.environ.setdefault("FLET_DESKTOP_FLAVOR", "full")

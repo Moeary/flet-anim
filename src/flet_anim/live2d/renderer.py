@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 
+from ..actions import _live_labels
 from ..structure import LayerMesh, LayerPose, ModelPose
 from .inspection import core_path, from_sdk, labels, read_live
 
@@ -109,6 +110,14 @@ class Renderer:
                 "parts": m.GetPartIds(),
             }
             settings = json.loads(Path(src).read_text(encoding="utf-8-sig"))
+            # The SDK can enumerate groups in a different order from the JSON.
+            # Keep file order for known groups and use the actual playable counts.
+            labels_by_group = _live_labels(settings)
+            counts = self.info["motions"]
+            self.info["motions"] = {
+                name: counts[name] for name in (*labels_by_group, *counts) if name in counts
+            }
+            self.info["motion_labels"] = labels_by_group
             self.info.update(_interaction_info(settings, self.info["parameters"]))
             library = core_path(core)
             if library and m.Version() == 3:

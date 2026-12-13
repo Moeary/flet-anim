@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
 
+from .actions import ActionRef
 from .aseprite import Aseprite
 from .core import AnimationView
 from .dragonbones import DragonBones
@@ -123,6 +124,12 @@ def Player(
 
 
 @overload
+def Player(
+    src: str | Path, *, action: ActionRef, kind: Literal["auto"] = "auto", **kwargs: Any
+) -> Spine | Live2D: ...
+
+
+@overload
 def Player(src: Source, *, kind: str = "auto", **kwargs: Any) -> AnimationView | Rive: ...
 
 
@@ -131,6 +138,8 @@ def Player(src: Source, *, kind: str = "auto", **kwargs: Any) -> AnimationView |
     name = kind.lower()
     if name == "auto":
         name = "sheet" if "frame_size" in kwargs or "metadata" in kwargs else detect(src)
+    if "action" in kwargs and name not in {"spine", "live2d"}:
+        raise ValueError("action applies to Spine and Live2D only")
     if name not in CONTROLS:
         raise ValueError(f"Unsupported animation kind {kind!r}. Choose from {', '.join(CONTROLS)}")
     return CONTROLS[name](src, **kwargs)

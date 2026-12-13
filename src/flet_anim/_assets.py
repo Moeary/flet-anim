@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .actions import _live_labels
 from .catalog import ModelFile
 from .live2d.inspection import from_display
 from .model import ModelIssue, ModelResource, ModelValidation, _stamp
@@ -27,6 +28,7 @@ class _Files:
         self.resources: dict[tuple[str, Path], ModelResource] = {}
         self.issues: list[ModelIssue] = []
         self.motions: list[tuple[str, int]] = []
+        self.motion_labels: dict[str, list[str]] = {}
         self.expressions: list[str] = []
         self.hit_areas: list[str] = []
         self._regions: set[str] = set()
@@ -157,6 +159,10 @@ class _Files:
                     self.expressions.append(label)
                 if isinstance(item, dict):
                     self.sidecar("expression", item.get(file_key))
+        try:
+            self.motion_labels = _live_labels(doc)
+        except ValueError:
+            pass  # Collect all invalid groups and entry diagnostics below.
         motions = refs.get("Motions" if modern else "motions", {})
         if motions is None:
             motions = {}

@@ -6,7 +6,8 @@ import math
 from copy import deepcopy
 from typing import Any, Self
 
-from ..behavior import ModelBehavior, Motion
+from ..actions import Action, ActionCatalog, ActionRef, _file_actions, _runtime_actions
+from ..behavior import ModelBehavior
 from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part
 from .session import Command, Frame, RenderError, RenderSession
 from .view import AnimationView
@@ -18,6 +19,7 @@ class ModelSession(RenderSession):
     def __init__(self, module, options, width, height, *, timeout=30):
         super().__init__(module, options, width, height, timeout=timeout)
         self._structure: ModelStructure | None = None
+        self._actions: ActionCatalog | None = None
         self._drawn = False
         self._query_task: asyncio.Task[dict[str, Any]] | None = None
 
@@ -30,6 +32,15 @@ class ModelSession(RenderSession):
         except BaseException:
             await self.close()
             raise
+
+    @property
+    def actions(self) -> ActionCatalog:
+        """Action table for this open session, including native durations when available."""
+        if not self.info:
+            raise RenderError("Open the model session first")
+        if self._actions is None:
+            self._actions = _runtime_actions(self.info)
+        return self._actions
 
     @property
     def structure(self) -> ModelStructure:
@@ -98,9 +109,40 @@ class ModelView(AnimationView):
 
     def __init__(self, module, src, *, behavior: dict[str, Any] | None = None, **options):
         self._behavior: ModelBehavior | None = None
+        self._action_cache: tuple[int, bool, ActionCatalog] | None = None
         super().__init__(module, src, **options)
         if behavior is not None:
             self.behavior.configure(behavior)
+
+    @property
+    def actions(self) -> ActionCatalog:
+        """Use the mounted inventory, or enumerate the file before the first mount."""
+        if self.mounted and not self._info:
+            raise RenderError("Wait for on_ready before accessing the loaded actions")
+        if self._action_cache is None or self._action_cache[:2] != (
+            self._generation,
+            bool(self._info),
+        ):
+            if self._info:
+                table = _runtime_actions(self._info)
+            else:
+                table = _file_actions(
+                    self.src, kind=self._module.split(".")[1], family=self._options.get("family")
+                )
+            self._action_cache = (self._generation, bool(self._info), table)
+        return self._action_cache[2]
+
+    def play_action(self, action: ActionRef, *, loop: bool = True, once: bool = False) -> Action:
+        """Select by index, key, native value or Action. Once returns to the prior loop."""
+        item = self.actions.resolve(action)
+        if type(once) is not bool or type(loop) is not bool:
+            raise TypeError("once and loop must be booleans")
+        if once:
+            self.behavior._once(item.motion)
+        else:
+            self._send(*item.command(loop=loop))
+            self.resume()
+        return item
 
     @property
     def behavior(self) -> ModelBehavior:
@@ -113,7 +155,7 @@ class ModelView(AnimationView):
         self,
         target: str,
         *,
-        motion: Motion | None = None,
+        motion: ActionRef | None = None,
         expression: str | None = None,
         duration: float | None = None,
         cooldown: float = 0.25,

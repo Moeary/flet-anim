@@ -6,11 +6,10 @@ import math
 import random
 import weakref
 from dataclasses import asdict, dataclass
-from typing import Any, Self, TypeAlias
+from typing import Any, Self
 
+from .actions import Action, ActionRef, Motion
 from .core.view import AnimationView
-
-Motion: TypeAlias = str | tuple[str, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +75,9 @@ class ModelBehavior:
     def interval(self) -> tuple[float, float] | None:
         return self._interval
 
-    def _motion(self, value: Motion) -> Motion:
+    def _motion(self, value: ActionRef) -> Motion:
+        if isinstance(value, (Action, int)):
+            return self._actor.actions.resolve(value).motion
         if self._live:
             if isinstance(value, str):
                 value = (value, 0)
@@ -106,7 +107,7 @@ class ModelBehavior:
         else:
             self._actor.set_animation(self._idle, loop=True)
 
-    def idle(self, motion: Motion | None) -> Self:
+    def idle(self, motion: ActionRef | None) -> Self:
         """Set the repeating motion and the return track for tap and random reactions."""
         self._idle = self._motion(motion) if motion is not None else None
         if self._actor.mounted:
@@ -117,7 +118,7 @@ class ModelBehavior:
         self,
         target: str,
         *,
-        motion: Motion | None = None,
+        motion: ActionRef | None = None,
         expression: str | None = None,
         duration: float | None = None,
         cooldown: float = 0.25,
@@ -161,7 +162,7 @@ class ModelBehavior:
         return self
 
     def random_motion(
-        self, *motions: Motion, interval: tuple[float, float] = (15, 60), seed: int | None = None
+        self, *motions: ActionRef, interval: tuple[float, float] = (15, 60), seed: int | None = None
     ) -> Self:
         """Choose among eligible reactions after a visible, playing interval in seconds."""
         if not isinstance(interval, (tuple, list)) or len(interval) != 2:

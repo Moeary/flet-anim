@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Self
 
+from flet_anim.actions import ActionRef, _file_actions
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 
@@ -21,6 +22,7 @@ class Live2D(ModelView):
         src: str | Path,
         *,
         motion: tuple[str, int] | None = None,
+        action: ActionRef | None = None,
         expression: str | None = None,
         loop: bool = False,
         auto_blink: bool = True,
@@ -32,6 +34,12 @@ class Live2D(ModelView):
         on_motion_end: Callback | None = None,
         **kwargs,
     ):
+        if action is not None:
+            if motion is not None:
+                raise TypeError("Specify action or motion, not both")
+            selected = _file_actions(src, kind="live2d").resolve(action).motion
+            assert isinstance(selected, tuple)
+            motion = selected
         if lip_sync_ids is not None and (
             not isinstance(lip_sync_ids, (list, tuple))
             or not lip_sync_ids
@@ -71,6 +79,8 @@ class Live2D(ModelView):
                 auto_blink=state["auto_blink"],
                 auto_breath=state["auto_breath"],
             )
+        if "action" in overrides:
+            options.pop("motion", None)
         options.update(overrides)
         return type(self)(**options)
 

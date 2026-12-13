@@ -1,7 +1,8 @@
 """FletAnim. Interactive animation controls and offscreen frame sessions."""
 
+from .actions import Action, ActionCatalog, ActionRef, Motion
 from .aseprite import Aseprite
-from .behavior import ModelBehavior, Motion, TapAction
+from .behavior import ModelBehavior, TapAction
 from .browser import ModelBrowser
 from .capabilities import BackendCheck, available, check_backend
 from .catalog import ModelFile, find_models
@@ -30,6 +31,7 @@ from .model import (
     ModelRenderCheck,
     ModelResource,
     ModelValidation,
+    list_actions,
     probe_model,
     validate_model,
 )
@@ -58,6 +60,10 @@ from .widgets import AnimationTimeline, MotionPlayer, ParameterEditor, SkinSelec
 
 __version__ = "0.7.0"
 __all__ = [
+    "Action",
+    "ActionCatalog",
+    "ActionRef",
+    "list_actions",
     "AnimatedImage",
     "AnimationEvent",
     "AnimationView",
