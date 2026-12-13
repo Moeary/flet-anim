@@ -24,7 +24,7 @@ async def client(monkeypatch, *, visible=True):
     notify = Mock()
     surface = _flet.FletWindow((192, 192), notify)
     surface._options = anim.PetSettings(x=64, y=100, opacity=0.35, visible=visible)
-    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock(), center=AsyncMock())
     changes = []
 
     def update():
@@ -314,4 +314,50 @@ async def test_explicit_same_move_still_verifies_the_native_location(monkeypatch
     monkeypatch.setattr(_macos, "window_info", read)
     await surface.apply(surface._options)
     assert read.call_count == 2 and surface._window_number == 1001
+    notify.assert_not_called()
+
+
+async def test_hidden_startup_finishes_window_chrome_before_first_placement(monkeypatch):
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((192, 192), Mock())
+    surface._options = anim.PetSettings(x=64, y=100, opacity=0.35)
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock(), left=None, top=None)
+    updates = []
+
+    async def center():
+        assert win.frameless and win.title_bar_hidden
+        assert not win.visible and win.opacity == 0
+        assert (win.left, win.top) == (None, None)
+        # Model a delayed Cocoa frame change while the title bar is removed.
+        win.left, win.top = 64, 132
+        win.width, win.height = 192, 160
+
+    win.center = AsyncMock(side_effect=center)
+    page = SimpleNamespace(
+        window=win,
+        add=lambda _: None,
+        update=lambda: updates.append(
+            (win.left, win.top, win.width, win.height, win.visible, win.opacity)
+        ),
+    )
+    await surface._connected(SimpleNamespace(page=page))
+    await surface._ready
+    win.center.assert_awaited_once()
+    assert updates == [(64, 100, 192, 192, True, 0.35)]
+
+
+async def test_unmatched_startup_size_is_reasserted_before_position_is_accepted(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+
+    async def read(settings):
+        if win.height != 192:
+            return None
+        return native()
+
+    monkeypatch.setattr(surface, "_read_mac_window", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    win.height = 160
+    assert await surface._confirm_mac_position(surface._options) == surface._options
+    assert (win.width, win.height) == (192, 192)
+    assert changes[-1][:2] == (64, 100)
     notify.assert_not_called()

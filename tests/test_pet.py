@@ -831,7 +831,7 @@ async def test_macos_companion_can_stream_without_window_show_event(monkeypatch)
     surface._options = anim.PetSettings(opacity=0.4)
     surface._placed.set()
     updates = []
-    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock(), center=AsyncMock())
     page = SimpleNamespace(
         window=win,
         app_visible=True,

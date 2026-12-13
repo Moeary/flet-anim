@@ -86,7 +86,7 @@ class FletWindow:
             from ._macos import client_pid
 
             self._client_pid = client_pid(self._pid_file)
-            if settings.x is not None and settings.visible:
+            if settings.x is not None:
                 self._options = await self._confirm_mac_position(settings)
         return self._options
 
@@ -123,11 +123,7 @@ class FletWindow:
             page.padding = page.spacing = 0
             win = page.window
             win.visible = False
-            # A zero-alpha NSWindow may be treated as occluded. RawImage
-            # then waits for a visible application before sending more frames.
-            win.opacity = (
-                self._options.opacity if sys.platform == "darwin" and self._options.visible else 0
-            )
+            win.opacity = 0
             win.frameless = True
             win.title_bar_hidden = True
             win.title_bar_buttons_hidden = True
@@ -137,7 +133,8 @@ class FletWindow:
             win.focused = False
             win.prevent_close = True
             win.on_event = self._event
-            self._set(page, self._options)
+            if sys.platform != "darwin":
+                self._set(page, self._options)
             page.add(
                 ft.GestureDetector(
                     content=self._container,
@@ -151,7 +148,15 @@ class FletWindow:
                 )
             )
             await win.wait_until_ready_to_show()
-            if sys.platform != "linux":
+            if sys.platform == "darwin":
+                # Flet 1.1.4 applies the title bar and frameless mask *after*
+                # geometry in a single update. That can shift the origin by
+                # a title bar. center() drains the pending native update while
+                # hidden, unlike wait_until_ready_to_show() on macOS. Send the
+                # requested size and position only after the mask has settled.
+                await win.center()
+                win.opacity = self._options.opacity if self._options.visible else 0
+            elif sys.platform != "linux":
                 # An unchanged size on some clients produces no resize event.
                 with suppress(TimeoutError):
                     await asyncio.wait_for(self._placed.wait(), timeout=0.75)
@@ -353,30 +358,37 @@ class FletWindow:
         self._placing = True
         try:
             actual = None
+            expected_size = settings.size(self._logical)
+            actual_size = None
             for attempt in range(2):
                 for _ in range(12):
                     info = await self._read_mac_window(settings)
                     if info is not None:
                         self._window_number = info.number
                         actual = info.x, info.y
-                        if actual == target:
+                        actual_size = info.width, info.height
+                        if actual == target and actual_size == expected_size:
                             return settings
                     await asyncio.sleep(0.04)
-                if attempt == 0 and actual is not None:
-                    # A delayed MOVED patch can replace the requested position.
-                    # Resync with WindowServer before sending a fresh change.
-                    win.maximized = win.minimized = False
-                    win.left, win.top = actual
-                    win.update()
-                    await asyncio.wait_for(win.wait_until_ready_to_show(), timeout=2)
-                    win.left, win.top = target
+                if attempt == 0:
+                    # Reapply both size and position, even if an intermediate
+                    # frame was too large or too small to identify the window.
+                    if actual is not None and actual_size is not None:
+                        win.maximized = win.minimized = False
+                        win.left, win.top = actual
+                        win.width, win.height = actual_size
+                        win.update()
+                        await asyncio.wait_for(win.wait_until_ready_to_show(), timeout=2)
+                    self._set(page, settings)
                     win.update()
             if actual is not None:
                 win.left, win.top = actual
                 self._options = replace(self._options, x=actual[0], y=actual[1])
                 self._notify("move", *actual)
             raise RuntimeError(
-                f"WindowServer did not confirm move to {target}. Last position: {actual}"
+                f"WindowServer did not confirm move to {target} at {expected_size}. "
+                f"Last position: {actual}, size: {actual_size}, client PID: {pid}, "
+                f"Flet bounds: {(win.left, win.top, win.width, win.height)}"
             )
         finally:
             self._placing = False
