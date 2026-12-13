@@ -75,11 +75,8 @@ def main(page: ft.Page, source: Path | None = None) -> None:
         if event.type == ft.WindowEventType.CLOSE and not pets.closed:
             try:
                 await pets.close()
-                page.controls.clear()
-                page.update()
-                await actor.wait_closed()
             finally:
-                await page.window.destroy()
+                await anim.close_desktop(page, actor)
 
     actor.subscribe("ready", ready)
     actor.subscribe("error", failed)

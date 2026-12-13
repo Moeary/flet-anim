@@ -33,6 +33,16 @@ async def show(page: ft.Page, path: Path, atlas: Path | None = None) -> None:
     def failed(event) -> None:
         page.show_dialog(ft.SnackBar(ft.Text(event.data)))
 
+    closing = False
+
+    async def close(event) -> None:
+        nonlocal closing
+        if event.type == ft.WindowEventType.CLOSE and not closing:
+            closing = True
+            await anim.close_desktop(page, actor)
+
+    page.window.prevent_close = True
+    page.window.on_event = close
     actor.subscribe("ready", ready)
     actor.subscribe("error", failed)
     page.add(actor, menu, anim.AnimationTimeline(actor, width=360))

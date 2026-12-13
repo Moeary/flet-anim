@@ -16,7 +16,7 @@ from .core import (
     Session,
 )
 from .core.model import ModelSession, ModelView
-from .desktop import run_desktop
+from .desktop import close_desktop, run_desktop
 from .diagnostics import probe
 from .dragonbones import DragonBones
 from .export import export_animation
@@ -120,6 +120,7 @@ __all__ = [
     "TreeRow",
     "available",
     "check_backend",
+    "close_desktop",
     "probe",
     "detect",
     "run_desktop",

@@ -1,8 +1,6 @@
 """Desktop companion controls shared by Studio and the dedicated pet demo."""
 
 import asyncio
-import sys
-from contextlib import suppress
 from pathlib import Path
 
 import flet as ft
@@ -100,7 +98,6 @@ class PetPanel:
         self._previous = None
         self._closing = False
         self._destroying = False
-        self._hidden = asyncio.Event()
         self._pending = None
         self.dock = anim.PetController(
             self.items,
@@ -791,27 +788,7 @@ class PetPanel:
         except ExceptionGroup as exc:
             cleanup_error = exc
         model, self.studio.current = self.studio.current, None
-        if model:
-            model.pause()
-        self.page.controls.clear()
-        # On GTK, wait for an empty Flutter scene to replace the last streamed
-        # texture before the native view and its renderer are disposed.
-        if sys.platform == "linux" and self.page.app_visible:
-            empty = ft.Screenshot(content=ft.Container(width=4, height=4, bgcolor=BG))
-            self.page.add(empty)
-            with suppress(TimeoutError, RuntimeError, OSError):
-                await asyncio.wait_for(empty.capture(pixel_ratio=1), timeout=4)
-        else:
-            self.page.update()
-        if isinstance(model, anim.AnimationView):
-            await model.wait_closed()
-        if sys.platform == "linux":
-            self.page.window.visible = False
-            self.page.update()
-            with suppress(TimeoutError):
-                await asyncio.wait_for(self._hidden.wait(), timeout=1)
-            # GTK's hide signal precedes the compositor's release of the frame.
-            await asyncio.sleep(0.2)
+        await anim.close_desktop(self.page, model, destroy=False)
 
         if cleanup_error is not None:
             raise cleanup_error
@@ -827,9 +804,5 @@ class PetPanel:
             await self.page.window.destroy()
 
     async def window_event(self, event):
-        if event.type == ft.WindowEventType.HIDE:
-            self._hidden.set()
-        elif event.type == ft.WindowEventType.SHOW:
-            self._hidden.clear()
-        elif event.type == ft.WindowEventType.CLOSE and not self._closing:
+        if event.type == ft.WindowEventType.CLOSE and not self._closing:
             await self.close_window()

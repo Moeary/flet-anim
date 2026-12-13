@@ -109,6 +109,27 @@ async def main(page: ft.Page):
         await browser.close(SimpleNamespace(type=ft.WindowEventType.CLOSE))
 
 
+def check():
+    """A successful Python run must also close the native window cleanly."""
+    from unittest.mock import patch
+
+    import flet_desktop
+
+    clients = []
+    launch = flet_desktop.open_flet_view_async
+
+    async def tracked(*args, **kwargs):
+        client, pid_file = await launch(*args, **kwargs)
+        clients.append(client)
+        return client, pid_file
+
+    with patch.object(flet_desktop, "open_flet_view_async", tracked):
+        anim.run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
+    codes = [client.returncode for client in clients]
+    print("Action browser client exit codes", codes, flush=True)
+    if not passed or not clients or any(code != 0 for code in codes):
+        raise SystemExit(1)
+
+
 if __name__ == "__main__":
-    anim.run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
-    sys.exit(0 if passed else 1)
+    check()

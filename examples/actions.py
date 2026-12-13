@@ -400,13 +400,7 @@ class ActionBrowser:
             return
         self._closed = True
         actor, self.actor = self.actor, None
-        try:
-            self.page.controls.clear()
-            self.page.update()
-            if actor:
-                await actor.wait_closed()
-        finally:
-            await self.page.window.destroy()
+        await anim.close_desktop(self.page, actor)
 
 
 if __name__ == "__main__":
