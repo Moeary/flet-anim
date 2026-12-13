@@ -77,6 +77,18 @@ LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" db
 
 [Flet 桌面客户端说明](https://flet.dev/docs/getting-started/installation/)列出 Linux 默认使用 light，Rive 需要 Ubuntu 24.04 x86-64 对应的 full 客户端。此项目的 `pyproject.toml` 已设置 `[tool.flet]` 下的 `desktop_flavor = "full"`。在其他项目中也要配置这一项，或者启动前设置 `export FLET_DESKTOP_FLAVOR=full`。更改后请重新启动客户端。Debian 12 的预编译客户端即使选 full 也缺少 Rive 扩展。独立的 Live2D、Spine 等控件不依赖 Rive。
 
+**Ubuntu 24.04 与 X11 的已知限制**。在本轮 Ubuntu 24.04.5、Xvfb、Mesa 软件渲染与 [Flet 1.1.4 完整客户端](https://github.com/flet-dev/flet/releases/tag/v1.1.4) 组合中，Rive 播放正常。切换到其他内容，再关闭主窗口时，客户端可能在 GTK 释放 GLX 上下文时报告 `BadAccess` 并返回 1。用官方 `flet-rive` 单独加载同一素材，移除画板后也复现了这一现象。未确认所有 X11 驱动都受影响。只检查 `doctor` 的 `installed` 状态不能验证窗口退出。
+
+含 Rive 的应用优先使用原生 Wayland 会话。系统已提供 Wayland 和 XWayland 时，可以在启动前明确设置 `GDK_BACKEND=wayland`。已经分别验证过 X11 下的模型播放、桌宠以及 Wayland 下的完整画廊。没有改变系统的默认显示服务，也没有给用户程序设置额外的退出延时。
+
+在 Ubuntu 24.04 的 X11 测试桌面或 Xvfb 中，安装 `weston`、`shared-mime-info` 和 `dbus-x11` 后可以执行以下回归。第一条命令显式排除 Rive，第三条命令在独立的 Weston 桌面中执行包含 Rive 的完整画廊和桌宠检查。子窗口仅存在于测试桌面内。
+
+```bash
+pixi run --locked gallery-test --without-rive
+pixi run --locked pet-test
+pixi run --locked wayland-test
+```
+
 ## Live2D 兼容构建
 
 在 OpenGL 低于 4.3 的 Linux 或 macOS 上，[1.1.1 绑定的初始化代码](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/Wrapper/Init.cpp)开启调试时会调用不可用的函数。库会在已知组合下给出提示。若出现原生初始化失败、载入模型异常，使用 CMake 3.26+、C++20 编译器和 Python 开发头文件运行以下命令。

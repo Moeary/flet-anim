@@ -55,6 +55,8 @@ python -m flet_anim doctor --backend spine --backend live2d --strict
 
 只有主包时，先安装 `[spine]`，随后用 `python -m flet_anim build-spine 4.2` 构建示例所需的运行时，或用 `all` 构建四个版本。首轮构建需要网络、CMake 3.20+ 和 C++17 编译器。Linux 使用本机平台标签，无 manylinux 承诺。Spine 运行时定位依次使用明确设置的 `FLET_SPINE_HOME`、单独安装的运行时、当前 Pixi 项目或 venv 的本地构建目录。运行时不提供时，加载控件不会自动从网络安装。
 
+本地 Ubuntu 或 Debian x86_64 测试时，可把 Windows 命令中的第二个包换成 `flet_anim_spine_runtime-0.7.0-py3-none-linux_x86_64.whl`。当前文件在 Debian 12 上构建，四个 ELF 库均引用 `GLIBC_2.29` 和 `GLIBCXX_3.4.29`。这两个符号版本不能代替完整的系统兼容测试。系统较旧、使用其他 CPU 或需要其他 C++ 运行库时，优先在目标机器构建。
+
 ### 在 Mac 上使用 Live2D
 
 在 Mac 上 `[live2d]` 使用系统的 CGL 上下文，跳过不兼容的 stock 1.1.1 绑定。开发者可从带 0.7 改动的目录执行 `bash scripts/verify_mac.sh`。使用其他项目的 venv 时，应在那个 venv 中独立构建。需要 CMake 3.26+ 和 Xcode Command Line Tools。

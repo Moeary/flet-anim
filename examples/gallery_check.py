@@ -1,10 +1,10 @@
 """Run the actual studio and verify a moving image in every bundled example."""
 
+import argparse
 import asyncio
 import io
 import json
 import os
-import sys
 import traceback
 from pathlib import Path
 
@@ -179,7 +179,7 @@ async def main(page):
                     raise AssertionError("Rive did not pause")
                 control.resume()
         success = True
-        print("GALLERY PASSED", report, flush=True)
+        print("Gallery pixel changes", report, flush=True)
     except Exception:
         report["error"] = traceback.format_exc()
         traceback.print_exc()
@@ -194,6 +194,37 @@ async def main(page):
             await page.window.destroy()
 
 
+def check():
+    """Also fail on late GTK or Flutter errors after the Python checks ran."""
+    from unittest.mock import patch
+
+    import flet_desktop
+
+    clients = []
+    launch = flet_desktop.open_flet_view_async
+
+    async def tracked(*args, **kwargs):
+        client, pid_file = await launch(*args, **kwargs)
+        clients.append(client)
+        return client, pid_file
+
+    with patch.object(flet_desktop, "open_flet_view_async", tracked):
+        anim.run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
+    codes = [client.returncode for client in clients]
+    print("Gallery client exit codes", codes, flush=True)
+    if not success or not clients or any(code != 0 for code in codes):
+        raise SystemExit(1)
+    print("GALLERY PASSED", flush=True)
+
+
 if __name__ == "__main__":
-    anim.run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
-    sys.exit(0 if success else 1)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--without-rive",
+        action="store_true",
+        help="Check the remaining formats on a client without reliable Rive support",
+    )
+    if parser.parse_args().without_rive:
+        LIBRARY = {k: v for k, v in LIBRARY.items() if v.suffix.lower() != ".riv"}
+        print("Rive excluded by --without-rive", flush=True)
+    check()
