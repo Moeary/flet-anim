@@ -1,0 +1,317 @@
+"""macOS transport contracts. The native probe also has a real-desktop check."""
+
+import asyncio
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+import flet_anim as anim
+from flet_anim.pet import _flet, _macos
+
+
+def native(x=64, y=100, number=1001):
+    return _macos.WindowInfo(7123, number, x, y, 192, 192, 0.35, True)
+
+
+def frame(byte=2):
+    return anim.Frame(2, 2, bytes([byte] * 16), {}, [])
+
+
+async def client(monkeypatch, *, visible=True):
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    notify = Mock()
+    surface = _flet.FletWindow((192, 192), notify)
+    surface._options = anim.PetSettings(x=64, y=100, opacity=0.35, visible=visible)
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    changes = []
+
+    def update():
+        changes.append((win.left, win.top, win.visible, win.opacity, win.ignore_mouse_events))
+
+    win.update = update
+    page = SimpleNamespace(
+        window=win,
+        app_visible=True,
+        add=lambda _: None,
+        update=update,
+        wait_until_visible=AsyncMock(),
+    )
+    surface._placed.set()
+    await surface._connected(SimpleNamespace(page=page))
+    await surface._ready
+    surface._client_pid = 7123
+    render = AsyncMock()
+    monkeypatch.setattr(surface._image, "render_rgba", render)
+    await surface.draw(frame())
+    return surface, win, changes, render, notify
+
+
+@pytest.mark.parametrize("move", [False, True])
+async def test_hide_does_not_order_out_and_show_reuses_client(monkeypatch, move):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    identity = surface._page, surface._image
+    read = Mock(return_value=native(212, 170) if move else native())
+    monkeypatch.setattr(_macos, "window_info", read)
+    if move:
+        await surface.apply(replace(surface._options, x=212, y=170))
+    pos = (212, 170) if move else (64, 100)
+    await surface.apply(replace(surface._options, visible=False))
+    assert changes[-1] == (*pos, True, 0, True)
+    assert all(entry[2] for entry in changes)
+    await surface.apply(replace(surface._options, visible=True))
+    assert changes[-1] == (*pos, True, 0.35, False)
+    await surface.draw(frame(3))
+    assert render.await_count == 2
+    assert identity == (surface._page, surface._image)
+    assert surface._window_number == 1001
+    notify.assert_not_called()
+
+
+async def test_hidden_restore_primes_one_frame_without_an_invisible_ack(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch, visible=False)
+    assert changes[-1] == (64, 100, True, 0, True)
+    render.assert_not_awaited()
+    monkeypatch.setattr(_macos, "window_info", Mock(return_value=native(212, 170)))
+    await surface.apply(replace(surface._options, x=212, y=170))
+    await surface.apply(replace(surface._options, visible=True))
+    render.assert_awaited_once_with(2, 2, frame().pixels, premultiplied=True)
+    assert surface._last is None
+    assert changes[-1] == (212, 170, True, 0.35, False)
+    await surface.draw(frame(5))
+    assert render.await_count == 2
+
+
+async def test_moved_event_cannot_reinstate_an_old_snapshot(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    read = Mock(side_effect=[native(), native(212, 170), native(212, 170)])
+    monkeypatch.setattr(_macos, "window_info", read)
+    await surface.apply(replace(surface._options, x=212, y=170))
+    assert read.call_count == 2 and read.call_args.kwargs == {"number": 1001}
+    # Flet reports a delayed window snapshot after the move has settled.
+    win.left, win.top = 64, 100
+    await surface._event(SimpleNamespace(type=_flet.ft.WindowEventType.MOVED))
+    notify.assert_called_once_with("move", 212, 170)
+    assert (surface._options.x, surface._options.y) == (212, 170)
+    await surface.apply(replace(surface._options, visible=False))
+    # The next update must never replay stale coordinates.
+    assert changes[-1] == (212, 170, True, 0, True)
+
+
+async def test_ignored_move_has_one_native_retry_and_an_explicit_error(monkeypatch):
+    surface, win, changes, _, notify = await client(monkeypatch)
+    monkeypatch.setattr(_macos, "window_info", Mock(return_value=native()))
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    with pytest.raises(RuntimeError, match=r"did not confirm move.*212.*64"):
+        await surface.apply(replace(surface._options, x=212, y=170))
+    assert [item[:2] for item in changes[-4:]] == [(212, 170), (64, 100), (212, 170), (64, 100)]
+    notify.assert_called_once_with("move", 64, 100)
+    assert not surface._placing and surface._options.x == 64
+
+
+async def test_wrong_window_id_is_not_substituted(monkeypatch):
+    app = SimpleNamespace(
+        windows=lambda pid: [native(number=9), replace(native(number=10), width=800)]
+    )
+    monkeypatch.setattr(_macos, "_api", lambda: app)
+    assert _macos.window_info(7123, (192, 192)).number == 9
+    assert _macos.window_info(7123, (192, 192), number=21) is None
+    assert _macos.window_info(7123, (192, 192), number=10).width == 800
+
+
+async def test_hide_waits_for_inflight_frame_without_issuing_another(monkeypatch):
+    surface, win, changes, render, _ = await client(monkeypatch)
+    entered = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def slow(*args, **kwargs):
+        entered.set()
+        await finish.wait()
+
+    render.side_effect = slow
+    in_flight = asyncio.create_task(surface.draw(frame(3)))
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    hiding = asyncio.create_task(surface.apply(replace(surface._options, visible=False)))
+    await asyncio.sleep(0)
+    assert not hiding.done() and win.opacity == 0.35
+    finish.set()
+    await asyncio.gather(in_flight, hiding)
+    await surface.draw(frame(4))
+    assert render.await_count == 2 and changes[-1][3:] == (0, True)
+    assert surface._last.pixels == frame(4).pixels
+
+
+async def test_launcher_exit_is_not_a_client_close(monkeypatch):
+    surface, _, _, _, notify = await client(monkeypatch)
+    surface._server = SimpleNamespace(session=object())
+    surface._process = SimpleNamespace(wait=AsyncMock(return_value=0))
+    alive = Mock(return_value=True)
+    monkeypatch.setattr(_macos, "running", alive)
+    watcher = asyncio.create_task(surface._wait_for_exit())
+    await asyncio.sleep(0)
+    assert not watcher.done()
+    notify.assert_not_called()
+    alive.return_value = False
+    await asyncio.wait_for(watcher, timeout=1)
+    notify.assert_called_once_with("exit", 0, 0)
+
+
+def test_client_pid_is_the_app_pid_not_the_launcher(tmp_path):
+    path = tmp_path / "client.pid"
+    path.write_text("7123\n", encoding="ascii")
+    assert _macos.client_pid(str(path)) == 7123
+    for invalid in ("0", "-1", "not pid"):
+        path.write_text(invalid, encoding="ascii")
+        with pytest.raises((ValueError, RuntimeError)):
+            _macos.client_pid(str(path))
+
+
+async def test_mac_disposal_attempts_both_steps_and_propagates_error(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    surface._process = SimpleNamespace(returncode=0)
+    surface._server = SimpleNamespace(session=object(), close=AsyncMock())
+    server = surface._server
+    surface._page.controls = []
+    win.destroy = AsyncMock(side_effect=OSError("macOS destroy failed"))
+    with pytest.raises(OSError, match="macOS destroy failed"):
+        await surface.close()
+    win.destroy.assert_awaited_once()
+    server.close.assert_awaited_once()
+    assert surface._page is None and surface._server is None
+
+
+async def test_position_retry_confirms_second_native_position(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    read = Mock(side_effect=[native()] * 12 + [native(212, 170)])
+    monkeypatch.setattr(_macos, "window_info", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    result = await surface.apply(replace(surface._options, x=212, y=170))
+    assert (result.x, result.y) == (212, 170)
+    assert win.wait_until_ready_to_show.await_count == 2
+    assert [item[:2] for item in changes[-3:]] == [(212, 170), (64, 100), (212, 170)]
+    assert win.maximized is False and win.minimized is False
+    assert surface._window_number == 1001
+    notify.assert_not_called()
+
+
+async def test_hidden_frame_replay_errors_propagate_and_are_retryable(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch, visible=False)
+    monkeypatch.setattr(_macos, "window_info", Mock(return_value=native()))
+    render.side_effect = [RuntimeError("frame confirmation failed"), None]
+    visible = replace(surface._options, visible=True)
+    with pytest.raises(RuntimeError, match="frame confirmation failed"):
+        await surface.apply(visible)
+    assert surface._last and not surface._options.visible
+    assert win.opacity == 0 and win.ignore_mouse_events
+    await surface.apply(visible)
+    assert surface._options.visible and surface._last is None
+    assert render.await_count == 2
+
+
+async def test_new_move_invalidates_pending_native_read(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    entered = asyncio.Event()
+    done = asyncio.Event()
+
+    async def read(settings):
+        if settings.x == 64:
+            entered.set()
+            await done.wait()
+            return native(99, 99)
+        return native(212, 170)
+
+    monkeypatch.setattr(surface, "_read_mac_window", read)
+    event = asyncio.create_task(
+        surface._event(SimpleNamespace(type=_flet.ft.WindowEventType.MOVED))
+    )
+    await asyncio.wait_for(entered.wait(), 2)
+    await surface.apply(replace(surface._options, x=212, y=170))
+    done.set()
+    await event
+    notify.assert_not_called()
+    assert (surface._options.x, surface._options.y) == (212, 170)
+
+
+def test_native_window_info_releases_its_snapshot_even_on_failure(monkeypatch):
+    server = object.__new__(_macos._WindowServer)
+    server.copy = Mock(return_value=100)
+    server.count = Mock(return_value=1)
+    server.item = Mock(return_value=7)
+    server.integer = Mock(side_effect=RuntimeError("window record unreadable"))
+    server.release = Mock()
+    with pytest.raises(RuntimeError, match="window record unreadable"):
+        server.windows(7123)
+    server.release.assert_called_once_with(100)
+
+
+def test_ignores_other_processes_before_reading_native_geometry():
+    server = object.__new__(_macos._WindowServer)
+    server.copy = Mock(return_value=100)
+    server.count = Mock(return_value=1)
+    server.item = Mock(return_value=7)
+    server.integer = Mock(return_value=4432)
+    server.get = Mock()
+    server.release = Mock()
+    assert server.windows(7123) == []
+    server.get.assert_not_called()
+    server.release.assert_called_once_with(100)
+
+
+def test_windowserver_onscreen_fallback_is_identity_specific(monkeypatch):
+    server = SimpleNamespace(windows=Mock(return_value=[native(number=555)]))
+    monkeypatch.setattr(_macos, "_api", lambda: server)
+    assert _macos.is_onscreen(native())
+    assert not _macos.is_onscreen(replace(native(), onscreen=False))
+    server.windows.assert_not_called()
+    assert not _macos.is_onscreen(replace(native(), onscreen=None))
+    server.windows.assert_called_once_with(7123, onscreen_only=True)
+    assert _macos.is_onscreen(replace(native(number=555), onscreen=None))
+
+
+@pytest.mark.parametrize("disconnect,alive_at_exit", [(False, False), (True, False), (True, True)])
+async def test_lost_destroy_reply_needs_real_process_and_session_shutdown(
+    monkeypatch, disconnect, alive_at_exit
+):
+    import sys
+
+    surface, win, changes, render, notify = await client(monkeypatch)
+    surface._process = SimpleNamespace(returncode=0)
+    surface._pid_file = "app.pid"
+    surface._server = SimpleNamespace(session=object(), close=AsyncMock())
+    server = surface._server
+    surface._page.controls = []
+
+    async def loss():
+        if disconnect:
+            server.session = None
+        raise RuntimeError("Session closed")
+
+    win.destroy = loss
+    remove_pid_file = Mock()
+    monkeypatch.setitem(
+        sys.modules, "flet_desktop", SimpleNamespace(close_flet_view=remove_pid_file)
+    )
+    monkeypatch.setattr(_macos, "running", lambda pid: alive_at_exit)
+    if alive_at_exit:
+        # Exercise the timeout path without waiting for a full app shutdown.
+        monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock(side_effect=TimeoutError))
+        with pytest.raises(ExceptionGroup) as exc:
+            await surface.close()
+        assert {type(e) for e in exc.value.exceptions} == {RuntimeError, TimeoutError}
+    elif disconnect:
+        await surface.close()
+    else:
+        with pytest.raises(RuntimeError, match="Session closed"):
+            await surface.close()
+    server.close.assert_awaited_once()
+    remove_pid_file.assert_called_once_with("app.pid")
+
+
+async def test_explicit_same_move_still_verifies_the_native_location(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    read = Mock(side_effect=[native(13, 20), native()])
+    monkeypatch.setattr(_macos, "window_info", read)
+    await surface.apply(surface._options)
+    assert read.call_count == 2 and surface._window_number == 1001
+    notify.assert_not_called()

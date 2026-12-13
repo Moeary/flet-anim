@@ -834,6 +834,7 @@ async def test_macos_companion_can_stream_without_window_show_event(monkeypatch)
     win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
     page = SimpleNamespace(
         window=win,
+        app_visible=True,
         add=lambda _: None,
         update=lambda: updates.append((win.visible, win.opacity)),
     )
@@ -849,6 +850,34 @@ async def test_macos_companion_can_stream_without_window_show_event(monkeypatch)
     win.wait_until_ready_to_show.assert_awaited_once()
     assert stream.await_count == 3
     await surface.apply(replace(surface._options, visible=False))
-    assert updates[-1] == (False, 0)
+    assert updates[-1] == (True, 0)
+    assert win.ignore_mouse_events
     await surface.apply(replace(surface._options, visible=True))
     assert updates[-1] == (True, 0.4)
+
+
+async def test_unexpected_client_exit_zero_is_a_failure_even_while_hidden(displays):
+    observed = []
+    manager = anim.PetManager(on_close=lambda pet: observed.append(pet.last_error))
+    async with manager:
+        pet = await manager.summon("orbit", anim.sample("gif"), x=64, y=100)
+        await pet.move_to(212, 170)
+        await pet.hide()
+        displays[0].exit_code = 0
+        pet._post("exit", 0)
+        with pytest.raises(anim.PetCloseError, match="unexpectedly.*status 0"):
+            await asyncio.wait_for(pet.wait_closed(), timeout=2)
+        assert observed == [pet.last_error] and pet.last_error
+        assert pet.closed and pet.close_error and not manager
+        assert not pet.player.mounted and displays[0].releases == 1
+        with pytest.raises(anim.PetCloseError):
+            await pet.close()
+
+
+async def test_requested_close_supersedes_exit_notification(displays):
+    pet = await anim.summon(anim.sample("gif"))
+    pet._post("close")
+    pet._post("exit", 0)
+    await asyncio.wait_for(pet.wait_closed(), timeout=2)
+    assert pet.closed and not pet.close_error and not pet.last_error
+    assert displays[0].releases == 1

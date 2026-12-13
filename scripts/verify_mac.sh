@@ -33,4 +33,5 @@ pixi run --locked desktop-test
 pixi run --locked actions-test
 pixi run --locked gallery-test
 pixi run --locked pet-test
+pixi run --locked pet-move-test
 echo "Desktop checks completed. Use pixi run demo to open Studio."

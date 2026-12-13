@@ -95,6 +95,7 @@ class DesktopPet(Generic[T]):
         self._lock = asyncio.Lock()
         self._error: str | None = None
         self._failures: tuple[Exception, ...] = ()
+        self._unexpected_exit: RuntimeError | None = None
         self._lifetime: asyncio.Task[None] | None = None
         self._scroll: asyncio.Task[None] | None = None
         self._steps = 0
@@ -169,6 +170,8 @@ class DesktopPet(Generic[T]):
 
     async def _dispose(self) -> None:
         errors: list[Exception] = []
+        if self._unexpected_exit is not None:
+            errors.append(self._unexpected_exit)
         self.showing.clear()
         if self._scroll is not None:
             self._scroll.cancel()
@@ -184,7 +187,7 @@ class DesktopPet(Generic[T]):
                 async with self._lock:
                     await self._surface.close()
                 code = getattr(self._surface, "exit_code", None)
-                if code:
+                if code and self._unexpected_exit is None:
                     errors.append(RuntimeError(f"Desktop client exited with code {code}"))
                     log.error("%s", errors[-1])
             except Exception as exc:
@@ -223,6 +226,10 @@ class DesktopPet(Generic[T]):
 
     def _handle(self, kind: str, x: int, y: int) -> None:
         if self._closing.is_set():
+            return
+        if kind == "exit":
+            self._unexpected_exit = RuntimeError(f"Desktop client exited unexpectedly (status {x})")
+            self._closing.set()
             return
         if kind == "close":
             self._closing.set()

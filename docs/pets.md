@@ -143,6 +143,23 @@ if __name__ == "__main__":
 
 `scale` 范围为大于 0 到 8，缩放后的每个边长限定在 1 至 4096。`opacity` 大于 0 且不超过 1，完全隐藏请使用 `hide()`。`width`、`height` 与 `pixel_ratio` 决定初始渲染分辨率，窗口缩放不重建模型。每个原生角色拥有独立渲染进程。主窗口同时预览会另占一个实例。主窗口最小化时暂停主窗口里的绘制，独立桌宠保持原有播放状态。
 
+## 检查移动、隐藏和恢复
+
+在有图形桌面的终端，从源码目录运行以下命令。第一条使用 GIF，另外两条分别复验 Aseprite 和 Spine。Spine 需要已构建的 4.2 运行时。
+
+```bash
+pixi run --locked pet-move-test
+pixi run --locked pet-move-test --sample aseprite
+pixi run --locked pet-move-test --sample spine
+```
+
+脚本交替执行两次原位和两次移动测试。窗口从 `(64, 100)` 开始，移动组的目标是 `(212, 170)`。等待 1 秒后隐藏 0.7 秒，核对管理器、播放器、原生窗口编号和实际位置。隐藏后的在途帧排空后应停止出帧。重新显示后的两个半秒都要有新帧。最后单独保存已隐藏的布局并替换恢复，确认旧实例已释放，新实例在原位置继续播放。失败会打印对应阶段并以非零状态结束。
+
+- macOS 的 Flet 1.1.4 通过 `open -n -W` 启动应用。检查使用应用写入的真实 PID，借助 [WindowServer 的窗口信息](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:)) 核对窗口编号及[左上角坐标](https://developer.apple.com/documentation/coregraphics/kcgwindowbounds)，不采集屏幕像素。原生进程编号和 Python 设置值不是同一类证据。
+- macOS 暂时隐藏时保留同一个原生窗口，设为[完全透明](https://developer.apple.com/documentation/coregraphics/kcgwindowalpha)、忽略鼠标输入并暂停推帧。窗口仍可列在系统的全部窗口清单里。显式定位后会回读实际坐标，若系统未落位则重试一次，仍不符会报告目标及最后读到的位置。配置布局时请使用当前显示器可容纳的坐标。
+- Windows 默认使用 Win32，可用 `--backend flet` 复验另一种窗口实现。X11 同时检查窗口边界和输入区域。Wayland 合成器决定全局位置，请使用 `scripts/check_wayland.py` 检查窗口播放和布局，不能据此确认绝对坐标。
+- 主动关闭后才应释放客户端。若客户端在运行或隐藏期间自行退出，即使状态码是 0，`last_error` 和 `await pet.wait_closed()` 也会报告意外退出。生命周期脚本不把进程退出当成显隐成功。
+
 ## 模型与互动
 
 - `anim.find_models(folder, recursive=True)` 以固定顺序返回 `ModelFile` 元组。每项有 `path`、`name`、`kind`、`format`。扫描会跳过符号链接、隐藏项和损坏的 JSON。ViewerEX 配置优先于其引用的裸骨架。结果表示识别到入口，贴图、图集和运行时在打开时另行验证。大型目录在 UI 中可用 `await asyncio.to_thread(anim.find_models, folder)`。

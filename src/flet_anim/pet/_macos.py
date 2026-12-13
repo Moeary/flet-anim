@@ -1,0 +1,144 @@
+"""Read the companion's own WindowServer geometry in points, without screenshots."""
+
+from __future__ import annotations
+
+import ctypes as c
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+
+def client_pid(path: str | None) -> int:
+    """Flet launches /usr/bin/open on macOS. The app writes its actual PID here."""
+    if not path:
+        raise RuntimeError("Flet did not supply a client PID file")
+    pid = int(Path(path).read_text(encoding="ascii").strip())
+    if pid <= 1 or pid == os.getpid():
+        raise RuntimeError("Invalid Flet client PID")
+    return pid
+
+
+def running(pid: int) -> bool:
+    if os.name != "posix":
+        raise RuntimeError("Client PID polling requires POSIX")
+    if pid <= 1:
+        raise ValueError("Invalid client PID")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class WindowInfo:
+    pid: int
+    number: int
+    x: int
+    y: int
+    width: int
+    height: int
+    alpha: float
+    onscreen: bool | None
+
+
+class _Rect(c.Structure):
+    _fields_ = [("x", c.c_double), ("y", c.c_double), ("width", c.c_double), ("height", c.c_double)]
+
+
+def _bind(library, name, result, *parameters):
+    fn = getattr(library, name)
+    fn.restype = result
+    fn.argtypes = list(parameters)
+    return fn
+
+
+@lru_cache(maxsize=1)
+def _api():
+    return _WindowServer()
+
+
+class _WindowServer:
+    def __init__(self):
+        root = "/System/Library/Frameworks"
+        cg = c.CDLL(f"{root}/CoreGraphics.framework/CoreGraphics")
+        cf = c.CDLL(f"{root}/CoreFoundation.framework/CoreFoundation")
+        ptr = c.c_void_p
+        self.copy = _bind(cg, "CGWindowListCopyWindowInfo", ptr, c.c_uint32, c.c_uint32)
+        self.count = _bind(cf, "CFArrayGetCount", c.c_ssize_t, ptr)
+        self.item = _bind(cf, "CFArrayGetValueAtIndex", ptr, ptr, c.c_ssize_t)
+        self.get = _bind(cf, "CFDictionaryGetValue", ptr, ptr, ptr)
+        self.number = _bind(cf, "CFNumberGetValue", c.c_bool, ptr, c.c_ssize_t, ptr)
+        self.boolean = _bind(cf, "CFBooleanGetValue", c.c_bool, ptr)
+        self.rect = _bind(
+            cg, "CGRectMakeWithDictionaryRepresentation", c.c_bool, ptr, c.POINTER(_Rect)
+        )
+        self.release = _bind(cf, "CFRelease", None, ptr)
+        self.keys = {
+            name: ptr.in_dll(cg, f"kCGWindow{name}").value
+            for name in ("Number", "OwnerPID", "Bounds", "Alpha", "IsOnscreen")
+        }
+
+    def integer(self, row, field):
+        value = c.c_int64()
+        obj = self.get(row, self.keys[field])
+        if not obj or not self.number(obj, 4, c.byref(value)):  # kCFNumberSInt64Type
+            raise RuntimeError(f"WindowServer did not supply {field}")
+        return value.value
+
+    def windows(self, pid: int, *, onscreen_only: bool = False) -> list[WindowInfo]:
+        # All includes transparent windows. Discard other processes before
+        # reading any geometry. No titles, application names or pixels.
+        array = self.copy(1 if onscreen_only else 0, 0)
+        if not array:
+            raise RuntimeError("WindowServer unavailable. Run in a logged-in macOS desktop.")
+        result = []
+        try:
+            for i in range(self.count(array)):
+                row = self.item(array, i)
+                if self.integer(row, "OwnerPID") != pid:
+                    continue
+                bounds = _Rect()
+                obj = self.get(row, self.keys["Bounds"])
+                if not obj or not self.rect(obj, c.byref(bounds)):
+                    raise RuntimeError("Missing companion window bounds")
+                alpha = c.c_double()
+                obj = self.get(row, self.keys["Alpha"])
+                if not obj or not self.number(obj, 6, c.byref(alpha)):  # kCFNumberFloat64Type
+                    raise RuntimeError("Missing companion window opacity")
+                shown = self.get(row, self.keys["IsOnscreen"])
+                result.append(
+                    WindowInfo(
+                        pid,
+                        self.integer(row, "Number"),
+                        round(bounds.x),
+                        round(bounds.y),
+                        round(bounds.width),
+                        round(bounds.height),
+                        alpha.value,
+                        self.boolean(shown) if shown else None,
+                    )
+                )
+            return result
+        finally:
+            self.release(array)
+
+
+def is_onscreen(window: WindowInfo) -> bool:
+    """IsOnscreen is an optional key. If absent, consult the onscreen-only list."""
+    if window.onscreen is not None:
+        return window.onscreen
+    return any(
+        item.number == window.number for item in _api().windows(window.pid, onscreen_only=True)
+    )
+
+
+def window_info(pid: int, size: tuple[int, int], *, number: int | None = None) -> WindowInfo | None:
+    """Find the main frameless window once, then follow only that window ID."""
+    windows = _api().windows(pid)
+    if number is not None:
+        return next((w for w in windows if w.number == number), None)
+    width, height = size
+    matches = [w for w in windows if abs(w.width - width) <= 2 and abs(w.height - height) <= 2]
+    return max(matches, key=lambda w: (w.onscreen is True, w.alpha), default=None)

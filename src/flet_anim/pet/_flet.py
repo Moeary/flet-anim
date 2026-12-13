@@ -8,6 +8,7 @@ import struct
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any
 
 import flet as ft
@@ -30,6 +31,11 @@ class FletWindow:
         self._process: asyncio.subprocess.Process | None = None
         self.exit_code: int | None = None
         self._pid_file: str | None = None
+        self._client_pid: int | None = None
+        self._window_number: int | None = None
+        self._placing = False
+        self._placement_version = 0
+        self._presentation = asyncio.Lock()
         self._wait: asyncio.Task | None = None
         self._ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._image = _FrameImage(fit=ft.BoxFit.CONTAIN, ready_timeout=20)
@@ -76,17 +82,36 @@ class FletWindow:
         await finish_cleanup(asyncio.create_task(launch()))
         self._wait = asyncio.create_task(self._wait_for_exit())
         await self._ready
+        if sys.platform == "darwin":
+            from ._macos import client_pid
+
+            self._client_pid = client_pid(self._pid_file)
+            if settings.x is not None and settings.visible:
+                self._options = await self._confirm_mac_position(settings)
         return self._options
 
     async def _wait_for_exit(self):
         assert self._process is not None
         code = await self._process.wait()
+        # open -W is a launcher on macOS. Its status alone does not identify
+        # the app, and retiring an active session would destroy its window.
+        if sys.platform == "darwin" and code == 0 and self._ready.done():
+            from ._macos import running
+
+            try:
+                while self._page is not None and self._server.session is not None:
+                    if self._client_pid is not None and not running(self._client_pid):
+                        break
+                    await asyncio.sleep(0.1)
+            except Exception:
+                self._notify("exit", code, 0)
+                raise
         self.exit_code = code
         if not self._ready.done():
             self._ready.set_exception(
                 RuntimeError(f"Flet desktop client exited before setup ({code})")
             )
-        self._notify("close", 0, 0)
+        self._notify("exit", code, 0)
 
     async def _connected(self, session):
         if self._ready.done():
@@ -157,8 +182,22 @@ class FletWindow:
             ft.WindowEventType.MOVE,
             ft.WindowEventType.MOVED,
         ):
+            if self._placing:
+                return
             win = self._page.window
-            if win.left is not None and win.top is not None:
+            if sys.platform == "darwin":
+                if self._client_pid is None or not self._shown or not self._options.visible:
+                    return
+                # A queued MOVED event can contain the coordinates from before
+                # move_to(). Never put an old Flet snapshot back into a layout.
+                version = self._placement_version
+                info = await self._read_mac_window(self._options)
+                if self._page is None or version != self._placement_version or info is None:
+                    return
+                win.left, win.top = info.x, info.y
+                self._options = replace(self._options, x=info.x, y=info.y)
+                self._notify("move", info.x, info.y)
+            elif win.left is not None and win.top is not None:
                 self._notify("move", round(win.left), round(win.top))
 
     async def _drag(self, event):
@@ -177,24 +216,32 @@ class FletWindow:
         if event.scroll_delta.y:
             self._notify("wheel", 1 if event.scroll_delta.y < 0 else -1, 0)
 
-    def _set(self, page: ft.Page, opts: PetSettings):
+    def _set(self, page: ft.Page, opts: PetSettings, *, place: bool = True):
         win = page.window
         w, h = opts.size(self._logical)
         win.width = self._image.width = self._container.width = w
         win.height = self._image.height = self._container.height = h
         self._container.scale = ft.Scale(scale_x=-1 if opts.mirror else 1, scale_y=1)
-        if opts.x is None:
-            win.alignment = ft.Alignment.BOTTOM_RIGHT
-        else:
-            win.alignment = None
-            win.left, win.top = opts.x, opts.y
+        if place:
+            if opts.x is None:
+                win.alignment = ft.Alignment.BOTTOM_RIGHT
+            else:
+                win.alignment = None
+                if sys.platform == "darwin":
+                    # Flet skips macOS positioning when a client snapshot
+                    # reports a maximized or minimized window.
+                    win.maximized = win.minimized = False
+                win.left, win.top = opts.x, opts.y
         solid = opts.mode == PetMode.PANEL or (opts.mode == PetMode.COMPATIBLE and not self._x11)
         win.bgcolor = page.bgcolor = "#132237" if solid else ft.Colors.TRANSPARENT
         win.always_on_top = opts.pinned
         win.ignore_mouse_events = opts.click_through or not opts.visible
         if self._shown:
             win.opacity = opts.opacity if opts.visible else 0
-            win.visible = opts.visible
+            # Keep the same NSWindow mapped through temporary hides. On macOS
+            # ordering it out can park the Flutter client after a move. Opacity
+            # and ignore_mouse_events hide it without a native close transition.
+            win.visible = sys.platform == "darwin" or opts.visible
 
     def _update_shape(self, frame: Frame, settings: PetSettings):
         try:
@@ -224,6 +271,23 @@ class FletWindow:
                 )
 
     async def draw(self, frame: Frame) -> None:
+        if sys.platform != "darwin":
+            await self._draw(frame)
+            return
+        if self._options.visible and self._page is not None and not self._page.app_visible:
+            # Do not hold the presentation lock while an occluded client is
+            # waiting for visibility. hide/show need that lock to wake it up.
+            await self._page.wait_until_visible()
+        async with self._presentation:
+            if not self._options.visible:
+                # Layout restore primes a hidden player before publishing it.
+                # No visible Flutter surface is available to acknowledge it yet.
+                self._last = frame
+                self._shown = True
+                return
+            await self._draw(frame)
+
+    async def _draw(self, frame: Frame) -> None:
         page = self._page
         if page is None:
             raise RuntimeError("Flet desktop window is not open")
@@ -251,6 +315,9 @@ class FletWindow:
             page.update()
 
     async def apply(self, settings: PetSettings) -> PetSettings:
+        if sys.platform == "darwin":
+            async with self._presentation:
+                return await self._apply_mac(settings)
         page = self._page
         if page is None:
             raise RuntimeError("Flet desktop window is not open")
@@ -266,33 +333,141 @@ class FletWindow:
             await self._mask()
         return settings
 
+    async def _read_mac_window(self, settings: PetSettings):
+        from ._macos import window_info
+
+        if self._client_pid is None:
+            raise RuntimeError("Flet did not report a running desktop client")
+        return await asyncio.to_thread(
+            window_info, self._client_pid, settings.size(self._logical), number=self._window_number
+        )
+
+    async def _confirm_mac_position(self, settings: PetSettings) -> PetSettings:
+        """Read back native points, independent of the values just sent to Flet."""
+        page, pid = self._page, self._client_pid
+        if page is None or pid is None or settings.x is None or settings.y is None:
+            raise RuntimeError("A live macOS companion and explicit coordinates are required")
+        win = page.window
+        target = (settings.x, settings.y)
+        self._placement_version += 1
+        self._placing = True
+        try:
+            actual = None
+            for attempt in range(2):
+                for _ in range(12):
+                    info = await self._read_mac_window(settings)
+                    if info is not None:
+                        self._window_number = info.number
+                        actual = info.x, info.y
+                        if actual == target:
+                            return settings
+                    await asyncio.sleep(0.04)
+                if attempt == 0 and actual is not None:
+                    # A delayed MOVED patch can replace the requested position.
+                    # Resync with WindowServer before sending a fresh change.
+                    win.maximized = win.minimized = False
+                    win.left, win.top = actual
+                    win.update()
+                    await asyncio.wait_for(win.wait_until_ready_to_show(), timeout=2)
+                    win.left, win.top = target
+                    win.update()
+            if actual is not None:
+                win.left, win.top = actual
+                self._options = replace(self._options, x=actual[0], y=actual[1])
+                self._notify("move", *actual)
+            raise RuntimeError(
+                f"WindowServer did not confirm move to {target}. Last position: {actual}"
+            )
+        finally:
+            self._placing = False
+
+    async def _apply_mac(self, settings: PetSettings) -> PetSettings:
+        page = self._page
+        if page is None:
+            raise RuntimeError("Flet desktop window is not open")
+        old = self._options
+        self._placement_version += 1
+        # DesktopPet also forwards an explicit move_to() with unchanged
+        # coordinates. A repeat is allowed to correct a stale client position.
+        moving = (settings.x, settings.y) != (old.x, old.y) or (
+            settings == old and settings.x is not None
+        )
+        try:
+            self._set(page, settings, place=moving)
+            page.update()
+            if settings.visible and settings.x is not None and (moving or not old.visible):
+                settings = await self._confirm_mac_position(settings)
+            if settings.visible and not old.visible and self._last is not None:
+                await asyncio.wait_for(self._draw(self._last), timeout=20)
+                self._last = None
+        except BaseException as exc:
+            # If publishing a primed layout failed, the hidden window must
+            # remain transparent and mouse-through until a successful retry.
+            try:
+                self._set(page, self._options, place=False)
+                page.update()
+            except Exception as cleanup:
+                exc.add_note(f"Could not restore companion window settings: {cleanup!r}")
+            raise
+        self._options = settings
+        return settings
+
     async def close(self) -> None:
         page, self._page = self._page, None
+        self._placement_version += 1
         process = self._process
+        errors: list[Exception] = []
+        lost_reply: RuntimeError | None = None
+        forced = False
         async with self._mask_lock:
             self._last = None
             if self._shape is not None:
                 self._shape.close()
                 self._shape = None
         try:
-            if page is not None and process is not None and process.returncode is None:
+            if (
+                page is not None
+                and process is not None
+                and (
+                    process.returncode is None
+                    or (sys.platform == "darwin" and self._server.session is not None)
+                )
+            ):
                 if sys.platform == "linux":
                     # Let GTK detach the native surface before destroying the Flutter
                     # engine. Destroying during a pending redraw can race its raster thread.
-                    if self._shown and page.app_visible:
-                        with suppress(Exception):
+                    if self._shown and self._options.visible and page.app_visible:
+                        try:
                             await asyncio.wait_for(self._image.clear(), timeout=1.5)
-                    with suppress(Exception):
+                        except Exception as exc:
+                            errors.append(exc)
+                    try:
                         page.window.visible = False
                         page.update()
-                        await asyncio.wait_for(self._hidden.wait(), timeout=1)
+                        # HIDE is optional, particularly on Wayland.
+                        with suppress(TimeoutError):
+                            await asyncio.wait_for(self._hidden.wait(), timeout=1)
+                    except Exception as exc:
+                        errors.append(exc)
                     await asyncio.sleep(0.2)
                 else:
-                    with suppress(Exception):
+                    try:
                         page.controls.clear()
                         page.update()
-                with suppress(Exception):
+                    except Exception as exc:
+                        errors.append(exc)
+                connected = self._server is not None and self._server.session is not None
+                try:
                     await asyncio.wait_for(page.window.destroy(), timeout=2)
+                except RuntimeError as exc:
+                    # A client can disconnect between handling destroy and
+                    # returning its RPC response. Validate the teardown below.
+                    if connected and str(exc) == "Session closed":
+                        lost_reply = exc
+                    else:
+                        errors.append(exc)
+                except Exception as exc:
+                    errors.append(exc)
             self._image.release_channel()
             self._container.content = None
             self._image = _FrameImage()
@@ -300,6 +475,7 @@ class FletWindow:
                 with suppress(TimeoutError):
                     await asyncio.wait_for(process.wait(), timeout=2)
                 if process.returncode is None:
+                    forced = True
                     with suppress(ProcessLookupError):
                         process.terminate()
                     try:
@@ -311,10 +487,44 @@ class FletWindow:
             if self._pid_file:
                 from flet_desktop import close_flet_view
 
+                if sys.platform == "darwin" and self._client_pid is not None:
+                    from ._macos import running
+
+                    # An already completed launcher cannot be used to wait
+                    # for the app to finish handling the destroy command.
+                    try:
+                        async with asyncio.timeout(2):
+                            while running(self._client_pid):
+                                await asyncio.sleep(0.05)
+                    except TimeoutError:
+                        forced = True
+                        errors.append(
+                            TimeoutError("Flet app did not exit after window destruction")
+                        )
                 close_flet_view(self._pid_file)
+            if lost_reply is not None:
+                if (
+                    forced
+                    or process is None
+                    or process.returncode != 0
+                    or self._server.session is not None
+                    or (sys.platform == "darwin" and self._client_pid is None)
+                ):
+                    errors.append(lost_reply)
+                else:
+                    logging.getLogger(__name__).debug(
+                        "Window destroy disconnected the session before the RPC reply. "
+                        "Client termination verified."
+                    )
         finally:
-            if self._wait is not None:
-                await asyncio.gather(self._wait, return_exceptions=True)
-            if self._server is not None:
-                await self._server.close()
-                self._server = None
+            try:
+                if self._wait is not None:
+                    await self._wait
+            finally:
+                if self._server is not None:
+                    await self._server.close()
+                    self._server = None
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise ExceptionGroup("Flet companion window cleanup failed", errors)
