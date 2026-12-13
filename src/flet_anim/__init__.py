@@ -47,7 +47,7 @@ from .structure import (
 from .web import run_web, web_app
 from .widgets import AnimationTimeline, MotionPlayer, ParameterEditor, SkinSelector
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "AnimatedImage",
     "AnimationEvent",

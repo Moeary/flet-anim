@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 · Reusable controls and desktop layouts, local preview
+
+- Add Model snapshots, dependency checks, static Spine animation names and the JSON validate command.
+- Manage named pets with PetManager, hidden startup, layout rollback and explicit cleanup errors.
+- Bind tap reactions, idle loops and visible-time random motions. Restore persistent expressions separately from temporary reactions.
+- Add ModelBrowser, PetController, MotionPlayer, SkinSelector, ParameterEditor, AnimationTimeline and independent subscriptions.
+- Use these controls in Studio and a standalone companion app. Check the example in isolated consumer environments.
+- Keep web annotations resolvable on base installs without importing the optional server.
+
 ## 0.6.0 · Desktop companions, local preview
 
 - Add `summon()` and typed `DesktopPet` handles, with separate positions, scaling, opacity, mirroring, click-through, drag lock, hide, recovery and cleanup.

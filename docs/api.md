@@ -1,4 +1,4 @@
-# FletAnim 0.6 API
+# FletAnim 0.7 API
 
 [桌宠与模型目录](pets.md) · [模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md) · [网页适配](web.md)
 

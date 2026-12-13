@@ -1,6 +1,6 @@
 # 桌面安装和排错
 
-FletAnim 0.6 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
+FletAnim 0.7 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
 
 [桌宠窗口模式与限制](pets.md)包含 Windows 原生窗口、X11 轮廓和 Flet 备用窗口的说明。
 
@@ -18,7 +18,7 @@ FletAnim 0.6 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 
 ## macOS
 
-在带有本地 0.6 改动的项目根目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
+在带有本地 0.7 改动的项目根目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
 
 ```bash
 bash scripts/verify_mac.sh
@@ -85,5 +85,5 @@ pixi run --locked doctor --strict
 
 - `doctor` 只查包和原生库路径。`doctor --probe` 实际初始化 SDK、验证帧缓冲读回及示例像素变化。`--strict` 会在任一探测目标缺失或失败时以非零状态退出。
 - Live2D 的 `initialized` 和 `model_tested: false` 表示尚未载入用户模型。Rive 由 gallery-test 在真实 Flet 客户端检查。
-- 本地工作流先构建通用包和独立 Spine 运行时，随后清空 `FLET_SPINE_HOME` 进行安装后验证。0.6 的工作流文件仅在本地修改，尚未触发远端运行。此前 GitHub 产物属于 0.3 系列，请勿将其与新包混装。
+- 本地工作流先构建通用包和独立 Spine 运行时，随后清空 `FLET_SPINE_HOME` 进行安装后验证。0.7 的工作流文件仅在本地修改，尚未触发远端运行。此前 GitHub 产物属于 0.3 系列，请勿将其与新包混装。
 - `FLET_ANIM_TEST_TIMEOUT` 可调整较慢虚拟机的桌面等待上限，单位为秒。它不会降低像素判定阈值。

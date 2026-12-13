@@ -1,6 +1,6 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.6.0 本地预览版**，尚未发布到 PyPI。
+一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.7.0 本地预览版**，尚未发布到 PyPI。
 
 [安装与迁移](docs/installation.md) · [透明桌宠](docs/pets.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
@@ -49,6 +49,15 @@ if __name__ == "__main__":
 pixi run --locked summon --sample gif
 python -m flet_anim models ./models
 ```
+
+## 在其他项目里复用
+
+运行 `pixi run --locked companion` 试用[独立示例](examples/companion.py)。它只调用公开接口。可以在命令后传入可信的 Live2D 或 Spine 模型路径。未安装原生运行时时，默认使用内置 Aseprite。
+
+- `model = anim.Model.load(path)` 获取快照，`model.validate(check_runtime=True)` 分开显示资源和运行时问题。`python -m flet_anim validate --sample spine` 只输出 JSON。
+- 用 `MotionPlayer`、`SkinSelector`、`ParameterEditor`、`AnimationTimeline` 和 `ModelInspector` 组合自己的界面。见[控件和事件订阅](docs/api.md)。
+- 可用 `actor.on_tap("slot-body", motion="wave")` 给 Lumi 添加点击反应。通过 `actor.behavior` 选择待机动作、随机动作和冷却时间。
+- 用 `anim.PetManager(page)` 和 `anim.PetController(pets)` 统一控制多只桌宠。可以[保存和恢复布局](docs/pets.md)，退出时调用 `await pets.close()`。
 
 ## 在浏览器里试用
 

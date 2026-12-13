@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flet-anim"
-version = "0.6.0"
+version = "0.7.0"
 description = "Interactive Live2D, Spine, sprite sheet and animated image players for Flet."
 readme = "README.md"
 requires-python = ">=3.11"

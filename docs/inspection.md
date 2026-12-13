@@ -65,7 +65,7 @@ python -m flet_anim inspect --sample spine --structure > lumi.json
 | 输入 | 需要准备 | 可读内容 |
 | --- | --- | --- |
 | Spine JSON、指向 JSON 的 ViewerEX 配置 | 基础包 | 骨骼父子关系、初始变换、插槽顺序、混合模式、皮肤和附件 |
-| Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 或 0.6 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
+| Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 至 0.7 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
 | Live2D 模型 JSON 或单个 `.moc3` | live2d-py 或本地兼容绑定。V3 清单不要求贴图、动作或物理配置 | ArtMesh ID、顶点数、三角形数、Part、参数范围及显示名称 |
 | Cubism `.cdi3.json` 显示信息 | 基础包 | 部件、参数和参数分组的名称，不含网格或骨架 |
 | Cubism `.moc3` 或其配置文件 | 显式指定受信任的 Cubism Core | 另可查询网格与 Part 关系、部件树、纹理编号、遮罩来源、初始透明度和绘制顺序。可用字段取决于 Core 版本 |

@@ -8,7 +8,7 @@ FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps a
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.6.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
+Use a new CPython 3.11–3.14 environment. This is the **0.7.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
 
 ```sh
 python -m pip install . "flet[desktop]==1.1.4"
@@ -50,6 +50,15 @@ pixi run --locked summon --sample gif
 python -m flet_anim models ./models
 ```
 
+## Reuse the controls in your own app
+
+Run `pixi run --locked companion` for a small [standalone app](examples/companion.py). It uses only public APIs. Add an optional trusted model path to try Live2D or Spine. Without a model runtime it starts with the bundled Aseprite sample.
+
+- Call `anim.Model.load(path)` to read a model snapshot. `model.validate(check_runtime=True)` separates missing assets from unavailable dependencies. Try `python -m flet_anim validate --sample spine` to get a JSON report without starting a renderer.
+- Bind `MotionPlayer`, `SkinSelector`, `ParameterEditor`, `AnimationTimeline` or `ModelInspector` to the preview. `actor.subscribe("hit", handler)` returns an unsubscribe function.
+- Set up `actor.on_tap("slot-body", motion="wave")` on Lumi. Use `actor.behavior` to select idle motions and schedule reactions while the player is visible.
+- Keep an `anim.PetManager(page)` with your app and add `anim.PetController(pets)` to the page. Use `await pets.summon("Lumi", actor)`, `await pets.save(path)` and `await pets.restore(path, replace=True)`. Load trusted local layouts only. Close the manager on application exit.
+
 ## Try it in a browser
 
 Install `flet[web]==1.1.4` and use `anim.run_web(main)` for a local server or `anim.web_app(main)` in an ASGI application. The dynamic example binds to loopback, uses one player per page and serves PNG frames over WebSocket. Pass `--web-format webp` for smaller frames with lossy color and preserved alpha. Install a matching Spine runtime or build 4.2 to play Lumi.
@@ -89,7 +98,7 @@ python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
 ```
 
-For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.6.0" "flet-anim-spine-runtime==0.6.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
+For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.7.0" "flet-anim-spine-runtime==0.7.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
 
 ```python
 import flet as ft
