@@ -341,3 +341,13 @@ def test_run_web_port_validation():
 async def test_run_web_rejects_nested_event_loop():
     with pytest.raises(RuntimeError, match="web_app"):
         anim.run_web(lambda page: None)
+
+
+def test_public_web_type_hints_do_not_require_the_server():
+    from typing import get_type_hints
+
+    for name in anim.__all__:
+        value = getattr(anim, name)
+        if callable(value) and not isinstance(value, type):
+            get_type_hints(value)
+    assert get_type_hints(anim.web_app)["return"] is not None

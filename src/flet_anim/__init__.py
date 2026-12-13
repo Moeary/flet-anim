@@ -13,7 +13,7 @@ from .inspection import inspect_model
 from .inspector import ModelInspector
 from .live2d import Live2D
 from .lottie import Lottie
-from .pet import DesktopPet, PetMode, PetSettings, summon
+from .pet import DesktopPet, PetCloseError, PetMode, PetSettings, summon
 from .player import Player, detect
 from .rive import Rive
 from .samples import sample
@@ -61,6 +61,7 @@ __all__ = [
     "Parameter",
     "Part",
     "Lottie",
+    "PetCloseError",
     "PetMode",
     "PetSettings",
     "Player",

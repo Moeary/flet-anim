@@ -423,3 +423,48 @@ async def test_summon_mounted_spine_copies_skin_but_keeps_distinct_controls(disp
             assert source.state["skin"] == "peach" and second.player.state["skin"] == "default"
         assert first.player.mounted and source.renderer_pid is not None
     assert not source.mounted and not desktop._active
+
+
+async def test_failed_close_is_visible_to_all_waiters_and_callbacks(displays, monkeypatch):
+    observed = []
+
+    async def bad_close(win):
+        win.releases += 1
+        raise OSError("window still alive")
+
+    monkeypatch.setattr(Window, "close", bad_close)
+    pet = await anim.summon(
+        anim.sample("gif"), autoplay=False, on_close=lambda p: observed.append(p.close_error)
+    )
+    results = await asyncio.gather(
+        pet.close(), pet.wait_closed(), pet.close(), return_exceptions=True
+    )
+    for result in [*results, *observed]:
+        assert isinstance(result, anim.PetCloseError)
+        assert isinstance(result.errors[0], OSError)
+    assert pet.closed and not pet.player.mounted and displays[0].releases == 1
+    assert "window still alive" in pet.last_error
+    with pytest.raises(anim.PetCloseError):
+        await pet.close()
+    assert displays[0].releases == 1
+
+
+async def test_both_cleanup_errors_do_not_mask_body_failure(monkeypatch, displays):
+    actor = anim.Gif(anim.sample("gif"), autoplay=False)
+    pet = await anim.summon(actor)
+    renderer = actor._active_session
+    original = renderer.close
+
+    async def fail_renderer():
+        await original()
+        raise OSError("renderer close failed")
+
+    monkeypatch.setattr(renderer, "close", fail_renderer)
+    displays[0].exit_code = -6
+    with pytest.raises(LookupError, match="application") as primary:
+        async with pet:
+            raise LookupError("application")
+    assert "renderer close failed" in str(primary.value.__notes__)
+    assert "code -6" in str(primary.value.__notes__)
+    assert pet.closed and len(pet.close_error.errors) == 2
+    assert displays[0].releases == 1 and not desktop._active

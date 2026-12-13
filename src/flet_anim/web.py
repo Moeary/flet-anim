@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
 if TYPE_CHECKING:
-    from flet.fastapi import FastAPI
+    from flet.fastapi import FastAPI as _Application
+else:
+    # Keep introspection usable when the optional server is absent.
+    _Application = Callable[
+        [dict[str, Any], Callable[..., Awaitable[Any]], Callable[..., Awaitable[None]]],
+        Awaitable[None],
+    ]
 
 
 class _FinishDisconnect:
@@ -52,7 +58,7 @@ class _FinishDisconnect:
         await self.app(scope, read, write)
 
 
-def web_app(main: Callable[[ft.Page], Any], **options: Any) -> FastAPI:
+def web_app(main: Callable[[ft.Page], Any], **options: Any) -> _Application:
     """Create a Flet ASGI application with per-connection disconnect handling.
 
     Options go to flet.fastapi.app. Flet's client assets default to local hosting.

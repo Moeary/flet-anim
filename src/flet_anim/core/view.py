@@ -167,6 +167,7 @@ class AnimationView(ft.Container):
         self._info: dict[str, Any] = {}
         self._state: dict[str, Any] = {}
         self._error: str | None = None
+        self._close_failure: Exception | None = None
         self._count = 0
         self._pid: int | None = None
         self._view_transform: tuple[float, float, float] | None = None
@@ -545,7 +546,8 @@ class AnimationView(ft.Container):
             raise RuntimeError("Call wait_closed() outside the player's callbacks")
         async with asyncio.timeout(timeout):
             async with self._lifecycle:
-                return
+                if self._close_failure is not None:
+                    raise self._close_failure
 
     def _stop(self):
         self._generation += 1
@@ -571,6 +573,7 @@ class AnimationView(ft.Container):
         self._loop = bool(self._options.get("loop", False))
         self._completed = False
         self._error = None
+        self._close_failure = None
         self._info = {}
         self._state = {}
         if self._view_transform:
@@ -757,6 +760,10 @@ class AnimationView(ft.Container):
                     except (OSError, RuntimeError, TimeoutError):
                         pass
                 await self._report(str(exc) or type(exc).__name__)
+            elif not self.mounted:
+                # A session's __aexit__ can fail after _stop changed generation.
+                # A replacement must never inherit its predecessor's error.
+                self._close_failure = exc
         finally:
             if self._render_task is asyncio.current_task():
                 self._render_task = None

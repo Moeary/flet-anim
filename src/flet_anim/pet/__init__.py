@@ -22,7 +22,7 @@ from ..player import Player
 from ..spine import Spine
 from ._window import Backend, Changes, Notify, PetMode, PetSettings, Point, Surface, model_point
 
-__all__ = ["DesktopPet", "PetMode", "PetSettings", "summon"]
+__all__ = ["DesktopPet", "PetCloseError", "PetMode", "PetSettings", "summon"]
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=AnimationView)
@@ -42,6 +42,17 @@ def _surface(backend: Backend, logical: Point, notify: Notify) -> Surface:
     from ._flet import FletWindow
 
     return FletWindow(logical, notify)
+
+
+class PetCloseError(RuntimeError):
+    """One or more resources failed to close, even though the handle is retired."""
+
+    def __init__(self, errors: tuple[Exception, ...]):
+        self.errors = errors
+        super().__init__(
+            "Desktop pet cleanup failed: "
+            + " | ".join(f"{type(exc).__name__}: {exc}" for exc in errors)
+        )
 
 
 class DesktopPet(Generic[T]):
@@ -71,6 +82,7 @@ class DesktopPet(Generic[T]):
         self._surface = _surface(backend, self._logical, self._post)
         self._lock = asyncio.Lock()
         self._error: str | None = None
+        self._failures: tuple[Exception, ...] = ()
         self._lifetime: asyncio.Task[None] | None = None
         self._scroll: asyncio.Task[None] | None = None
         self._steps = 0
@@ -113,12 +125,14 @@ class DesktopPet(Generic[T]):
                 await self.player.flush(timeout=timeout)
                 if self._closing.is_set():
                     raise RuntimeError(self.last_error or "Desktop window closed while starting")
-        except BaseException:
+        except BaseException as exc:
             self._closing.set()
             if self._lifetime is None:
                 await finish_cleanup(asyncio.create_task(self._dispose()))
             else:
                 await self._closed.wait()
+            if self._failures:
+                exc.add_note(str(PetCloseError(self._failures)))
             raise
 
     async def _watch(self) -> None:
@@ -141,6 +155,7 @@ class DesktopPet(Generic[T]):
             await finish_cleanup(asyncio.create_task(self._dispose()))
 
     async def _dispose(self) -> None:
+        errors: list[Exception] = []
         self.showing.clear()
         if self._scroll is not None:
             self._scroll.cancel()
@@ -149,20 +164,24 @@ class DesktopPet(Generic[T]):
                 self.player._detach_output(self)
                 await self.player.wait_closed()
         except Exception as exc:
-            self._error = str(exc) or type(exc).__name__
+            errors.append(exc)
             log.exception("Desktop renderer cleanup failed")
         finally:
             try:
                 async with self._lock:
                     await self._surface.close()
                 code = getattr(self._surface, "exit_code", None)
-                if code and not self._error:
-                    self._error = f"Desktop client exited with code {code}"
-                    log.error(self._error)
+                if code:
+                    errors.append(RuntimeError(f"Desktop client exited with code {code}"))
+                    log.error("%s", errors[-1])
             except Exception as exc:
-                self._error = str(exc) or type(exc).__name__
+                errors.append(exc)
                 log.exception("Desktop window cleanup failed")
             finally:
+                self._failures = tuple(errors)
+                if errors:
+                    error = str(PetCloseError(self._failures))
+                    self._error = f"{self._error} | {error}" if self._error else error
                 self._owner = None
                 self._settings = replace(self._settings, visible=False)
                 active = self in _active
@@ -294,33 +313,44 @@ class DesktopPet(Generic[T]):
         if not self._closing.is_set():
             self.player.pause()
 
+    @property
+    def close_error(self) -> PetCloseError | None:
+        """An error for an automatic or requested shutdown, independent of playback."""
+        return PetCloseError(self._failures) if self._failures else None
+
     async def close(self) -> None:
-        """Dismiss this pet. Calling it again is safe."""
+        """Request dismissal once. All waiters see the same cleanup outcome."""
         if self.closed:
-            return
+            return await self.wait_closed()
         if self.loop is not asyncio.get_running_loop():
             raise RuntimeError("Close the desktop pet from its owning event loop")
         self._closing.set()
         if asyncio.current_task() is not self.player._render_task:
-            await self._closed.wait()
+            await self.wait_closed()
 
     async def wait_closed(self) -> None:
-        """Wait until the window and its renderer have both been released."""
-        if self.closed:
-            return
-        if (
-            self.loop is not asyncio.get_running_loop()
-            or asyncio.current_task() is self.player._render_task
-        ):
-            raise RuntimeError("Wait on the owning event loop outside the player callback")
-        await self._closed.wait()
+        """Wait for both cleanup attempts. Raise PetCloseError if either failed."""
+        if not self.closed:
+            if (
+                self.loop is not asyncio.get_running_loop()
+                or asyncio.current_task() is self.player._render_task
+            ):
+                raise RuntimeError("Wait on the owning event loop outside the player callback")
+            await self._closed.wait()
+        if self._failures:
+            raise PetCloseError(self._failures) from self._failures[0]
 
     async def __aenter__(self) -> Self:
         self._check()
         return self
 
-    async def __aexit__(self, *args: Any) -> None:
-        await self.close()
+    async def __aexit__(self, exc_type: Any, exc: BaseException | None, tb: Any) -> None:
+        try:
+            await self.close()
+        except PetCloseError as cleanup:
+            if exc is None:
+                raise
+            exc.add_note(str(cleanup))
 
 
 @overload
