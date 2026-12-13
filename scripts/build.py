@@ -44,6 +44,8 @@ def check_main(path):
             "flet_anim/browser.py",
             "flet_anim/widgets.py",
             "flet_anim/behavior.py",
+            "flet_anim/desktop.py",
+            "flet_anim/core/_egl.py",
             "flet_anim/pet/manager.py",
             "flet_anim/pet/controller.py",
             "flet_anim/pet/_profile.py",

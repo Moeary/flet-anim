@@ -11,10 +11,10 @@ FletAnim 0.7 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 | Windows x64 | Pixi、通用 wheel、独立运行时、本地离线开发包 | 显卡驱动要能创建 OpenGL 上下文。远程会话的能力可能与本机显示器不同 |
 | Apple Silicon，macOS 26+ | Pixi、Mac 验证脚本、单独构建 arm64 运行时 | 使用原生 arm64 终端。Live2D 要单独构建本地绑定 |
 | Intel Mac，macOS 14+ | 可尝试本地兼容构建 | 仅有环境锁和构建配置，未做实机承诺 |
-| Linux x86_64 | Pixi 或 pip、X11 或 Xvfb、Mesa | 锁文件以 glibc 2.28 为下限，桌面客户端与本地编译产物另有系统依赖 |
+| Linux x86_64 | Pixi 或 pip、Mesa、X11 或 Wayland | 锁文件以 glibc 2.28 为下限，桌面客户端与本地编译产物另有系统依赖 |
 | Linux aarch64 | Pixi 和源码构建 | 锁文件以 glibc 2.31 为下限，尚未在 ARM Linux 上运行 |
 
-上表列出安装路径。测试结果见[验证记录](verification.md)和 [0.3 历史 CI](https://github.com/Moeary/flet-anim/actions/runs/48991460252)。[网页运行方式和浏览器实测](web.md)单独记录。没有覆盖手机真机、无显示服务器的 EGL 直连和所有 Wayland 合成器。Linux 平台 wheel 用本机编译器构建，不具有 manylinux 可移植性保证。
+上表列出安装路径。测试结果见[验证记录](verification.md)和 [0.3 历史 CI](https://github.com/Moeary/flet-anim/actions/runs/48991460252)。[网页运行方式和浏览器实测](web.md)单独记录。没有覆盖手机真机、所有显卡驱动或所有 Wayland 合成器。Linux 平台 wheel 用本机编译器构建，不具有 manylinux 可移植性保证。
 
 ## macOS
 
@@ -51,7 +51,7 @@ Ubuntu 24.04 图形环境可用下列命令安装依赖，其他发行版请按�
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 xvfb xauth dbus-x11
+sudo apt-get install -y build-essential cmake libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 xvfb xauth dbus-x11
 pixi install --locked
 pixi run --locked native
 pixi run --locked doctor --probe
@@ -59,7 +59,14 @@ pixi run --locked test
 pixi run --locked gallery-test
 ```
 
-有 DISPLAY 时优先走 X11，只有 WAYLAND_DISPLAY 时尝试 GLFW Wayland 与 EGL。在 SSH 或 CI 会话中可用虚拟显示，例如下列命令。
+### 桌面与离屏渲染
+
+- 桌面应用使用 `anim.run_desktop(main)`。本机 Flet 1.1.4 根据 `DISPLAY` 是否存在判断是否启动服务器。只有 `WAYLAND_DISPLAY` 时，入口函数在运行期间临时提供空的 `DISPLAY` 和 `GDK_BACKEND=wayland`，保留应用原有设置，退出后恢复。导入库不会改动环境。未找到桌面时入口会提示使用网页或离屏会话。
+- 模型渲染进程检测到非空 `DISPLAY` 时默认使用 X11 和 GLX。缺少 X11 时改用 [Mesa 的无窗口 EGL 平台](https://registry.khronos.org/EGL/extensions/MESA/EGL_MESA_platform_surfaceless.txt) 和一个小型像素缓冲区，真实输出仍写到指定尺寸的帧缓冲。此路径不需要 GLFW 的 Wayland 输入设备。Live2D 需要兼容上下文，Spine 使用核心上下文。需要支持桌面 OpenGL 的 EGL 驱动，仅有 OpenGL ES 不够。
+- `pixi run --locked egl-test` 会在测试进程中清除显示变量，验证原生模型初始化与动画导出。可通过 `LIVE2D_MODEL` 和 `SPINE_MODEL` 传入可信本地文件。单个模型用 `python -m flet_anim validate model.model3.json --render`。检查实际上下文用 `python -m flet_anim doctor --backend spine --strict`。
+- 环境变量 `PYOPENGL_PLATFORM=egl` 可以明确选择 EGL。已有 `EGL_PLATFORM` 值会保留。如遇冲突，请移除旧的 `PYOPENGL_PLATFORM=glx` 或切回有 X11 的会话。此设置应在启动渲染进程前完成。没有显示服务时不能打开桌宠窗口。
+
+桌面回归还可以在 SSH 或 CI 会话中使用虚拟显示。
 
 ```bash
 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" pixi run --locked doctor --strict

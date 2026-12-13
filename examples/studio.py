@@ -758,4 +758,4 @@ if __name__ == "__main__":
         page.add(studio.root)
         studio.load(args.model, args.atlas)
 
-    ft.run(main)
+    anim.run_desktop(main)

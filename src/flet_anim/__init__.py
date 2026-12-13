@@ -15,6 +15,7 @@ from .core import (
     Session,
 )
 from .core.model import ModelSession, ModelView
+from .desktop import run_desktop
 from .diagnostics import probe
 from .dragonbones import DragonBones
 from .export import export_animation
@@ -115,6 +116,7 @@ __all__ = [
     "check_backend",
     "probe",
     "detect",
+    "run_desktop",
     "run_web",
     "sample",
     "summon",

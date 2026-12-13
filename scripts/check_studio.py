@@ -11,6 +11,8 @@ from pathlib import Path
 import flet as ft
 from PIL import Image
 
+from flet_anim import run_desktop
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples.studio import SAMPLE, Studio  # noqa: E402
@@ -159,5 +161,5 @@ async def main(page):
 
 
 if __name__ == "__main__":
-    ft.run(main, view=ft.AppView.FLET_APP_HIDDEN)
+    run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
     sys.exit(0 if success else 1)

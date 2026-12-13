@@ -98,4 +98,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path, nargs="?")
     args = parser.parse_args()
-    ft.run(lambda page: main(page, args.model))
+    anim.run_desktop(lambda page: main(page, args.model))

@@ -9,7 +9,7 @@ import traceback
 
 import flet as ft
 
-from flet_anim import Live2D, Spine, sample
+from flet_anim import Live2D, Spine, run_desktop, sample
 
 success = False
 
@@ -164,5 +164,5 @@ async def main(page: ft.Page):
 
 
 if __name__ == "__main__":
-    ft.run(main, view=ft.AppView.FLET_APP_HIDDEN)
+    run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
     sys.exit(0 if success else 1)

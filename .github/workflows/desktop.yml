@@ -45,7 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11
           echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
           echo "GTK_A11Y=none" >> "$GITHUB_ENV"
           echo "GDK_BACKEND=x11" >> "$GITHUB_ENV"
@@ -102,6 +102,11 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python -m flet_anim doctor --probe --strict
+      - name: Verify Linux model rendering and export without a display
+        if: runner.os == 'Linux'
+        env:
+          FLET_SPINE_HOME: ""
+        run: python scripts/check_egl.py
       - name: Run tests with the separately installed runtime wheel
         env:
           FLET_SPINE_HOME: ""

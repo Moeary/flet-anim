@@ -21,6 +21,23 @@ def redirect_native_logs() -> None:
         sys.stdout = sys.stderr
 
 
+def _linux_graphics() -> None:
+    """Set GL bindings inside the isolated worker before importing PyOpenGL."""
+    if os.getenv("DISPLAY"):
+        os.environ.setdefault("PYGLFW_LIBRARY_VARIANT", "x11")
+    variant = os.getenv("PYGLFW_LIBRARY_VARIANT", "").lower()
+    # Native Wayland compositors can lack the input seat expected by GLFW.
+    # The model renderer uses only an FBO and never needs pointer or window state.
+    egl = not os.getenv("DISPLAY") or variant == "wayland"
+    binding = os.environ.setdefault("PYOPENGL_PLATFORM", "egl" if egl else "glx")
+    if binding == "egl":
+        os.environ.setdefault("EGL_PLATFORM", "surfaceless")
+    elif egl:
+        raise RuntimeError(
+            "Linux without X11 requires EGL. Unset PYOPENGL_PLATFORM or set it to egl."
+        )
+
+
 def serve(connection, name: str, module: str, options: dict, width: int, height: int):
     redirect_native_logs()
 
@@ -51,13 +68,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                     finally:
                         raster._release()
             if sys.platform.startswith("linux"):
-                # The GLFW and PyOpenGL bindings must use the same platform.
-                if os.getenv("DISPLAY"):
-                    os.environ.setdefault("PYGLFW_LIBRARY_VARIANT", "x11")
-                elif os.getenv("WAYLAND_DISPLAY"):
-                    os.environ.setdefault("PYGLFW_LIBRARY_VARIANT", "wayland")
-                wayland = os.environ.get("PYGLFW_LIBRARY_VARIANT", "").lower() == "wayland"
-                os.environ.setdefault("PYOPENGL_PLATFORM", "egl" if wayland else "glx")
+                _linux_graphics()
             engine = module.split(".")[1]
             with ExitStack() as stack:
                 memory = stack.enter_context(closing(SharedMemory(name=name)))

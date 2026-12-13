@@ -3,6 +3,7 @@
 import asyncio
 import math
 import os
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,9 @@ def check_surface(target, sdk=None):
     from OpenGL import GL
 
     info = target.describe()
+    if sys.platform.startswith("linux") and os.getenv("PYOPENGL_PLATFORM") == "egl":
+        info["context"] = "egl"
+        info["egl_platform"] = os.getenv("EGL_PLATFORM")
     if sdk is not None:
         from .live2d.runtime import local_package
 
@@ -49,9 +53,9 @@ PROBE_BACKENDS = (*DEFAULT_BACKENDS, "image", "dotlottie", "tgs")
 
 
 def _failure_hint(kind, error, family):
-    import sys
-
     lower = error.lower()
+    if sys.platform == "linux" and "egl" in lower:
+        return "Install libEGL and a desktop OpenGL driver. With Mesa, try EGL_PLATFORM=surfaceless or Xvfb with GLX."
     if any(s in lower for s in ("display", "glfw", "glx", "cgl", "pixel format")):
         if sys.platform == "linux":
             return "Check DISPLAY or WAYLAND_DISPLAY. For headless tests use Xvfb with Mesa GLX."

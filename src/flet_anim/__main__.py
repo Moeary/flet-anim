@@ -10,7 +10,7 @@ from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from . import __version__, check_backend, probe
+from . import __version__, check_backend, probe, run_desktop
 from .diagnostics import DEFAULT_BACKENDS, PROBE_BACKENDS
 from .samples import SAMPLES, sample
 from .spine.runtime import LIBRARY, PINS, runtime_dir
@@ -407,7 +407,7 @@ def main():
             ),
         )
 
-    ft.run(app)
+    run_desktop(app)
 
 
 if __name__ == "__main__":

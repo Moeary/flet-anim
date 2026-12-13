@@ -106,6 +106,13 @@ def open_surface(width: int, height: int, backend: str):
             yield target
         return
 
+    if sys.platform.startswith("linux") and os.getenv("PYOPENGL_PLATFORM") == "egl":
+        from ._egl import current_context as egl_context
+
+        with egl_context(core=backend == "spine"), closing(Surface(width, height)) as surface:
+            yield surface
+        return
+
     import glfw
 
     if not glfw.init():
@@ -122,8 +129,6 @@ def open_surface(width: int, height: int, backend: str):
             glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR, 3)
             glfw.window_hint(glfw.CONTEXT_VERSION_MINOR, 3)
             glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
-        if sys.platform.startswith("linux") and os.getenv("PYOPENGL_PLATFORM") == "egl":
-            glfw.window_hint(glfw.CONTEXT_CREATION_API, glfw.EGL_CONTEXT_API)
         window = glfw.create_window(32, 32, "FletAnim offscreen", None, None)
         if not window:
             raise RuntimeError(

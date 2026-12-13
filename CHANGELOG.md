@@ -8,6 +8,8 @@
 - Add ModelBrowser, PetController, MotionPlayer, SkinSelector, ParameterEditor, AnimationTimeline and independent subscriptions.
 - Use these controls in Studio and a standalone companion app. Check the example in isolated consumer environments.
 - Keep web annotations resolvable on base installs without importing the optional server.
+- Render Linux models through an EGL pbuffer when X11 is absent. Provide a desktop entry point for Wayland-only Flet sessions.
+- Check atlas region names, optional real model rendering, offline starter examples and the installed Studio payload.
 
 ## 0.6.0 · Desktop companions, local preview
 

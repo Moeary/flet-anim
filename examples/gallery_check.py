@@ -195,5 +195,5 @@ async def main(page):
 
 
 if __name__ == "__main__":
-    ft.run(main, view=ft.AppView.FLET_APP_HIDDEN)
+    anim.run_desktop(main, view=ft.AppView.FLET_APP_HIDDEN)
     sys.exit(0 if success else 1)

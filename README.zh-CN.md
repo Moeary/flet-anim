@@ -32,7 +32,7 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    anim.run_desktop(main)
 ```
 
 基础包同时提供 APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。轻量控件无需安装 NumPy、OpenGL 或模型 SDK。所有平台都请保留主模块保护，原生播放器使用独立进程。只打开可信的本地素材。
@@ -58,6 +58,8 @@ python -m flet_anim models ./models
 - 用 `MotionPlayer`、`SkinSelector`、`ParameterEditor`、`AnimationTimeline` 和 `ModelInspector` 组合自己的界面。见[控件和事件订阅](docs/api.md)。
 - 可用 `actor.on_tap("slot-body", motion="wave")` 给 Lumi 添加点击反应。通过 `actor.behavior` 选择待机动作、随机动作和冷却时间。
 - 用 `anim.PetManager(page)` 和 `anim.PetController(pets)` 统一控制多只桌宠。可以[保存和恢复布局](docs/pets.md)，退出时调用 `await pets.close()`。
+
+Linux 的纯 Wayland 桌面可用 `anim.run_desktop(main)` 启动。Mesa 支持 EGL 时，即使没有显示服务，模型渲染进程也能生成预览和导出动画。见[平台说明](docs/platforms.md)。
 
 ## 在浏览器里试用
 
@@ -106,7 +108,7 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    anim.run_desktop(main)
 ```
 
 已知类型可直接使用 `anim.Spine(...)` 或 `anim.Player(path, kind="spine")`。自动识别时，先用 `isinstance(player, anim.Spine)` 判断类型，再调用换肤等专属方法。

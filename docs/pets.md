@@ -99,6 +99,8 @@ if __name__ == "__main__":
     ft.run(main)
 ```
 
+在没有 XWayland 的 Linux 桌面上，把入口改成 `anim.run_desktop(main)`。它会在纯 Wayland 环境中处理 Flet 1.1.4 的客户端选择，详情见[平台说明](platforms.md)。
+
 ### 输入与所有权
 
 - `await anim.summon(path, width=320, height=320, fps=30)` 接受可信本地路径。附加的播放器参数交给 `anim.Player`。例如 `atlas=`、`animation=`、`skin=` 用于 Spine，`motion=("Idle", 0)` 与 `loop=True` 用于 Live2D。以实际文件的动作名为准。Rive 使用 Flutter 画板，没有此接口需要的逐帧输出。
@@ -121,7 +123,7 @@ if __name__ == "__main__":
 - Windows 的 `backend="auto"` 使用 Win32 工具窗口，逐像素路径使用预乘 BGRA，不抢键盘焦点。透明空白可点击到下方窗口。兼容路径改用颜色键，低于 48/255 的像素被挖空，边缘更硬。面板背景接收鼠标。点击穿透会让整个窗口穿透。参见 [Windows 分层窗口](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features)及[颜色键接口](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setlayeredwindowattributes)。
 - macOS、Linux 和显式 `backend="flet"` 使用另一个本地 Flet 桌面客户端，需要 `flet[desktop]==1.1.4`。脚本模式已在 Windows 和 Debian 实测。该路径使用 Flet 的本地套接字和客户端启动接口，升级 Flet 时应重跑 `pet-test`。打包应用如果没有独立客户端，需验证客户端启动条件。Windows Studio 默认使用原生路径。
 - Linux X11 检测到 `libxcb.so.1` 和 `libxcb-shape.so.0` 后，为本次启动且进程号和标题都匹配的窗口设置输入区域。无合成器时另设置可见轮廓，保留硬边透明。没有合成器时系统可能忽略整体透明度。支持合成的桌面需要在启动前开启合成，详见 [Flet Window](https://flet.dev/docs/types/window/) 和 [X Shape](https://xcb.freedesktop.org/manual/group__XCB__Shape__API.html)。
-- 其他 Flet 客户端的透明、定位、置顶和整窗穿透由系统及窗口管理器决定。不可假设透明像素必然穿透。macOS 与原生 Wayland 尚未实机验收。此版本没有提供浏览器端桌宠、壁纸注入、全局按键监听或后台自启动。
+- 其他 Flet 客户端的透明、定位、置顶和整窗穿透由系统及窗口管理器决定。不可假设透明像素必然穿透。已在 Debian 12 的 Weston 虚拟桌面中检查 Wayland 原生客户端启动、独立播放、显隐、切换和恢复布局。没有用 GNOME、KDE 或 macOS 真机核对透明和定位。此版本没有提供浏览器端桌宠、壁纸注入、全局按键监听或后台自启动。
 
 ## 运行中控制
 

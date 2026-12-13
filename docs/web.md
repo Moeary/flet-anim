@@ -28,7 +28,7 @@ pixi run --locked -e web web
 pixi run --locked -e web web --live2d "models/actor.model3.json" --spine "models/actor.skel" --web-format webp
 ```
 
-服务器需要对应的原生依赖、图形驱动和模型引用的文件。macOS 的 Live2D 兼容绑定及 Linux 的 Xvfb 环境见[平台说明](platforms.md)。只读查询文件时不需要创建图形窗口。
+服务器需要对应的原生依赖、图形驱动和模型引用的文件。macOS 的 Live2D 兼容绑定及 Linux 的无显示 EGL 与 Xvfb 环境见[平台说明](platforms.md)。只读查询文件时不需要创建图形窗口。
 
 ![浏览器里的动态模型与结构树](web.png)
 

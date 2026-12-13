@@ -215,7 +215,7 @@ def check():
         return proc, pid_file
 
     with patch.object(flet_desktop, "open_flet_view_async", tracked):
-        ft.run(
+        anim.run_desktop(
             main,
             view=ft.AppView.FLET_APP if sys.platform == "linux" else ft.AppView.FLET_APP_HIDDEN,
         )

@@ -8,6 +8,10 @@
 
 本地桌面应用可用 `await anim.summon(path)` 直接召唤，或把已挂载的 `Spine`、`Live2D` 复制为独立桌宠。`anim.find_models(folder)` 只扫描模型入口。两个模型控件和它们的会话都支持 `await hit_test(x, y)`，以渲染帧左上角为原点查询上一次绘制的位置，不推进时钟，也不触发点击事件。详见[桌宠与互动](pets.md)。
 
+## 桌面入口
+
+`anim.run_desktop(main)` 可直接用作普通 Flet 主入口，其他关键字参数传给 `ft.run`。在没有 X11 的 Wayland 环境中它会兼容 Flet 1.1.4 的显示检测。已有 Flet 页面可以直接加入播放器。没有图形桌面的 Linux 主机可用 `run_web`、`session` 或 `model.preview()`。
+
 ## 选择播放器
 
 ```python

@@ -98,6 +98,7 @@ web-preview = "python scripts/build_static.py --serve"
 verify = "python scripts/verify.py"
 matrix = "python scripts/matrix.py"
 desktop-test = "python scripts/desktop_smoke.py"
+egl-test = "python scripts/check_egl.py"
 studio-test = "python scripts/check_studio.py"
 native-wheel = "python scripts/build.py --native"
 wheel-test = { cmd = "python scripts/check_wheels.py", depends-on = ["native-wheel"] }

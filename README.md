@@ -32,7 +32,7 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    anim.run_desktop(main)
 ```
 
 Use the guarded entry point on all platforms. Native players launch isolated worker processes and transfer premultiplied RGBA frames through shared memory to Flet's RawImage. Only load trusted local files. Worker processes do not sandbox file access.
@@ -58,6 +58,8 @@ Run `pixi run --locked companion` for a small [standalone app](examples/companio
 - Bind `MotionPlayer`, `SkinSelector`, `ParameterEditor`, `AnimationTimeline` or `ModelInspector` to the preview. `actor.subscribe("hit", handler)` returns an unsubscribe function.
 - Set up `actor.on_tap("slot-body", motion="wave")` on Lumi. Use `actor.behavior` to select idle motions and schedule reactions while the player is visible.
 - Keep an `anim.PetManager(page)` with your app and add `anim.PetController(pets)` to the page. Use `await pets.summon("Lumi", actor)`, `await pets.save(path)` and `await pets.restore(path, replace=True)`. Load trusted local layouts only. Close the manager on application exit.
+
+On Linux, `anim.run_desktop(main)` also handles a Wayland-only GTK session. Offscreen model rendering can use desktop OpenGL through EGL on Mesa without a display server. See the [platform notes](docs/platforms.md) for requirements and test commands.
 
 ## Try it in a browser
 
@@ -115,7 +117,7 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    anim.run_desktop(main)
 ```
 
 Use `anim.Player(path, kind="spine")` when a factory is more convenient. A literal kind selects a concrete return type. Automatic detection requires an `isinstance` check before calling format-specific methods.

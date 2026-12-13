@@ -5,6 +5,8 @@ from pathlib import Path
 
 import flet as ft
 
+import flet_anim as anim
+
 if __package__:
     from .studio import DEFAULT_SAMPLE, Studio
 else:
@@ -31,7 +33,7 @@ def run():
         else:
             studio.load(args.model, args.atlas)
 
-    ft.run(main)
+    anim.run_desktop(main)
 
 
 if __name__ == "__main__":
