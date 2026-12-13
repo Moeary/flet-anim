@@ -134,11 +134,20 @@ def is_onscreen(window: WindowInfo) -> bool:
     )
 
 
-def window_info(pid: int, size: tuple[int, int], *, number: int | None = None) -> WindowInfo | None:
+def window_info(
+    pid: int, size: tuple[int, int], *, number: int | None = None, settling: bool = False
+) -> WindowInfo | None:
     """Find the main frameless window once, then follow only that window ID."""
     windows = _api().windows(pid)
     if number is not None:
         return next((w for w in windows if w.number == number), None)
     width, height = size
     matches = [w for w in windows if abs(w.width - width) <= 2 and abs(w.height - height) <= 2]
+    if not matches and settling:
+        # A new Flet process can still have its original, decorated frame.
+        # Report a single unambiguous candidate so a stale size can be reset.
+        # Never substitute another window once the actual ID is known.
+        candidates = [w for w in windows if w.width > 1 and w.height > 1]
+        if len(candidates) == 1:
+            return candidates[0]
     return max(matches, key=lambda w: (w.onscreen is True, w.alpha), default=None)

@@ -86,7 +86,8 @@ class FletWindow:
             from ._macos import client_pid
 
             self._client_pid = client_pid(self._pid_file)
-            if settings.x is not None:
+            if settings.x is not None and not settings.visible:
+                # A parked layout has no Flutter paint to await.
                 self._options = await self._confirm_mac_position(settings)
         return self._options
 
@@ -123,7 +124,9 @@ class FletWindow:
             page.padding = page.spacing = 0
             win = page.window
             win.visible = False
-            win.opacity = 0
+            win.opacity = (
+                self._options.opacity if sys.platform == "darwin" and self._options.visible else 0
+            )
             win.frameless = True
             win.title_bar_hidden = True
             win.title_bar_buttons_hidden = True
@@ -133,8 +136,8 @@ class FletWindow:
             win.focused = False
             win.prevent_close = True
             win.on_event = self._event
-            if sys.platform != "darwin":
-                self._set(page, self._options)
+            # Give Flutter a correctly sized image from the first layout.
+            self._set(page, self._options, place=sys.platform != "darwin")
             page.add(
                 ft.GestureDetector(
                     content=self._container,
@@ -153,7 +156,7 @@ class FletWindow:
                 # geometry in a single update. That can shift the origin by
                 # a title bar. center() drains the pending native update while
                 # hidden, unlike wait_until_ready_to_show() on macOS. Send the
-                # requested size and position only after the mask has settled.
+                # final position only after the mask has settled.
                 await win.center()
                 win.opacity = self._options.opacity if self._options.visible else 0
             elif sys.platform != "linux":
@@ -318,6 +321,11 @@ class FletWindow:
             self._shown = True
             self._set(page, self._options)
             page.update()
+            if sys.platform == "darwin" and self._options.x is not None:
+                # A visible window may not be registered at its final size
+                # until Flutter acknowledges its first frame. The caller's
+                # initial flush still waits for this native confirmation.
+                self._options = await self._confirm_mac_position(self._options)
 
     async def apply(self, settings: PetSettings) -> PetSettings:
         if sys.platform == "darwin":
@@ -344,7 +352,11 @@ class FletWindow:
         if self._client_pid is None:
             raise RuntimeError("Flet did not report a running desktop client")
         return await asyncio.to_thread(
-            window_info, self._client_pid, settings.size(self._logical), number=self._window_number
+            window_info,
+            self._client_pid,
+            settings.size(self._logical),
+            number=self._window_number,
+            settling=self._placing,
         )
 
     async def _confirm_mac_position(self, settings: PetSettings) -> PetSettings:
@@ -364,9 +376,10 @@ class FletWindow:
                 for _ in range(12):
                     info = await self._read_mac_window(settings)
                     if info is not None:
-                        self._window_number = info.number
                         actual = info.x, info.y
                         actual_size = info.width, info.height
+                        if actual_size == expected_size:
+                            self._window_number = info.number
                         if actual == target and actual_size == expected_size:
                             return settings
                     await asyncio.sleep(0.04)
@@ -385,6 +398,14 @@ class FletWindow:
                 win.left, win.top = actual
                 self._options = replace(self._options, x=actual[0], y=actual[1])
                 self._notify("move", *actual)
+            if actual is None:
+                from ._macos import _api
+
+                candidates = await asyncio.to_thread(_api().windows, pid)
+                raise RuntimeError(
+                    f"WindowServer did not find the expected {expected_size} window for {pid}. "
+                    f"Client windows: {candidates}. Flet bounds: {(win.left, win.top, win.width, win.height)}"
+                )
             raise RuntimeError(
                 f"WindowServer did not confirm move to {target} at {expected_size}. "
                 f"Last position: {actual}, size: {actual_size}, client PID: {pid}, "

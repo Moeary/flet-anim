@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -44,7 +44,8 @@ async def client(monkeypatch, *, visible=True):
     surface._client_pid = 7123
     render = AsyncMock()
     monkeypatch.setattr(surface._image, "render_rgba", render)
-    await surface.draw(frame())
+    with patch.object(_macos, "window_info", return_value=native()):
+        await surface.draw(frame())
     return surface, win, changes, render, notify
 
 
@@ -88,7 +89,7 @@ async def test_moved_event_cannot_reinstate_an_old_snapshot(monkeypatch):
     read = Mock(side_effect=[native(), native(212, 170), native(212, 170)])
     monkeypatch.setattr(_macos, "window_info", read)
     await surface.apply(replace(surface._options, x=212, y=170))
-    assert read.call_count == 2 and read.call_args.kwargs == {"number": 1001}
+    assert read.call_count == 2 and read.call_args.kwargs == {"number": 1001, "settling": True}
     # Flet reports a delayed window snapshot after the move has settled.
     win.left, win.top = 64, 100
     await surface._event(SimpleNamespace(type=_flet.ft.WindowEventType.MOVED))
@@ -326,7 +327,7 @@ async def test_hidden_startup_finishes_window_chrome_before_first_placement(monk
 
     async def center():
         assert win.frameless and win.title_bar_hidden
-        assert not win.visible and win.opacity == 0
+        assert not win.visible and win.opacity == 0.35
         assert (win.left, win.top) == (None, None)
         # Model a delayed Cocoa frame change while the title bar is removed.
         win.left, win.top = 64, 132
@@ -361,3 +362,44 @@ async def test_unmatched_startup_size_is_reasserted_before_position_is_accepted(
     assert (win.width, win.height) == (192, 192)
     assert changes[-1][:2] == (64, 100)
     notify.assert_not_called()
+
+
+def test_unsettled_sizes_are_only_used_for_unambiguous_startup_recovery(monkeypatch):
+    initial = replace(native(x=112, y=68), width=800, height=632)
+    snapshots = [initial]
+    server = SimpleNamespace(windows=lambda pid: snapshots)
+    monkeypatch.setattr(_macos, "_api", lambda: server)
+    assert _macos.window_info(7123, (192, 192)) is None
+    assert _macos.window_info(7123, (192, 192), settling=True) == initial
+    assert _macos.window_info(7123, (192, 192), number=222, settling=True) is None
+    snapshots.append(replace(initial, number=4711))
+    assert _macos.window_info(7123, (192, 192), settling=True) is None
+    snapshots.append(native(number=9))
+    assert _macos.window_info(7123, (192, 192), settling=True).number == 9
+
+
+async def test_right_position_wrong_size_cannot_pass_mac_confirmation(monkeypatch):
+    surface, win, changes, render, notify = await client(monkeypatch)
+    old = replace(native(), height=160)
+    read = Mock(return_value=old)
+    monkeypatch.setattr(_macos, "window_info", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    with pytest.raises(RuntimeError, match="size: .*160"):
+        await surface._confirm_mac_position(surface._options)
+
+
+async def test_visible_initial_placement_waits_for_client_paint(monkeypatch):
+    surface, win, _, render, _ = await client(monkeypatch)
+    surface._shown = False
+    surface._window_number = None
+    render.reset_mock()
+
+    def inspect(*args, **kwargs):
+        render.assert_awaited_once()
+        return native()
+
+    read = Mock(side_effect=inspect)
+    monkeypatch.setattr(_macos, "window_info", read)
+    await surface.draw(frame())
+    read.assert_called_once()
+    assert surface._window_number == 1001
