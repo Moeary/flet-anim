@@ -36,6 +36,19 @@ def _changed(first, second):
     return sum(ImageChops.difference(first, second).convert("L").histogram()[16:])
 
 
+async def _settled_pose(view):
+    """Establish a stable baseline after Flutter has composited a paused frame."""
+    await asyncio.sleep(0.18)
+    previous = await _capture(view)
+    for delay in (0.15, 0.25, 0.45, 0.7):
+        await asyncio.sleep(delay)
+        current = await _capture(view)
+        if _changed(previous, current) < 100:
+            return current
+        previous = current
+    raise AssertionError("Paused Flutter scene did not settle")
+
+
 async def _motion(view, first):
     # The RawImage ACK precedes Flutter's scene composition. In a software
     # renderer several vsyncs can pass before a screenshot contains the pose.
@@ -117,8 +130,7 @@ async def main(page):
                 if hasattr(control, "seek"):
                     control.seek(0.0)
                 pose = await control.flush()
-                await asyncio.sleep(0.25)
-                first = await _capture(view)
+                first = await _settled_pose(view)
                 if isinstance(control, anim.Live2D):
                     control.set_view(0.68, x=0.18)
                 else:
@@ -129,6 +141,24 @@ async def main(page):
                 if pose.pixels == next_pose.pixels:
                     raise AssertionError(f"Identical renderer output for {name}")
                 changed = await _motion(view, first)
+                if isinstance(control, anim.Aseprite):
+                    # A timeline with held cels should reproduce both renderer pixels
+                    # and the composited stage when seeking backward and forward.
+                    b = await _settled_pose(view)
+                    control.seek(0)
+                    a_pose = await control.flush()
+                    a = await _settled_pose(view)
+                    control.seek(0.272)
+                    b_pose = await control.flush()
+                    again = await _settled_pose(view)
+                    if (
+                        a_pose.pixels != pose.pixels
+                        or b_pose.pixels != next_pose.pixels
+                        or _changed(b, again) >= 100
+                    ):
+                        raise AssertionError(f"Inconsistent cel after seeking in {name}")
+                    changed = min(changed, _changed(b, a), _changed(a, again))
+                    print(f"Cel round trip for {name}: {changed} pixels", flush=True)
                 if control.last_error:
                     raise RuntimeError(control.last_error)
                 if not control.snapshot().getbbox():

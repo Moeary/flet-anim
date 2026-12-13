@@ -141,6 +141,9 @@ print('Ready. Run: python -m flet_anim play --sample spine')
         "Use a clean virtual environment with pip. No compiler is required.\n"
         "  python -m venv .venv\n  .venv\\Scripts\\python.exe install.py\n"
         "  .venv\\Scripts\\python.exe -m flet_anim play --sample spine\n"
+        "  .venv\\Scripts\\python.exe examples\\companion.py\n"
+        "  .venv\\Scripts\\python.exe examples\\studio.py\n"
+        "\nDesktop examples run from this folder. The web examples require the web guide and extra build tools.\n"
         "\nInstall.py checks the included files, installs into the selected Python and prepares the local Flet client.\n"
         "See the project notices and the individual third-party licenses before redistribution.\n",
         encoding="utf-8",

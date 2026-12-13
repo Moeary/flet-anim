@@ -1,5 +1,6 @@
 """Single source of distribution names shared by the local packaging commands."""
 
+import re
 import runpy
 import tomllib
 from pathlib import Path
@@ -35,6 +36,20 @@ def notices(target: Path, *, include_guides: bool = False) -> None:
     names = ["THIRD_PARTY.md", "docs/distribution.md"]
     if include_guides:
         names.extend(["README.md", "README.zh-CN.md", "CHANGELOG.md"])
+        # Only these source examples are part of the guides. Never collect
+        # arbitrary local files or the contents of a model directory.
+        names.extend(
+            "examples/" + name
+            for name in (
+                "companion.py",
+                "studio.py",
+                "pet_panel.py",
+                "pet.py",
+                "web.py",
+                "static_web.py",
+                "gallery_check.py",
+            )
+        )
         names.extend(
             str(p.relative_to(ROOT))
             for p in (ROOT / "docs").glob("*")
@@ -44,6 +59,14 @@ def notices(target: Path, *, include_guides: bool = False) -> None:
         output = target / name
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, output)
+    if include_guides:
+        for doc in (target / n for n in names if n.endswith(".md")):
+            for href in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8")):
+                if href.startswith(("https://", "http://", "mailto:", "#")):
+                    continue
+                item = (doc.parent / href.split("#", 1)[0]).resolve()
+                if not item.is_relative_to(target.resolve()) or not item.is_file():
+                    raise ValueError(f"Missing local guide link: {doc.name} -> {href}")
 
 
 def wheel_hashes() -> dict[str, str]:

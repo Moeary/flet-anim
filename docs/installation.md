@@ -6,6 +6,18 @@
 
 要用独立窗口，见[桌宠示例](pets.md)。Windows 原生窗口使用系统 API，其他桌面平台安装 `flet[desktop]==1.1.4`。主界面本身使用 Flet 桌面客户端。
 
+## 从 Windows 离线包开始
+
+解压 `FletAnim-Offline-0.7.0-win-x64.zip` 后，进入包含 `install.py` 的目录。在已安装标准 64 位 CPython 3.11 至 3.14 的 Windows 上执行以下命令。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -I install.py
+.\.venv\Scripts\python.exe examples\companion.py
+```
+
+`examples\companion.py` 是可复制到自己项目的独立入口。完整控制台可运行 `examples\studio.py`，同目录下还需保留 `pet_panel.py`。离线包自带本机依赖与 Flet 桌面客户端。Web 示例的开发环境及构建工具另行安装，使用说明见[网页适配](web.md)。
+
 ## 先选安装方式
 
 | 需要的能力 | 安装什么 | 额外准备 |

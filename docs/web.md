@@ -102,7 +102,7 @@ pixi run --locked web-preview
 
 ![静态页面离线定位并查看骨骼属性](web-static.png)
 
-[构建脚本](../scripts/build_static.py)用原生播放器导出一段动画，在独立目录中只准备 `main.py`、`preview.webp` 与可选的 `structure.json`。随后 Flet 打包通用 wheel、Pyodide、浏览器版 Pillow 等依赖。静态站点里能直接读取 Python 应用、依赖包自带的原创示例和放入站点的一切数据。对外使用前请检查[分发说明](distribution.md)。
+仓库中的 `scripts/build_static.py` 用原生播放器导出一段动画，在独立目录中只准备 `main.py`、`preview.webp` 与可选的 `structure.json`。随后 Flet 打包通用 wheel、Pyodide、浏览器版 Pillow 等依赖。静态站点里能直接读取 Python 应用、依赖包自带的原创示例和放入站点的一切数据。对外使用前请检查[分发说明](distribution.md)。
 
 自选模型单独生成到命令输出的预览目录，不覆盖默认站点压缩包。默认省略模型清单。要让访客查看 ID、名称、附件路径和结构，显式加 `--include-structure`。
 

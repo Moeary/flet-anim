@@ -63,6 +63,16 @@ if __name__=="__main__":asyncio.run(main())
             encoding="utf8",
         )
         subprocess.run([python, "-I", here], cwd=work, env=env, check=True, timeout=90)
+        example = kit / "examples" / "companion.py"
+        if example.read_bytes() != (ROOT / "examples" / "companion.py").read_bytes():
+            raise RuntimeError("The offline starter differs from the tested example")
+        subprocess.run(
+            [python, "-I", ROOT / "scripts" / "run_example.py", example, "companion-spine"],
+            cwd=work,
+            env=env,
+            check=True,
+            timeout=135,
+        )
 
 
 if __name__ == "__main__":
