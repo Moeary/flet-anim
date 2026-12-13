@@ -2,7 +2,7 @@
 
 这个包面向 Flet 桌面应用，优先解决模型能否稳定加载、交互何时生效、卸载后能否释放资源三个问题。以下对照以公开接口和本项目实测为依据。
 
-| 参照 | 可借鉴的设计 | FletAnim 0.7 的落实和边界 |
+| 参照 | 可借鉴的设计 | FletAnim 0.8 的落实和边界 |
 | --- | --- | --- |
 | [Spine 动画轨道](https://esotericsoftware.com/spine-applying-animations) 与 [spine-flutter](https://en.esotericsoftware.com/spine-flutter) | 主轨排队、混合、附加轨道和固定构图 | 四个 spine-cpp 版本使用一致的 `queue_animation`、`set_overlay` 和 `mix`。用跨越过渡点的帧检查剩余时间，叠加前后对比像素。每个模型保留独立进程，尚无跨实例骨骼共享 |
 | [live2d-py](https://github.com/EasyLive2D/live2d-py) 与 [Cubism 更新顺序](https://docs.live2d.com/en/cubism-sdk-manual/model-param-updater/) | 显式管理 SDK、模型和渲染器，说明参数覆盖与动作、物理的关系 | 子进程隔离，每个模型独立初始化和释放。增加本地兼容构建、GL 检查和真实模型测试。口型可由外部强度控制，手动参数在动作更新后覆盖。尚无自动音频分析和任意时间跳转 |

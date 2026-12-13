@@ -1,0 +1,262 @@
+"""Explicit, checksummed imports of selected FletAnim examples. No import-time I/O."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import sys
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from .samples import SAMPLES, _cache, examples_dir
+
+# Names here are a closed list. Never treat a command argument as a URL or an archive path.
+_ASSETS: dict[str, tuple[str, ...]] = {name: (path,) for name, path in SAMPLES.items()}
+_ASSETS.update(
+    {
+        "spine": ("lumi/lumi.json", "lumi/lumi.atlas", "lumi/lumi.png"),
+        "dragonbones": ("samples/ray_ske.json", "samples/ray_tex.json", "samples/ray_tex.png"),
+        "sheet": ("samples/sprites.json", "samples/sheet.png"),
+        "sequence": tuple(f"samples/sequence/orbit{i}.png" for i in range(24)),
+    }
+)
+_DEMOS = {
+    "minimal": ("minimal.py",),
+    "actions": ("actions.py", *_ASSETS["spine"]),
+    "companion": ("companion.py", *_ASSETS["spine"], *_ASSETS["aseprite"]),
+    "export": ("export_preview.py", *_ASSETS["spine"]),
+    "web": ("web.py", *(p for n, files in _ASSETS.items() if n != "rive" for p in files)),
+    "studio": (
+        "studio.py",
+        "pet_panel.py",
+        "pet.py",
+        *(p for files in _ASSETS.values() for p in files),
+    ),
+}
+_GROUPS = {
+    **_ASSETS,
+    **_DEMOS,
+    "pet": ("pet.py", *_DEMOS["studio"]),
+    "live2d": ("minimal.py", "actions.py", "companion.py"),
+    "static": ("static_web.py",),
+}
+_ALL = tuple(
+    sorted({"README.md", "gallery_check.py", *(p for files in _GROUPS.values() for p in files)})
+)
+_GROUPS["all"] = _ALL
+
+
+@lru_cache(maxsize=1)
+def _manifest() -> dict[str, Any]:
+    data = json.loads(Path(__file__).with_name("_examples.json").read_bytes())
+    revision = data["revision"]
+    if (
+        not isinstance(revision, str)
+        or len(revision) != 40
+        or any(c not in "0123456789abcdef" for c in revision)
+        or set(data["files"]) != set(_ALL)
+    ):
+        raise ValueError("Invalid packaged example manifest")
+    return data
+
+
+def _canonical(name: str, content: bytes) -> bytes:
+    if name.endswith((".py", ".md", ".json", ".atlas")):
+        return content.replace(b"\r\n", b"\n")
+    return content
+
+
+def _checked(name: str, content: bytes) -> bytes:
+    length, digest = _manifest()["files"][name]
+    data = _canonical(name, content)
+    if len(data) != length or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"Example checksum mismatch: {name}")
+    return data
+
+
+def _read(base: Path, name: str) -> bytes:
+    path = base / name
+    if not path.resolve().is_relative_to(base):
+        raise ValueError(f"Example outside its selected directory: {name}")
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    with path.open("rb") as f:
+        return _checked(name, f.read(2 * _manifest()["files"][name][0] + 1))
+
+
+def _archive(path: Path, names: list[str]) -> dict[str, bytes]:
+    """Read allowlisted members only. Never extract or execute archive contents."""
+    from zipfile import BadZipFile, ZipFile
+
+    try:
+        with ZipFile(path) as archive:
+            members = archive.namelist()
+            prefixes = {"", "examples/"}
+            for item in members:
+                if not item.endswith("/" + names[0]):
+                    continue
+                prefix = item[: -len(names[0])]
+                parts = prefix[:-1].split("/")
+                if (len(parts) == 1 or len(parts) == 2 and parts[1] == "examples") and all(
+                    p not in ("", ".", "..") and "\\" not in p and ":" not in p for p in parts
+                ):
+                    prefixes.add(prefix)
+            available = set(members)
+            candidates = {p for p in prefixes if all(p + n in available for n in names)}
+            if len(candidates) != 1:
+                raise ValueError("Expected a single matching examples directory in the ZIP")
+            prefix = candidates.pop()
+            out = {}
+            for name in names:
+                item = prefix + name
+                if members.count(item) != 1:
+                    raise ValueError(f"Duplicate example ZIP member: {name}")
+                length = _manifest()["files"][name][0]
+                with archive.open(item) as f:
+                    out[name] = _checked(name, f.read(2 * length + 1))
+            return out
+    except BadZipFile as exc:
+        raise ValueError(f"Invalid examples ZIP: {path.name}") from exc
+
+
+def _download(name: str, timeout: float) -> bytes:
+    from urllib.request import urlopen
+
+    meta = _manifest()
+    url = f"https://raw.githubusercontent.com/Moeary/flet-anim/{meta['revision']}/examples/{name}"
+    try:
+        with urlopen(url, timeout=timeout) as response:
+            return response.read(meta["files"][name][0] + 1)
+    except OSError as exc:
+        raise OSError(
+            f"Could not fetch {name} from GitHub at {meta['revision'][:12]}. "
+            f"Use --source with the matching local checkout if it is private or not published. {exc}"
+        ) from exc
+
+
+def _selection(components: tuple[str, ...]) -> tuple[str, ...]:
+    names: dict[str, None] = {}
+    for component in components or ("all",):
+        if component not in _GROUPS:
+            raise ValueError(f"Unknown example {component!r}. Choose from {', '.join(_GROUPS)}")
+        names.update(dict.fromkeys(_GROUPS[component]))
+    return tuple(names)
+
+
+def _target(root: Path, name: str) -> Path:
+    path = root / name
+    if path.is_symlink() or not path.resolve().is_relative_to(root):
+        raise ValueError(f"Refusing a redirected example path: {name}")
+    return path
+
+
+def fetch_examples(
+    *components: str,
+    source: str | Path | None = None,
+    destination: str | Path | None = None,
+    timeout: float = 30,
+) -> Path:
+    """Fetch named components from a pinned GitHub commit, or import a local checkout.
+
+    Downloads only explicitly requested examples. An empty selection means all
+    examples. No scripts are imported or executed. Existing edits are preserved.
+    """
+    if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    names = _selection(components)
+    chosen = destination if destination is not None else os.environ.get("FLET_ANIM_EXAMPLES")
+    root = Path(chosen).expanduser().resolve() if chosen else _cache()
+    base = Path(source).expanduser().resolve(strict=True) if source is not None else None
+    if base and (base / "examples").is_dir():
+        base = (base / "examples").resolve()
+    if base and not base.is_dir() and base.suffix.lower() != ".zip":
+        raise ValueError("Expected a checkout, examples directory or ZIP")
+    missing = []
+    for name in names:
+        path = _target(root, name)
+        if path.exists():
+            try:
+                _read(root, name)
+            except (OSError, ValueError) as exc:
+                raise FileExistsError(
+                    f"Will not overwrite {path}. Choose a new destination."
+                ) from exc
+        else:
+            missing.append(name)
+    # The full set is small. Verify every byte before touching the target.
+    if not missing:
+        return root
+    if base and base.is_file():
+        pending = _archive(base, missing)
+    else:
+        pending = {
+            name: (_read(base, name) if base else _checked(name, _download(name, timeout)))
+            for name in missing
+        }
+    for name, content in pending.items():
+        target = _target(root, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with target.open("xb") as f:
+                f.write(content)
+        except FileExistsError:
+            _read(root, name)  # Concurrent imports must agree.
+    return root
+
+
+def example_status(*, root: str | Path | None = None) -> dict[str, Any]:
+    """List available component names, local completeness and the pinned source revision."""
+    base = examples_dir() if root is None else Path(root).expanduser().resolve()
+    present = set()
+    changed = []
+    for name in _ALL:
+        if not (base / name).is_file():
+            continue
+        try:
+            _read(base, name)
+        except (ValueError, OSError):
+            changed.append(name)
+        else:
+            present.add(name)
+    return {
+        "directory": str(base),
+        "changed": changed,
+        "revision": _manifest()["revision"],
+        "components": {
+            key: {"ready": all(p in present for p in group), "files": len(set(group))}
+            for key, group in _GROUPS.items()
+        },
+    }
+
+
+def _run(name: str, args: list[str], root: Path) -> int:
+    """Only an explicit CLI run may start a previously verified example."""
+    import subprocess
+    import tempfile
+
+    if name not in _DEMOS and name != "pet":
+        raise ValueError(f"Not a runnable example: {name}")
+    names = _selection((name,))
+    if name in ("actions", "companion", "export") and args:
+        # The caller can supply their own model without acquiring the sample.
+        names = tuple(n for n in names if n.endswith(".py") or (root / n).is_file())
+    try:
+        sources = {n: _read(root, n) for n in names}
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Run 'python -m flet_anim examples fetch {name}' first.") from exc
+    # Stage only authenticated files. An unrelated module in the download
+    # directory cannot shadow imports made by a demo.
+    with tempfile.TemporaryDirectory(prefix="flet-anim-demo-") as work:
+        stage = Path(work)
+        for relative, data in sources.items():
+            dest = stage / relative
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        env = dict(os.environ, FLET_ANIM_EXAMPLES=str(stage))
+        env.pop("PYTHONPATH", None)
+        return subprocess.run(
+            [sys.executable, str(stage / names[0]), *args], env=env, check=False
+        ).returncode

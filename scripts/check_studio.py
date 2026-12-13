@@ -1,4 +1,4 @@
-"""Run the bundled example in Flet desktop and check the actual output pixels."""
+"""Run the Studio example in Flet desktop and check the actual output pixels."""
 
 import asyncio
 import io

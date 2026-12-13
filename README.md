@@ -2,20 +2,20 @@
 
 FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps and Python-backed websites. Static Pyodide pages can play lightweight formats and pre-rendered previews.
 
-[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Desktop pets](docs/pets.md) · [Model inspection](docs/inspection.md) · [Web](docs/web.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
+[简体中文](README.zh-CN.md) · [Actions](docs/actions.md) · [Examples](docs/examples.md) · [API](docs/api.md) · [Desktop pets](docs/pets.md) · [Model inspection](docs/inspection.md) · [Web](docs/web.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
 
 ![FletAnim Studio inspecting the original Lumi skeleton](docs/inspector.png)
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.7.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
+Use a new CPython 3.11–3.14 environment. This is the **0.8.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
 
 ```sh
 python -m pip install . "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
-Save this example as `main.py` and run `python main.py`.
+Place your own animated GIF next to `main.py` as `animation.gif`, or explicitly import the optional GIF with `python -m flet_anim examples fetch gif --source .` and use `anim.sample("gif")` below. Run `python main.py`.
 
 ```python
 import flet as ft
@@ -23,7 +23,7 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    player = anim.Gif(anim.sample("gif"), width=240, height=240)
+    player = anim.Gif("animation.gif", width=240, height=240)
     page.add(
         player,
         ft.Button("Pause", on_click=lambda e: player.pause()),
@@ -37,13 +37,39 @@ if __name__ == "__main__":
 
 Use the guarded entry point on all platforms. Native players launch isolated worker processes and transfer premultiplied RGBA frames through shared memory to Flet's RawImage. Only load trusted local files. Worker processes do not sandbox file access.
 
+## Browse and play model actions
+
+`actions = anim.list_actions(path)` reads a Live2D or Spine model. Use `actions.pairs()` for ordered index/value pairs and `actions.as_dict()` for a key-to-index lookup. With `actor = anim.Model.load(path).player()`, select a row using `actor.play_action(row.index)` from your UI. Add `anim.MotionPlayer(actor)` to generate a picker automatically.
+
+```sh
+python -m flet_anim actions ./character.model3.json --format pairs
+python -m flet_anim actions ./skeleton.json --format dict
+pixi run --locked actions
+```
+
+![Filter model actions and copy Python calls in the action browser](docs/actions.png)
+
+See the [action reference](docs/actions.md) and [standalone selector](examples/minimal.py). The base install reads JSON action names even when textures are missing. A binary Spine skeleton needs its matching bridge. Rendering requires the model files and backend.
+
+## Get just the examples you want
+
+The portable package contains no example apps or character assets. The API for independent pet windows remains available. Existing `sample()` and `--sample` calls need a local copy of the files. A Pixi checkout already has them. With a regular wheel, import only the components you need.
+
+```sh
+python -m flet_anim examples list
+python -m flet_anim examples fetch actions --source .
+python -m flet_anim examples run actions
+```
+
+Pass the repository root or the matching examples ZIP to `--source`. Once the pinned commit is available on GitHub, omit `--source` to download just that selection. Files are checked against a packaged SHA-256 manifest. Importing the library, looking up samples and probing backends never fetch examples. See [components, local paths and migration](docs/examples.md).
+
 ## Summon a desktop pet
 
 Run `pixi run --locked pet` for the Flet controller. On Windows, the default pet uses a non-activating layered window with per-pixel transparency. Linux and macOS use a separate local Flet client. See [examples, interaction and platform limits](docs/pets.md).
 
 ![Two separate desktop pets alongside Studio](docs/pets.png)
 
-Inside an async Flet handler, `pet = await anim.summon(actor)` opens an independent copy of a mounted Spine or Live2D control. You can also pass a trusted model path. Right-click to dismiss or call `await pet.close()`. The built-in GIF needs no model SDK.
+Inside an async Flet handler, `pet = await anim.summon(actor)` opens an independent copy of a mounted Spine or Live2D control. You can also pass a trusted model path. Right-click to dismiss or call `await pet.close()`. The optional GIF requires no model SDK.
 
 ```sh
 pixi run --locked summon --sample gif
@@ -52,11 +78,11 @@ python -m flet_anim models ./models
 
 ## Reuse the controls in your own app
 
-Run `pixi run --locked companion` for a small [standalone app](examples/companion.py). It uses only public APIs. Add an optional trusted model path to try Live2D or Spine. Without a model runtime it starts with the bundled Aseprite sample.
+Run `pixi run --locked companion` for a small [standalone app](examples/companion.py). It uses only public APIs. Add an optional trusted model path to try Live2D or Spine. Without a model runtime it starts with the Aseprite file in the companion example.
 
 - Call `anim.Model.load(path)` to read a model snapshot. `model.validate(check_runtime=True)` separates missing assets from unavailable dependencies. Try `python -m flet_anim validate --sample spine` to get a JSON report without starting a renderer.
 - Bind `MotionPlayer`, `SkinSelector`, `ParameterEditor`, `AnimationTimeline` or `ModelInspector` to the preview. `actor.subscribe("hit", handler)` returns an unsubscribe function.
-- Set up `actor.on_tap("slot-body", motion="wave")` on Lumi. Use `actor.behavior` to select idle motions and schedule reactions while the player is visible.
+- Set up `actor.on_tap("*", motion=actor.actions[1])` on a model with at least two actions. Use `actor.behavior` to select idle motions and schedule reactions while the player is visible.
 - Keep an `anim.PetManager(page)` with your app and add `anim.PetController(pets)` to the page. Use `await pets.summon("Lumi", actor)`, `await pets.save(path)` and `await pets.restore(path, replace=True)`. Load trusted local layouts only. Close the manager on application exit.
 
 On Linux, `anim.run_desktop(main)` also handles a Wayland-only GTK session. Offscreen model rendering can use desktop OpenGL through EGL on Mesa without a display server. See the [platform notes](docs/platforms.md) for requirements and test commands.
@@ -74,7 +100,7 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 
 ## Choose a backend
 
-| Installation | Controls | Included samples |
+| Installation | Controls | Optional samples |
 | --- | --- | --- |
 | Base | AnimatedImage, Gif, ImageSequence, SpriteSheet, Aseprite, DragonBones | gif, apng, webp, sequence, sheet, aseprite, dragonbones |
 | `[lottie]` | Lottie via rlottie-python | lottie, dotlottie, tgs |
@@ -82,7 +108,7 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 | `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1 and 4.2 | spine |
 | `[live2d]` | Live2D via live2d-py | Bring a model you have permission to use |
 
-The base wheel contains the Python API, sample data and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/installation.md) before upgrading an existing environment.
+The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/installation.md) before upgrading an existing environment.
 
 ## Explore a rig
 
@@ -98,9 +124,10 @@ From the checkout, install the graphics dependencies and compile only the runtim
 python -m pip install ".[spine]" "flet[desktop]==1.1.4"
 python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
+python -m flet_anim examples fetch spine --source .
 ```
 
-For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.7.0" "flet-anim-spine-runtime==0.7.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
+For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.8.0" "flet-anim-spine-runtime==0.8.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact. The following buttons use the second animation and second skin from the optional Lumi example. For arbitrary models, use the selector above or check the list lengths first.
 
 ```python
 import flet as ft
@@ -108,11 +135,13 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    player = anim.Spine(anim.sample("spine"), animation="idle", fit=0.73, fps=60)
+    source = anim.sample("spine")
+    actions = anim.list_actions(source)
+    player = anim.Spine(source, action=0, fit=0.73, fps=60)
     page.add(
         player,
-        ft.Button("Wave", on_click=lambda e: player.set_animation("wave", mix=0.2)),
-        ft.Button("Peach", on_click=lambda e: player.set_skin("peach")),
+        ft.Button(actions[1].label, on_click=lambda e: player.play_action(1)),
+        ft.Button("Next skin", on_click=lambda e: player.set_skin(player.skins[1])),
     )
 
 

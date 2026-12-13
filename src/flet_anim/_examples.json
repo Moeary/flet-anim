@@ -1,0 +1,209 @@
+{
+  "files": {
+    "README.md": [
+      1524,
+      "407c457ef1c9332d2e22a52c60b22846c427cee37e12925172ea55e0f4535c50"
+    ],
+    "actions.py": [
+      16282,
+      "29350075d2efad2610524353e4266ec58a4bcad523d7bb17f4a3d9ebba60ccd7"
+    ],
+    "companion.py": [
+      3665,
+      "f1a80fb15ff860a3630b803701689d4a7cb6e0f5e13349943adffd8cadd920f7"
+    ],
+    "export_preview.py": [
+      1193,
+      "755bf0e7320db7cfece419341ab6447ce3b7fa886fd329ea0f46acae05c0d229"
+    ],
+    "gallery_check.py": [
+      8973,
+      "e0bc17ac3a5adf6e53120731feacceaba1cf89878ea54801a83f950bcfffa254"
+    ],
+    "lumi/lumi.atlas": [
+      823,
+      "1bbe42ca9a3f6c6786a83cbbb0368049fc0dc0f169dc766d2caf27e10f6b5b76"
+    ],
+    "lumi/lumi.json": [
+      24797,
+      "455919825053e39b1ea9966fe02224f2d115025ae9efbc2a5c869199a07d51d4"
+    ],
+    "lumi/lumi.png": [
+      93734,
+      "2503dc98ffda872bc20027526571b11bd29f4fc79217b23c46d30792b0ea2ead"
+    ],
+    "minimal.py": [
+      1779,
+      "bbee45eb0f111408420dfcc77b8e7adf58e321bd9e856d82f3af0038edcefd32"
+    ],
+    "pet.py": [
+      1100,
+      "61328282efcb7bd5b86768b160277efb3d59a18a660c3c78381f73d39e06a186"
+    ],
+    "pet_panel.py": [
+      32176,
+      "86220987b766d6aae8cd797074d37b63abafefc9f8da0ba90e145bb2eb35c442"
+    ],
+    "samples/orbit.apng": [
+      297640,
+      "cc967109f90f6d2be370eed3ede2981dbba2642d20481efdf9db2ded297e960a"
+    ],
+    "samples/orbit.gif": [
+      99164,
+      "ddb4b2e2eaf26af145cd94cc179c4204ff6b53e631b0a6d9b43719e51879a26a"
+    ],
+    "samples/orbit.riv": [
+      369,
+      "ce653b8268ab6666f05707fa2f40da758b37614bcf49ee2696e9e5cb3043abc1"
+    ],
+    "samples/orbit.webp": [
+      316562,
+      "b8707cc98f57cba753aa754167bb60ff14683ea53c3ae73420197e57d4db63e0"
+    ],
+    "samples/orbs.json": [
+      4541,
+      "0cd066bef38f96059e83d51f4205a81257099a9ca068eda76526a265c148da0e"
+    ],
+    "samples/orbs.lottie": [
+      992,
+      "49920e1c8d0b04b7dc7eef20c490626c637c2840c56190d7793eee2eae2ad38e"
+    ],
+    "samples/orbs.tgs": [
+      732,
+      "8fa2dae48aa6d5970d20e55d4c915b06f30bc32f8e9d8bee8a46da0c1a520560"
+    ],
+    "samples/ray_ske.json": [
+      2691,
+      "77f33d2e218c691cf5e41296da4c4863cc4db530f688a85ba124764901a26b76"
+    ],
+    "samples/ray_tex.json": [
+      399,
+      "1c5fd72f47c4f73e0e82cb27a2edd8c6ad66fb37ed44440977afb320d432cc39"
+    ],
+    "samples/ray_tex.png": [
+      6218,
+      "705e7a186fcc37009ec573225f900f932caeea726e49f7ee48bf365ccb562729"
+    ],
+    "samples/scout.aseprite": [
+      12209,
+      "ae2ccf88bee422e9e67f5e8502c9d0d1aa384c4a31882254a0f4e6ad13a07215"
+    ],
+    "samples/sequence/orbit0.png": [
+      13861,
+      "4e4342065765794b5a4469161b073b02cda2b6f1f5b4f771a1dd6e2f5604d29f"
+    ],
+    "samples/sequence/orbit1.png": [
+      13779,
+      "f2acb66db560c3e200208a0e063476742b54112106e2f5c59207f8ea34bb1f58"
+    ],
+    "samples/sequence/orbit10.png": [
+      13470,
+      "7bd8f8bca3e5f4ab39d749d827468e1a92c4ca4c1d91ca164367be76f4be91d8"
+    ],
+    "samples/sequence/orbit11.png": [
+      13679,
+      "e62fa11aadf44bb300269f43a52d5681f3e5866c8590605a1e89a998dd1e254d"
+    ],
+    "samples/sequence/orbit12.png": [
+      13605,
+      "5509b8a5b0b9b86cf1a5e951ca7dc8f5737182ccbd2aeba52a6efced56826096"
+    ],
+    "samples/sequence/orbit13.png": [
+      13847,
+      "760560f8c31da66dc1efd0c6cfe32c242ec6d021d88d2d38c5033ccaf78a1ee9"
+    ],
+    "samples/sequence/orbit14.png": [
+      13638,
+      "0b101012e06957d40c5a2ed9076e7f30bae93ac8d155a87762bf027f639ec700"
+    ],
+    "samples/sequence/orbit15.png": [
+      13670,
+      "3b0ae0bdde0f465cff2d1957b06032c0ada1c142a165a87961c01c0b8e83ea25"
+    ],
+    "samples/sequence/orbit16.png": [
+      13787,
+      "95b51fd81da8ede42e0b00b85a935ee08baab780044e206b0a3d97b62c655955"
+    ],
+    "samples/sequence/orbit17.png": [
+      13709,
+      "3e5d80ebe2cc69526b61a7293417131dec3005e29feb8455103c2e099a2df328"
+    ],
+    "samples/sequence/orbit18.png": [
+      13373,
+      "4a1bfcea77b4ca43407633a1e4cd462c2f4c3cb6efde84b3a83ebbf87f731384"
+    ],
+    "samples/sequence/orbit19.png": [
+      13538,
+      "ca22d5f38cddc358533271199e68018b7949caeff5e3becad2a139140d1986e8"
+    ],
+    "samples/sequence/orbit2.png": [
+      13592,
+      "a2dc56756d2a6942711b30ec4823cd921827cd67036e49b20d27036374b7f8be"
+    ],
+    "samples/sequence/orbit20.png": [
+      13374,
+      "1d85ec80fafd866d747b873d1315a0ae515d212667ea1dc57c0c85a96b917a4e"
+    ],
+    "samples/sequence/orbit21.png": [
+      13504,
+      "f413f672ac345f622edb78f02a7ae1211150100c5e04cfce5d0cb52cf8911ac6"
+    ],
+    "samples/sequence/orbit22.png": [
+      13488,
+      "a024edf85b3e000355106571a71fd3723265b40bf0d0167ca7512191a09501a0"
+    ],
+    "samples/sequence/orbit23.png": [
+      13710,
+      "6483fd79fdf29a9a7e4c73e58482ed8def7347ebd88cb6c6ab84220a4dcd50ca"
+    ],
+    "samples/sequence/orbit3.png": [
+      13682,
+      "9e554749f6479a70705fec2509e24734ed6e0aadb2730f4102f150cb1d738c40"
+    ],
+    "samples/sequence/orbit4.png": [
+      13741,
+      "202e4c105fa04571883f8499a45ec685dc1a0520baa1e1e4ab5a42ed34d887f5"
+    ],
+    "samples/sequence/orbit5.png": [
+      13736,
+      "674f81545d7b679701dc48eef42d7e681e1eefce6563baa8ece6e8bc80a6da83"
+    ],
+    "samples/sequence/orbit6.png": [
+      13522,
+      "13dcedae62da4789e963a07094c94b6fbf2341cc95cd2e48b895a7b2bd18f680"
+    ],
+    "samples/sequence/orbit7.png": [
+      13484,
+      "02904641da1ad3f27de3c819a854af94e4833a2db3a8c48f5fbf3c2af3ed36e6"
+    ],
+    "samples/sequence/orbit8.png": [
+      13457,
+      "865400b27b250d187325d487fb389bf6e5bf7b427dabb1034039ade15be39c8d"
+    ],
+    "samples/sequence/orbit9.png": [
+      13493,
+      "4da1af02421bcf8e9abee3a58e9e8250cc54c7dd66a3f36252e202a826835ea8"
+    ],
+    "samples/sheet.png": [
+      169531,
+      "07740a210b8f03ec41d7d337d486c7f118b7fdd3788420d3838fc16b54cf2e02"
+    ],
+    "samples/sprites.json": [
+      2036,
+      "b60b834baa06ef48085298a14b4fd1120f1ee74316680901bbff0f1ea14659fd"
+    ],
+    "static_web.py": [
+      4585,
+      "48cdc6eeb9dee84cf77baacee5666458c4264ef39c129e8a3076759a2b452ab4"
+    ],
+    "studio.py": [
+      28827,
+      "e8b7ebba0a0da2473b5901218c07c35aee890939f950db1c58d256ac8bc5fbd0"
+    ],
+    "web.py": [
+      13007,
+      "0f95c41d50ab7cf59d025c30da912d2f95a24a340134d08eec63ed0ce784db92"
+    ]
+  },
+  "revision": "459df10e4f554b9746d84c89a0fbeb71c2e530b4"
+}

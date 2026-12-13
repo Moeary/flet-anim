@@ -1,8 +1,8 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.7.0 本地预览版**，尚未发布到 PyPI。
+一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.8.0 本地预览版**，尚未发布到 PyPI。
 
-[安装与迁移](docs/installation.md) · [透明桌宠](docs/pets.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
+[安装与迁移](docs/installation.md) · [动作表](docs/actions.md) · [按需示例](docs/examples.md) · [透明桌宠](docs/pets.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
 ![在 Studio 中选中 Lumi 的骨骼](docs/inspector.png)
 
@@ -15,7 +15,7 @@ python -m pip install . "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
-将下面的示例保存为 `main.py` 后运行 `python main.py`。
+将下列内容保存为 `main.py`，在同目录放一张自己的 `animation.gif`，运行 `python main.py`。想使用项目示例时，在仓库根目录执行 `python -m flet_anim examples fetch gif --source .`，再把文件名换成 `anim.sample("gif")`。
 
 ```python
 import flet as ft
@@ -23,7 +23,7 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    player = anim.Gif(anim.sample("gif"), width=240, height=240)
+    player = anim.Gif("animation.gif", width=240, height=240)
     page.add(
         player,
         ft.Button("暂停", on_click=lambda e: player.pause()),
@@ -36,6 +36,32 @@ if __name__ == "__main__":
 ```
 
 基础包同时提供 APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。轻量控件无需安装 NumPy、OpenGL 或模型 SDK。所有平台都请保留主模块保护，原生播放器使用独立进程。只打开可信的本地素材。
+
+## 直接从模型选择动作
+
+`actions = anim.list_actions(path)` 可读取 Live2D 和 Spine 的全部声明动作。`actions.pairs()` 返回有序的下标和原生动作值，`actions.as_dict()` 返回键到下标的映射。用 `actor = anim.Model.load(path).player()` 创建播放器，在选择事件中调用 `actor.play_action(row.index)`。也可以直接添加 `anim.MotionPlayer(actor)` 生成选择器。
+
+```bash
+python -m flet_anim actions ./character.model3.json --format pairs
+python -m flet_anim actions ./skeleton.json --format dict
+pixi run --locked actions
+```
+
+![动作浏览器可按名称过滤、预览和复制调用代码](docs/actions.png)
+
+JSON 清单只需基础安装，贴图缺失时仍能查看。Spine 二进制骨架需要匹配的桥接库。实际播放还需要完整的模型资源和后端。详见[动作表与索引](docs/actions.md)和[最小下拉选择器](examples/minimal.py)。
+
+## 按需导入示例
+
+通用包不附带角色、桌宠应用或示例素材。独立窗口和桌宠管理接口仍可直接调用。从 Pixi 源码环境运行时已有示例。从普通 wheel 安装后，按需导入一次即可使用 `sample()` 和 `--sample`。
+
+```bash
+python -m flet_anim examples list
+python -m flet_anim examples fetch actions --source .
+python -m flet_anim examples run actions
+```
+
+`--source` 可指定仓库根目录或对应版本的示例 ZIP。固定提交在 GitHub 可访问后，省略该参数即可仅下载所选组件。导入前校验 SHA-256，运行示例需要单独调用。普通导入、查询示例路径和后端诊断都不会下载示例。见[示例清单与迁移](docs/examples.md)。
 
 ## 召唤透明桌宠
 
@@ -52,11 +78,11 @@ python -m flet_anim models ./models
 
 ## 在其他项目里复用
 
-运行 `pixi run --locked companion` 试用[独立示例](examples/companion.py)。它只调用公开接口。可以在命令后传入可信的 Live2D 或 Spine 模型路径。未安装原生运行时时，默认使用内置 Aseprite。
+运行 `pixi run --locked companion` 试用[独立示例](examples/companion.py)。它只调用公开接口。可以在命令后传入可信的 Live2D 或 Spine 模型路径。未安装原生运行时时，默认使用示例目录里的 Aseprite 文件。
 
 - `model = anim.Model.load(path)` 获取快照，`model.validate(check_runtime=True)` 分开显示资源和运行时问题。`python -m flet_anim validate --sample spine` 只输出 JSON。
 - 用 `MotionPlayer`、`SkinSelector`、`ParameterEditor`、`AnimationTimeline` 和 `ModelInspector` 组合自己的界面。见[控件和事件订阅](docs/api.md)。
-- 可用 `actor.on_tap("slot-body", motion="wave")` 给 Lumi 添加点击反应。通过 `actor.behavior` 选择待机动作、随机动作和冷却时间。
+- 对有两个以上动作的模型，可用 `actor.on_tap("*", motion=actor.actions[1])` 设置点击反应。通过 `actor.behavior` 选择待机动作、随机动作和冷却时间。
 - 用 `anim.PetManager(page)` 和 `anim.PetController(pets)` 统一控制多只桌宠。可以[保存和恢复布局](docs/pets.md)，退出时调用 `await pets.close()`。
 
 Linux 的纯 Wayland 桌面可用 `anim.run_desktop(main)` 启动。Mesa 支持 EGL 时，即使没有显示服务，模型渲染进程也能生成预览和导出动画。见[平台说明](docs/platforms.md)。
@@ -85,12 +111,13 @@ Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结�
 
 ## 使用 Spine
 
-`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/installation.md)。内置示例使用 4.2，另外支持 3.8、4.0 和 4.1。
+`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0 和 4.1。下面的按钮使用 Lumi 的第二个动作与第二套皮肤，其他模型请先检查列表长度，或直接使用选择器。
 
 ```bash
 python -m pip install ".[spine]" "flet[desktop]==1.1.4"
 python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
+python -m flet_anim examples fetch spine --source .
 ```
 
 ```python
@@ -99,11 +126,13 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    player = anim.Spine(anim.sample("spine"), animation="idle", fit=0.73, fps=60)
+    source = anim.sample("spine")
+    actions = anim.list_actions(source)
+    player = anim.Spine(source, action=0, fit=0.73, fps=60)
     page.add(
         player,
-        ft.Button("挥手", on_click=lambda e: player.set_animation("wave", mix=0.2)),
-        ft.Button("换肤", on_click=lambda e: player.set_skin("peach")),
+        ft.Button(actions[1].label, on_click=lambda e: player.play_action(1)),
+        ft.Button("换肤", on_click=lambda e: player.set_skin(player.skins[1])),
     )
 
 
@@ -122,7 +151,7 @@ if __name__ == "__main__":
 
 ## Studio 和本地开发
 
-安装 Pixi 0.86.0 或更新版本。M 系列 Mac、macOS 26 及以上另需 Xcode Command Line Tools。进入已包含此版本的源码目录后运行 `bash scripts/verify_mac.sh`，可在脚本后附上本机模型 JSON 的完整路径。运行 `pixi run --locked demo` 打开 Studio，右上角可切换 12 个内置示例。
+安装 Pixi 0.86.0 或更新版本。M 系列 Mac、macOS 26 及以上另需 Xcode Command Line Tools。进入已包含此版本的源码目录后运行 `bash scripts/verify_mac.sh`，可在脚本后附上本机模型 JSON 的完整路径。运行 `pixi run --locked demo` 打开 Studio，右上角可切换 12 个 Studio 示例。
 
 ```bash
 pixi install --locked --all

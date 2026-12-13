@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import runpy
 import subprocess
 import sys
@@ -12,6 +13,21 @@ from pathlib import Path, PurePosixPath
 
 from release_files import DIST, MAIN_WHEEL, ROOT, SDIST, VERSION, runtime_wheel
 
+MEDIA = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".apng",
+    ".ase",
+    ".aseprite",
+    ".riv",
+    ".lottie",
+    ".tgs",
+    ".skel",
+    ".atlas",
+)
 NATIVE = (".dll", ".so", ".dylib", ".pyd", ".a", ".lib", ".exe")
 PRIVATE = (".moc", ".moc3", ".lpk", ".wpk", ".iso", ".qcow2", ".pem", ".key", ".log")
 
@@ -20,7 +36,8 @@ def check_paths(names):
     for name in names:
         path = PurePosixPath(name)
         if (
-            path.suffix.lower() in PRIVATE
+            path.suffix.lower() in (*PRIVATE, *MEDIA)
+            or {"_samples", "samples", "examples"}.intersection(path.parts)
             or path.is_absolute()
             or set(path.parts) & {"..", ".native", ".local", ".pixi", "flutter", "__pycache__"}
         ):
@@ -52,17 +69,30 @@ def check_main(path):
             "flet_anim/spine/native/bridge.cpp",
             "flet_anim/spine/native/CMakeLists.txt",
             "flet_anim/py.typed",
-            "flet_anim/_samples/lumi/lumi.json",
-            "flet_anim/_samples/formats/orbit.riv",
-            "flet_anim/_samples/formats/scout.aseprite",
+            "flet_anim/actions.py",
+            "flet_anim/examples.py",
+            "flet_anim/_examples.json",
+            "flet_anim/_probe_files.py",
             "flet_anim/THIRD_PARTY.md",
         ):
             z.getinfo(name)
+        manifest = json.loads(z.read("flet_anim/_examples.json"))
+        for name, (size, digest) in manifest["files"].items():
+            data = (ROOT / "examples" / name).read_bytes()
+            if name.endswith((".json", ".atlas", ".py", ".md")):
+                data = data.replace(b"\r\n", b"\n")
+            if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+                raise RuntimeError(
+                    f"Example changed after pinning: {name}. Commit examples and run pixi run pin-examples."
+                )
         for entry in z.namelist():
+            if entry.endswith(".json") and entry != "flet_anim/_examples.json":
+                raise RuntimeError(f"Unexpected data file: {entry}")
             if entry.endswith(NATIVE) or not entry.startswith(
                 ("flet_anim/", f"flet_anim-{VERSION}.dist-info/")
             ):
                 raise RuntimeError(f"Foreign or native file in the base wheel: {entry}")
+        print(f"Portable wheel: {path.stat().st_size:,} bytes. No example scripts or media.")
         return set(z.namelist())
 
 

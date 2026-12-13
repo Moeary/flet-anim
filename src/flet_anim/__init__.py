@@ -19,6 +19,7 @@ from .core.model import ModelSession, ModelView
 from .desktop import close_desktop, run_desktop
 from .diagnostics import probe
 from .dragonbones import DragonBones
+from .examples import example_status, fetch_examples
 from .export import export_animation
 from .images import AnimatedImage, Gif, ImageSequence, SpriteSheet
 from .inspection import inspect_model
@@ -40,7 +41,7 @@ from .pet.controller import PetController
 from .pet.manager import PetManager
 from .player import Player, detect
 from .rive import Rive
-from .samples import sample
+from .samples import examples_dir, sample
 from .spine import Spine
 from .structure import (
     Attachment,
@@ -58,7 +59,7 @@ from .structure import (
 from .web import run_web, web_app
 from .widgets import AnimationTimeline, MotionPlayer, ParameterEditor, SkinSelector
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 __all__ = [
     "Action",
     "ActionCatalog",
@@ -126,6 +127,9 @@ __all__ = [
     "run_desktop",
     "run_web",
     "sample",
+    "example_status",
+    "examples_dir",
+    "fetch_examples",
     "summon",
     "web_app",
     "validate_model",

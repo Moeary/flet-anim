@@ -4,6 +4,8 @@
 
 ![Linux 虚拟桌面实拍。左侧是 Flet 控制面板，右侧是具有独立轮廓的两个窗口](pets.png)
 
+独立窗口、互动规则和管理器随基础库提供。角色和示例应用按需获取。从 wheel 安装后，传入自己的模型即可使用。下面依赖示例的代码可先在仓库根目录运行 `python -m flet_anim examples fetch studio --source .`，也可以[从 ZIP 选择部分组件](examples.md)。要按下标选择模型动作，请参阅[动作表](actions.md)。
+
 ## 先试 Studio
 
 已有 Pixi 0.86 及以上版本时，在项目根目录执行以下命令。未安装 Spine 运行时也可以先用轻量示例。Lumi 需要 4.2 运行时，可用 `pixi run --locked python -m flet_anim build-spine 4.2` 构建。
@@ -15,7 +17,7 @@ pixi run --locked pet "models/actor.skel" --atlas "models/actor.atlas"
 pixi run --locked pet "./models"
 ```
 
-1. 点击顶部爪印进入「桌面伙伴」。选内置示例或「打开动画」。右侧文件夹图标会扫描选中目录并把找到的模型加入顶部列表。
+1. 点击顶部爪印进入「桌面伙伴」。选择 Studio 中的示例或「打开动画」。右侧文件夹图标会扫描选中目录并把找到的模型加入顶部列表。
 2. 点击「召唤到桌面」。左侧仍是原预览。可以切到另一个文件，或用同一模型再召唤一只。
 3. 从底部栏选择要调整的桌宠。它的大小、透明度、置顶、镜像、位置锁定及穿透可单独修改。「互动」里能选择动作、皮肤或表情，以及点按时的反应。
 4. 左键拖动，滚轮缩放，中键切换暂停，右键收回。开启点击穿透后，请从底部栏操作。定位按钮会把选中的桌宠带回屏幕，恢复大小、不透明度、置顶和鼠标操作。「全部收回」保留主窗口。
@@ -55,7 +57,7 @@ if __name__ == "__main__":
 
 - `pets` 是以名称为键的只读映射。可以传入 `Model`、路径或已有播放器。只在渲染首帧后加入映射。关闭或右键收回会自动移除。名称区分大小写，启动中的同名请求也会被拒绝。
 - `await pets.hide_all()`、`await pets.show_all()` 保留各自的暂停状态。`pets.pause_all()`、`pets.play_all()` 控制播放。`await pets.dismiss(name)` 关闭一个。`await pets.close_all()` 取消正在启动的窗口，等待每个窗口清理完成，随后仍可召唤。退出 `async with` 或 `await pets.close()` 结束管理器的生命周期。
-- 布局包含来源、窗口坐标、模式、缩放、透明度、镜像、置顶和鼠标设置，以及主要播放参数、皮肤、暂停和显隐。内置示例按名称保存。外部文件优先相对布局文件定位，跨 Windows 盘符时使用绝对路径。布局不复制素材，也不包含回调、Core 路径、运行时、驱动、播放进度或原生句柄。自定义播放器子类不能自动保存。
+- 布局包含来源、窗口坐标、模式、缩放、透明度、镜像、置顶和鼠标设置，以及主要播放参数、皮肤、暂停和显隐。本地示例按名称保存，恢复布局时需能找到对应的示例文件。外部文件优先相对布局文件定位，跨 Windows 盘符时使用绝对路径。布局不复制素材，也不包含回调、Core 路径、运行时、驱动、播放进度或原生句柄。自定义播放器子类不能自动保存。
 - 只打开信任的本地布局，其中的路径可以引用上级目录。保存时会原子替换本库的布局文件，遇到已有的其他 JSON 会报错。恢复先解析所有选项，再隐藏加载新窗口。任何首帧失败都会收回本批新窗口，保留原有桌宠。默认拒绝重名，`replace=True` 在新窗口就绪后替换同名桌宠，其他桌宠保留。替换完成后，旧窗口清理错误会单独抛出。
 - `await pet.close()` 和 `await pet.wait_closed()` 会汇报 `PetCloseError`，`pet.closed` 表示该句柄已停用，`pet.close_error` 可在关闭回调中读取。管理器批量关闭会尝试清理全部窗口，再用 `ExceptionGroup` 归集失败。播放器自己的回调中可请求 `await pet.close()`，批量关闭应安排到独立任务中。
 
@@ -73,7 +75,7 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    actor = anim.Spine(anim.sample("spine"), animation="idle", width=280, height=280)
+    actor = anim.Spine(anim.sample("spine"), action=0, width=280, height=280)
     pet: anim.DesktopPet[anim.Spine] | None = None
 
     async def show(e) -> None:
@@ -156,9 +158,12 @@ if __name__ == "__main__":
 import flet_anim as anim
 
 actor = anim.Spine(anim.sample(), width=320, height=320)
-actor.behavior.idle("idle").random_motion("wave", interval=(15, 60))
-actor.on_tap("slot-body", motion="wave", cooldown=1)
-actor.on_tap("*", motion="wave", cooldown=3)
+actions = actor.actions
+if actions:
+    actor.behavior.idle(actions[0])
+if len(actions) > 1:
+    actor.behavior.random_motion(*actions[1:], interval=(15, 60))
+    actor.on_tap("*", motion=actions[1], cooldown=3)
 ```
 
 Live2D 可以写 `actor.behavior.idle("Idle")`、`actor.on_tap("Head", expression="Happy", duration=1.2)` 或 `actor.on_tap("Body", motion=("TapBody", 0))`，请换成模型实际提供的名称。单独的组名代表索引 0。`actor.follow_cursor(False)` 禁用窗口内的指针跟随并把目光移回中心，不安装全局鼠标钩子。
@@ -172,7 +177,7 @@ Live2D 可以写 `actor.behavior.idle("Idle")`、`actor.on_tap("Head", expressio
 ```bash
 python -m flet_anim models ./models
 python -m flet_anim pet --sample gif --seconds 5
-python -m flet_anim pet --sample spine --animation idle --skin peach --size 300
+python -m flet_anim pet --sample spine --action 0 --skin peach --size 300
 python -m flet_anim pet "./actor.model3.json" --mode floating --position 160 200
 python -m flet_anim pet "./actor.skel" --mode compatible --atlas "./actor.atlas"
 ```

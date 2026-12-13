@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 · On-demand examples and model actions, local preview
+
+- List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
+- Keep JSON action enumeration independent of graphics drivers, textures and motion files. Inspect binary Spine skeletons through the matching native bridge.
+- Remove bundled artwork and demo projects from the portable wheel, sdist and developer kit. Existing `sample()` and `--sample` calls now need a local example directory or an explicit `examples fetch` step. Diagnostics generate their own tiny fixtures.
+- Fetch selected components from a pinned GitHub commit, local tree or ZIP. Validate checksums and preserve existing edits. Add a searchable action browser and a minimal model selector.
+- Add `close_desktop()` to drain players and release the last Flutter scene during desktop shutdown. Keep companion window support in the library.
+
 ## 0.7.0 · Reusable controls and desktop layouts, local preview
 
 - Add Model snapshots, dependency checks, static Spine animation names and the JSON validate command.

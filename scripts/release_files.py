@@ -37,20 +37,11 @@ def notices(target: Path, *, include_guides: bool = False) -> None:
     names = ["THIRD_PARTY.md", "docs/distribution.md"]
     if include_guides:
         names.extend(["README.md", "README.zh-CN.md", "CHANGELOG.md"])
-        # Only these source examples are part of the guides. Never collect
-        # arbitrary local files or the contents of a model directory.
-        names.extend(
-            "examples/" + name
-            for name in (
-                "companion.py",
-                "studio.py",
-                "pet_panel.py",
-                "pet.py",
-                "web.py",
-                "static_web.py",
-                "gallery_check.py",
-            )
-        )
+        # A standalone Studio is an explicit demo download. The developer
+        # wheelhouse stays free of examples and artwork.
+        from flet_anim import fetch_examples
+
+        fetch_examples("all", source=ROOT, destination=target / "examples")
         names.extend(
             str(p.relative_to(ROOT))
             for p in (ROOT / "docs").glob("*")
@@ -68,6 +59,15 @@ def notices(target: Path, *, include_guides: bool = False) -> None:
                 item = (doc.parent / href.split("#", 1)[0]).resolve()
                 if not item.is_relative_to(target.resolve()) or not item.is_file():
                     raise ValueError(f"Missing local guide link: {doc.name} -> {href}")
+
+
+def studio_assets():
+    """Copy only manifest entries, never additional files from a model directory."""
+    from flet_anim.examples import _read, _selection
+
+    for name in _selection(("studio",)):
+        if not name.endswith(".py"):
+            yield name, _read(ROOT / "examples", name)
 
 
 def verify_studio_payload(output: Path) -> None:
@@ -96,6 +96,9 @@ def verify_studio_payload(output: Path) -> None:
             for name in sorted(shipped):
                 if (site / name).read_bytes() != archive.read(name):
                     raise RuntimeError(f"Studio payload differs from the checked wheel: {name}")
+    for name, data in studio_assets():
+        if (output / "app" / name).read_bytes() != data:
+            raise RuntimeError(f"Studio demo file mismatch: {name}")
     for origin in (
         "examples/studio.py",
         "examples/pet_panel.py",

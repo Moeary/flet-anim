@@ -16,6 +16,7 @@ from release_files import (
     VERSION,
     notices,
     runtime_wheel,
+    studio_assets,
     verify_studio_payload,
     wheel_hashes,
 )
@@ -46,6 +47,10 @@ def main():
     )
     source = stage / "src"
     source.mkdir(parents=True, exist_ok=True)
+    for rel, data in studio_assets():
+        path = source / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     for name in ("studio.py", "pet_panel.py", "gallery_check.py"):
         shutil.copy2(ROOT / "examples" / name, source / name)
     (source / "assets").mkdir(exist_ok=True)
@@ -56,6 +61,8 @@ def main():
         """import os
 from pathlib import Path
 import flet as ft
+
+os.environ["FLET_ANIM_EXAMPLES"]=str(Path(__file__).resolve().parent)
 
 def main(page):
     from studio import Studio, SAMPLE

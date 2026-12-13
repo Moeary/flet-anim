@@ -84,8 +84,10 @@ jobs:
         run: |
           python -m ruff check src scripts examples tests runtime
           python -m mypy src/flet_anim
-      - name: Build and inspect local wheels
-        run: python scripts/build.py --native
+      - name: Build and inspect local wheels and optional examples
+        run: |
+          python scripts/archive_examples.py
+          python scripts/build.py --native
       - name: Validate metadata, independent installs and README examples
         shell: bash
         run: |
@@ -97,7 +99,13 @@ jobs:
         run: |
           python -m pip install --no-deps --force-reinstall dist/flet_anim-*-py3-none-any.whl dist/flet_anim_spine_runtime-*.whl
           python -m pip check
-          python -c "import flet_anim as a; print(a.__file__); print(a.sample('spine'))"
+          python -I -c "import sys, pathlib, flet_anim as a; print(a.__file__); assert pathlib.Path(a.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())"
+          python -m flet_anim examples fetch all --source dist/FletAnim-Examples-*.zip
+          python -m flet_anim actions --sample spine --format pairs
+      - name: Check the optional action browser with the installed wheel
+        env:
+          FLET_SPINE_HOME: ""
+        run: python scripts/check_actions.py
       - name: Probe the native backends
         env:
           FLET_SPINE_HOME: ""
@@ -127,7 +135,7 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python scripts/check_wayland.py
-      - name: Compare all bundled animations on screen
+      - name: Compare all Studio animations on screen
         if: runner.os != 'Linux'
         env:
           FLET_SPINE_HOME: ""

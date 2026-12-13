@@ -113,6 +113,8 @@ def main():
     for name, digest in wheel_hashes().items():
         if checksum(DIST / "offline" / name) != digest:
             raise RuntimeError("Offline kit has stale wheels. Run pixi run offline.")
+    if (DIST / "offline" / "examples").exists():
+        raise RuntimeError("Regenerate the kit without demo content")
     verify_studio_payload(desktop)
     studio = archive(desktop, f"FletAnim-Studio-{v}-win-x64")
     wheels = archive(DIST / "offline", f"FletAnim-Offline-{v}-win-x64")

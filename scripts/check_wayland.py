@@ -53,7 +53,11 @@ def main() -> None:
                 "PYGLFW_LIBRARY_VARIANT",
             ):
                 env.pop(key, None)
-            for script in ("examples/gallery_check.py", "scripts/check_pet.py"):
+            for script in (
+                "scripts/check_actions.py",
+                "examples/gallery_check.py",
+                "scripts/check_pet.py",
+            ):
                 subprocess.run(
                     ["dbus-run-session", "--", sys.executable, "-u", script],
                     env=env,

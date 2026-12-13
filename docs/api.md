@@ -1,4 +1,4 @@
-# FletAnim 0.7 API
+# FletAnim 0.8 API
 
 [桌宠与模型目录](pets.md) · [模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md) · [网页适配](web.md)
 
@@ -12,20 +12,28 @@
 
 `anim.run_desktop(main)` 可直接用作普通 Flet 主入口，其他关键字参数传给 `ft.run`。在没有 X11 的 Wayland 环境中它会兼容 Flet 1.1.4 的显示检测。已有 Flet 页面可以直接加入播放器。没有图形桌面的 Linux 主机可用 `run_web`、`session` 或 `model.preview()`。
 
+在 `page.window.prevent_close = True` 的 `CLOSE` 事件中，先关闭桌宠管理器，再调用一次 `await anim.close_desktop(page, actor)`。可传入多个主窗口播放器，或传入 `None`。该方法清空页面、等待渲染器释放，并在 Linux 上先切换空画面再隐藏窗口。默认销毁窗口，使用 `destroy=False` 时由调用者负责最后的 `await page.window.destroy()`。仅用于整个桌面窗口退出。替换单个控件时，从页面移除并更新后 `await old.wait_closed()`。
+
+## 动作与示例
+
+`anim.list_actions(path)`、`model.actions` 与 `actor.actions` 返回 `ActionCatalog`。通过 `actions.pairs()`、`actions.as_dict()` 或 `actions[index]` 读取条目，用 `actor.play_action(index)` 循环播放，或 `actor.play_action(item, once=True)` 临时切换。见[动作与下标](actions.md)。
+
+以下示例代码中的 `anim.sample(...)` 只在本地查找文件。从 wheel 安装时，请先在仓库根目录运行 `python -m flet_anim examples fetch all --source .`，或替换成自己的路径。详见[按需示例](examples.md)。
+
 ## 选择播放器
 
 ```python
 import flet_anim as anim
 
 actor = anim.Player(anim.sample("gif"))
-skeleton = anim.Spine(anim.sample("spine"), animation="idle")
+skeleton = anim.Spine(anim.sample("spine"), action=0)
 scout = anim.Aseprite(anim.sample("aseprite"), tag="Hover")
 particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 ```
 
 `Player(src, kind="auto", **options)` 是工厂函数，返回相应类型的真实控件。可以通过 `isinstance(player, anim.Spine)` 判断后端。自动识别会读取文件头或 JSON 内容，显式指定类型可省略检测。未知 JSON 会报错。指定目录表示播放目录下的图片，模型请传配置文件。
 
-`detect(src)` 返回类型名，`sample(name)` 返回随包分发的示例路径。`Player(src, kind="spine")` 等字面量类型可由 mypy 推断成具体控件。未指定类型时，建议用 `isinstance` 缩小返回类型，或直接使用对应类。详情见[安装和诊断](installation.md)。
+`detect(src)` 返回类型名，`sample(name)` 返回已准备好的本地示例路径，缺失时抛出 `FileNotFoundError`。`Player(src, kind="spine")` 等字面量类型可由 mypy 推断成具体控件。未指定类型时，建议用 `isinstance` 缩小返回类型，或直接使用对应类。详情见[安装和诊断](installation.md)。
 
 `available(kind, family=None)` 只做快速静态判断，检查依赖、已知的系统限制和 Spine 二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
 
@@ -83,7 +91,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 ## 可组合的 Flet 控件
 
-[独立的桌面伙伴示例](../examples/companion.py) 可以直接执行，使用当前环境可用的内置模型或 Aseprite。传入本地 Live2D 或 Spine 路径可改用自己的模型。它展示了多个控件共享同一预览、桌宠独立播放的做法。以下控件都从 `flet_anim` 导入。
+[独立的桌面伙伴示例](../examples/companion.py) 可以直接执行，使用示例目录中的 Spine 模型或 Aseprite。传入本地 Live2D 或 Spine 路径可改用自己的模型。它展示了多个控件共享同一预览、桌宠独立播放的做法。以下控件都从 `flet_anim` 导入。
 
 | 控件 | 用法 |
 | --- | --- |

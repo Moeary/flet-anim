@@ -1,10 +1,12 @@
 # 模型结构、图层与骨骼
 
-FletAnim 0.7 支持三种用法。脚本可以直接读取文件，Flet 应用可以复用已加载的模型，Studio 可以在画面和层级树之间选择对象。所有操作只影响当前预览，源文件保持不变。
+FletAnim 0.8 支持三种用法。脚本可以直接读取文件，Flet 应用可以复用已加载的模型，Studio 可以在画面和层级树之间选择对象。所有操作只影响当前预览，源文件保持不变。
 
 ![Studio 选中 Lumi 的 arm1b 骨骼](inspector.png)
 
 在 Studio 中，右侧「模型结构」会关联当前播放器。顶部的树形图标可独立打开 `.skel`、`.moc3` 或 JSON 文件，即使缺少贴图也可以浏览清单。只读面板不改变左侧的播放进度或显隐状态。
+
+只需要动作时，使用 `table = anim.list_actions(path)` 即可，见[按下标播放](actions.md)。本页的 `anim.sample()` 和 `--sample spine` 使用可选的 Lumi 示例。安装 wheel 后先[获取 spine 组件](examples.md)，或传入自己的路径。
 
 ## 加载后先检查资源
 
@@ -50,7 +52,7 @@ Python 中可用 `report = await model.probe()` 或 `await anim.probe_model(path
 
 ## 不开窗口查看模型
 
-在源码目录可以直接运行 `pixi run --locked inspect --tree` 查看内置骨架。下面的示例只需要基础包。Spine JSON 读取不需要图集、贴图、编译器或图形驱动。
+在源码目录可以直接运行 `pixi run --locked inspect --tree` 查看仓库中的骨架。下面的示例只需要基础包。Spine JSON 读取不需要图集、贴图、编译器或图形驱动。
 
 ```python
 import flet_anim as anim
@@ -62,7 +64,7 @@ print([layer.id for layer in model.list_layers(bone="arm0")])
 print([item.path for item in model.attachments_for("slot-body", skin="peach")])
 ```
 
-内置 Lumi 有 19 根骨骼、18 个插槽和 36 条跨皮肤的附件记录。`arm0b` 的父骨骼为 `arm0`。按骨骼过滤默认包含后代，传入 `recursive=False` 只查直接绑定的插槽。
+示例中的 Lumi 有 19 根骨骼、18 个插槽和 36 条跨皮肤的附件记录。`arm0b` 的父骨骼为 `arm0`。按骨骼过滤默认包含后代，传入 `recursive=False` 只查直接绑定的插槽。
 
 ```bash
 python -m flet_anim inspect --sample spine --tree
@@ -78,7 +80,7 @@ python -m flet_anim inspect --sample spine --structure > lumi.json
 | 输入 | 需要准备 | 可读内容 |
 | --- | --- | --- |
 | Spine JSON、指向 JSON 的 ViewerEX 配置 | 基础包 | 骨骼父子关系、初始变换、插槽顺序、混合模式、皮肤和附件 |
-| Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 至 0.7 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
+| Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 至 0.8 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
 | Live2D 模型 JSON 或单个 `.moc3` | live2d-py 或本地兼容绑定。V3 清单不要求贴图、动作或物理配置 | ArtMesh ID、顶点数、三角形数、Part、参数范围及显示名称 |
 | Cubism `.cdi3.json` 显示信息 | 基础包 | 部件、参数和参数分组的名称，不含网格或骨架 |
 | Cubism `.moc3` 或其配置文件 | 显式指定受信任的 Cubism Core | 另可查询网格与 Part 关系、部件树、纹理编号、遮罩来源、初始透明度和绘制顺序。可用字段取决于 Core 版本 |

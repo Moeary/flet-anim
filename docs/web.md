@@ -41,7 +41,7 @@ python -m pip install ".[spine]" "flet[web]==1.1.4"
 python -m flet_anim build-spine 4.2
 ```
 
-将下面的代码保存成 `main.py`，用 `python main.py` 运行。每次进入 `main` 都为该页面新建播放器和面板。原生进程使用 spawn，保留主模块保护。
+使用 wheel 时，请先[获取 spine 示例](examples.md)，或换成自己的模型文件。将下面的代码保存成 `main.py`，用 `python main.py` 运行。每次进入 `main` 都为该页面新建播放器和面板。原生进程使用 spawn，保留主模块保护。
 
 ```python
 import flet as ft
@@ -52,7 +52,7 @@ async def main(page: ft.Page) -> None:
     panel = anim.ModelInspector(width=310, height=520)
     player = anim.Spine(
         anim.sample("spine"),
-        animation="idle",
+        action=0,
         width=384,
         height=384,
         fps=24,
@@ -67,7 +67,7 @@ if __name__ == "__main__":
     anim.run_web(main)
 ```
 
-换成 `anim.Live2D` 时使用服务器上的模型设置文件，去掉 `animation` 参数。可用 `motion=(组名, 序号)` 选初始动作。也可以像[完整示例](../examples/web.py)一样，在 `on_ready` 里先处理信息，再调用 `panel.bind(player)`。已有 ASGI 项目可用 `app = anim.web_app(main)`，并在自己的服务器上挂载。两个入口按需导入 Flet Web，基础安装无需 FastAPI、Uvicorn 或浏览器驱动。
+换成 `anim.Live2D` 时使用服务器上的模型设置文件，同样可以用 `action=0` 选首个动作。没有动作的模型请省略该参数。通过 `anim.list_actions(path)` 生成[完整列表](actions.md)。也可以像[完整示例](../examples/web.py)一样，在 `on_ready` 里先处理信息，再调用 `panel.bind(player)`。已有 ASGI 项目可用 `app = anim.web_app(main)`，并在自己的服务器上挂载。两个入口按需导入 Flet Web，基础安装无需 FastAPI、Uvicorn 或浏览器驱动。
 
 `run_web(main, host="127.0.0.1", port=None, **options)` 适合本机运行，端口默认取 `FLET_SERVER_PORT` 或 8550。服务启动后打开终端显示的地址。Windows 入口只对本次服务使用 `asyncio.SelectorEventLoop`，避开实测中 Proactor 在浏览器突然关闭连接时偶发的退出卡住。不会更改系统或其他应用的事件循环。在已有事件循环内使用 `web_app`。该入口把参数传给 `flet.fastapi.app`，默认 `no_cdn=True`。
 
@@ -98,11 +98,11 @@ pixi run --locked web-build
 pixi run --locked web-preview
 ```
 
-第一条命令生成 `dist/FletAnim-Web-0.7.0.zip` 及旁边的 `.zip.sha256`。第二条校验压缩包并在 `http://127.0.0.1:8551/` 提供临时静态服务。也可以解压后在含 `index.html` 的目录执行 `python -m http.server 8551 --bind 127.0.0.1`。需要 HTTP 加载资源，直接打开本地 HTML 文件不适用。首次加载后，当前页面可断网继续使用。未承诺关闭标签后离线重新打开。
+第一条命令生成 `dist/FletAnim-Web-0.8.0.zip` 及旁边的 `.zip.sha256`。第二条校验压缩包并在 `http://127.0.0.1:8551/` 提供临时静态服务。也可以解压后在含 `index.html` 的目录执行 `python -m http.server 8551 --bind 127.0.0.1`。需要 HTTP 加载资源，直接打开本地 HTML 文件不适用。首次加载后，当前页面可断网继续使用。未承诺关闭标签后离线重新打开。
 
 ![静态页面离线定位并查看骨骼属性](web-static.png)
 
-仓库中的 `scripts/build_static.py` 用原生播放器导出一段动画，在独立目录中只准备 `main.py`、`preview.webp` 与可选的 `structure.json`。随后 Flet 打包通用 wheel、Pyodide、浏览器版 Pillow 等依赖。静态站点里能直接读取 Python 应用、依赖包自带的原创示例和放入站点的一切数据。对外使用前请检查[分发说明](distribution.md)。
+仓库中的 `scripts/build_static.py` 用原生播放器导出一段动画，在独立目录中只准备 `main.py`、`preview.webp` 与可选的 `structure.json`。随后 Flet 打包通用 wheel、Pyodide、浏览器版 Pillow 等依赖。静态站点里能直接读取 Python 应用、导出的预览和放入站点的一切数据。通用 wheel 不再携带示例素材。对外使用前请检查[分发说明](distribution.md)。
 
 自选模型单独生成到命令输出的预览目录，不覆盖默认站点压缩包。默认省略模型清单。要让访客查看 ID、名称、附件路径和结构，显式加 `--include-structure`。
 

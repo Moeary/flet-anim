@@ -43,7 +43,7 @@ import flet_anim as anim
 location=Path(anim.__file__).resolve()
 assert location.is_relative_to(Path(sys.prefix).resolve()), location
 assert not [p for p in location.parent.rglob('*') if p.suffix in {'.so','.dylib','.pyd','.dll'}]
-assert anim.sample('aseprite').is_file()
+assert not (location.parent / '_samples').exists()
 assert not (set(sys.modules) & {'glfw','live2d','OpenGL.GL','rlottie_python'})
 """
 
@@ -54,6 +54,9 @@ def check(work, previous, desktop):
     env = dict(os.environ, PYTHONUTF8="1", PIP_DISABLE_PIP_VERSION_CHECK="1", PIP_NO_INPUT="1")
     for name in ("PIXI_PROJECT_ROOT", "PYTHONHOME", "PYTHONPATH", "FLET_SPINE_HOME"):
         env.pop(name, None)
+
+    env.pop("FLET_ANIM_EXAMPLES", None)
+    env["FLET_ANIM_CACHE_DIR"] = str(work / "cache")
 
     def run(*args, expect=0):
         result = subprocess.run(
@@ -157,6 +160,15 @@ for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet
 """,
     )
     assert doctor("gif", success=True)["status"] == "rendered"
+    assert not (work / "cache").exists()
+    status = json.loads(run("-m", "flet_anim", "examples", "list"))
+    assert not any(row["ready"] for row in status["components"].values())
+    run("-m", "flet_anim", "actions", "--sample", "spine", expect=1)
+    assert not (work / "cache").exists()
+    run("-m", "flet_anim", "examples", "fetch", "spine", "--source", ROOT)
+    assert len([p for p in (work / "cache").rglob("*") if p.is_file()]) == 3
+    table = json.loads(run("-m", "flet_anim", "actions", "--sample", "spine", "--format", "dict"))
+    assert table == {"idle": 0, "wave": 1}
     preflight(installed=False)
     run(
         "-c",

@@ -131,7 +131,7 @@ subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check
 subprocess.run([sys.executable,'-m','pip','check'],check=True)
 os.environ['FLET_CLIENT_URL']=(root/'flet-windows.zip').as_uri()
 subprocess.run([sys.executable,'-c','import flet_desktop;print(flet_desktop.ensure_client_cached())'],check=True)
-print('Ready. Run: python -m flet_anim play --sample spine')
+print('Ready. Try python -m flet_anim doctor --strict')
 """
     (target / "install.py").write_text(
         script.replace("VERSION", VERSION).replace("FLETVER", FLET_VERSION), encoding="utf8"
@@ -140,15 +140,19 @@ print('Ready. Run: python -m flet_anim play --sample spine')
         "FletAnim for Windows x64 / standard CPython 3.11-3.14\n\n"
         "Use a clean virtual environment with pip. No compiler is required.\n"
         "  python -m venv .venv\n  .venv\\Scripts\\python.exe install.py\n"
-        "  .venv\\Scripts\\python.exe -m flet_anim play --sample spine\n"
-        "  .venv\\Scripts\\python.exe examples\\companion.py\n"
-        "  .venv\\Scripts\\python.exe examples\\studio.py\n"
-        "\nDesktop examples run from this folder. The web examples require the web guide and extra build tools.\n"
+        "  .venv\\Scripts\\python.exe -m flet_anim doctor --strict\n"
+        "\nNo demo assets are installed. Use your own model, or explicitly fetch examples.\n"
+        "  .venv\\Scripts\\python.exe -m flet_anim examples fetch companion --source PATH_TO_CHECKOUT\n"
+        "  .venv\\Scripts\\python.exe -m flet_anim examples run companion\n"
         "\nInstall.py checks the included files, installs into the selected Python and prepares the local Flet client.\n"
         "See the project notices and the individual third-party licenses before redistribution.\n",
         encoding="utf-8",
     )
-    notices(target, include_guides=True)
+    if (target / "examples").exists() or any(target.glob("**/*.png")):
+        raise ValueError(
+            "Choose a clean offline stage. Examples belong in the optional source archive."
+        )
+    notices(target)
     (target / "SHA256SUMS").write_text(
         "".join(
             f"{digest(p)}  {p.relative_to(target).as_posix()}\n"

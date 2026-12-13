@@ -1,6 +1,6 @@
 [workspace]
 name = "flet-anim"
-version = "0.7.0"
+version = "0.8.0"
 channels = ["conda-forge"]
 platforms = [
     "win-64",
@@ -90,6 +90,10 @@ native = "python -m flet_anim.spine.build all"
 demo = "python examples/studio.py"
 pet = "python examples/pet.py"
 companion = "python examples/companion.py"
+actions = "python examples/actions.py"
+actions-test = "python scripts/check_actions.py"
+pin-examples = "python scripts/pin_examples.py"
+examples-zip = "python scripts/archive_examples.py"
 validate = "python -m flet_anim validate"
 summon = "python -m flet_anim pet"
 pet-test = "python scripts/check_pet.py"

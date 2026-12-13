@@ -50,7 +50,22 @@ def main():
                 "flet[desktop]==1.1.4",
             )
 
+        env.pop("FLET_ANIM_EXAMPLES", None)
+        env["FLET_ANIM_CACHE_DIR"] = str(work / "cache")
         install("")
+        run("-c", "import flet_anim as a; assert not a.examples_dir().exists()")
+        run(
+            "-m",
+            "flet_anim",
+            "examples",
+            "fetch",
+            "all",
+            "--source",
+            ROOT,
+            "--dest",
+            work / "examples",
+        )
+        env["FLET_ANIM_EXAMPLES"] = str(work / "examples")
         run(
             "-c",
             """import asyncio, sys, pathlib, flet_anim as anim
@@ -98,9 +113,6 @@ for k in PINS:
     assert bind(path,k).fs_inspect_version() == 1
 print("All four inspection-capable bridges loaded from the wheel.")""",
             )
-        shutil.copytree(
-            ROOT / "examples", work / "examples", ignore=shutil.ignore_patterns("__pycache__")
-        )
         (work / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts/desktop_smoke.py", work / "scripts/desktop_smoke.py")
         run("scripts/desktop_smoke.py")

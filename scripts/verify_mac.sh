@@ -25,9 +25,12 @@ pixi run --locked native --jobs 3
 pixi run --locked python -m flet_anim build-live2d --jobs 3
 pixi run --locked doctor --probe --strict
 pixi run --locked validate --sample spine --render
+pixi run --locked examples-zip
+pixi run --locked python -m flet_anim actions --sample spine --format pairs
 export REQUIRE_SPINE=1
 pixi run --locked test
 pixi run --locked desktop-test
+pixi run --locked actions-test
 pixi run --locked gallery-test
 pixi run --locked pet-test
 echo "Desktop checks completed. Use pixi run demo to open Studio."

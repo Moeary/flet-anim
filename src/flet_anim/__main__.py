@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import __version__, check_backend, probe, run_desktop
 from .diagnostics import DEFAULT_BACKENDS, PROBE_BACKENDS
-from .samples import SAMPLES, sample
+from .samples import SAMPLES, examples_dir, sample
 from .spine.runtime import LIBRARY, PINS, runtime_dir
 
 
@@ -52,7 +52,8 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
             else None
             for family in PINS
         },
-        "bundled_samples": list(SAMPLES),
+        "bundled_samples": [],
+        "local_samples": [name for name, rel in SAMPLES.items() if (examples_dir() / rel).exists()],
         "backend_dependencies": {name: check.ready for name, check in checks.items()},
         "checks": {name: asdict(check) for name, check in checks.items()},
     }
@@ -199,7 +200,24 @@ def main():
 
         return build_live2d(sys.argv[2:])
     commands.add_parser("build-live2d", help="Build a local compatibility SDK on macOS or Linux")
-    commands.add_parser("samples", help="List included example files")
+    commands.add_parser("samples", help="Show local sample paths and missing components")
+    examples = commands.add_parser(
+        "examples", help="List, retrieve or run optional source examples"
+    )
+    parts = examples.add_subparsers(dest="operation", required=True)
+    index = parts.add_parser("list", help="Show local components and source revision")
+    fetch = parts.add_parser("fetch", help="Get selected examples without executing any code")
+    fetch.add_argument("components", nargs="*", help="Names from examples list. Default: all.")
+    fetch.add_argument(
+        "--source", type=Path, help="Import a matching local checkout instead of GitHub"
+    )
+    fetch.add_argument("--dest", type=Path, help="Use a separate destination directory")
+    fetch.add_argument("--timeout", type=float, default=30)
+    start = parts.add_parser("run", help="Run a previously retrieved demo")
+    for sub in (index, start):
+        sub.add_argument("--root", type=Path, help="Directory containing local example files")
+    start.add_argument("demo")
+    start.add_argument("arguments", nargs=argparse.REMAINDER)
     models = commands.add_parser("models", help="List local Live2D and Spine entry points")
     models.add_argument("folder", type=Path)
     models.add_argument("--shallow", action="store_true")
@@ -286,6 +304,26 @@ def main():
         return build(sys.argv[2:])
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
+    if args.cmd == "examples":
+        from .examples import _run, example_status, fetch_examples
+
+        try:
+            if args.operation == "fetch":
+                directory = fetch_examples(
+                    *args.components,
+                    source=args.source,
+                    destination=args.dest,
+                    timeout=args.timeout,
+                )
+                print(directory)
+            elif args.operation == "run":
+                root = args.root.expanduser().resolve() if args.root else examples_dir()
+                raise SystemExit(_run(args.demo, args.arguments, root))
+            else:
+                print(json.dumps(example_status(root=args.root), indent=2))
+        except (ValueError, OSError, RuntimeError) as exc:
+            examples.exit(1, f"Examples: {exc}\n")
+        return
     if args.cmd == "actions":
         from . import list_actions
 
@@ -376,7 +414,10 @@ def main():
         return
     if args.cmd == "samples":
         for k in SAMPLES:
-            print(k, sample(k))
+            try:
+                print(k, sample(k))
+            except FileNotFoundError:
+                print(f"{k}   python -m flet_anim examples fetch {k}")
         return
 
     if args.cmd == "inspect" and any(
@@ -419,8 +460,11 @@ def main():
 
     from . import Player, Rive, detect
 
-    source = args.src or sample(args.sample or "aseprite")
-    kind = detect(source) if args.kind == "auto" else args.kind
+    try:
+        source = args.src or sample(args.sample or "aseprite")
+        kind = detect(source) if args.kind == "auto" else args.kind
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
     options = {"atlas": args.atlas} if args.atlas else {}
     if args.cmd == "inspect":
         import asyncio

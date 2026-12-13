@@ -6,6 +6,7 @@ import sys
 import traceback
 from importlib.util import find_spec
 from pathlib import Path
+from types import SimpleNamespace
 
 import flet as ft
 
@@ -80,7 +81,10 @@ async def main(page: ft.Page):
             await exercise_controls(page, kind)
             passed = True
             return
-        demo["main"](page)
+        if kind == "minimal":
+            await demo["show"](page, anim.sample())
+        else:
+            demo["main"](page)
         if kind == "inspector":
             view, panel = page.controls[0].controls
         else:
@@ -113,6 +117,20 @@ async def main(page: ft.Page):
             assert view.last_error is None
             passed = True
             print("ModelInspector example OK", path.name, flush=True)
+            return
+        if kind in ("pypi", "minimal"):
+            assert view.actions.pairs() == ((0, "idle"), (1, "wave"))
+            if kind == "pypi":
+                assert isinstance(first, anim.MotionPlayer)
+                first.select(1)
+            else:
+                assert isinstance(first, ft.Dropdown) and not first.disabled
+                assert [o.key for o in first.options] == ["0", "1"]
+                first.value = "1"
+                first.on_select(SimpleNamespace(control=first))
+            assert (await view.flush()).state["animation"] == "wave"
+            print("Action selector OK", path.name, flush=True)
+            passed = True
             return
         if kind == "pet":
             from flet_anim.pet import _active

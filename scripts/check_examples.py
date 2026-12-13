@@ -26,17 +26,27 @@ def check(work: Path):
             path = work / f"{lang}_{kind}.py"
             path.write_text(source, encoding="utf8")
             files[kind].append(path)
+    # Only substitute the example input path. The package ships no Live2D model.
+    pypi = work / "pypi_selector.py"
+    (example,) = re.findall(
+        r"^```python\n(.*?)^```", (ROOT / "PYPI.md").read_text("utf8"), re.M | re.S
+    )
+    assert example.count('"character.model3.json"') == 1
+    pypi.write_text(example.replace('"character.model3.json"', 'anim.sample("spine")'), "utf8")
     runner = Path(shutil.copy2(ROOT / "scripts/run_example.py", work))
     annotations = Path(shutil.copy2(ROOT / "tests/typing/consumer.py", work))
 
-    companion = Path(shutil.copy2(ROOT / "examples/companion.py", work))
+    env.pop("FLET_ANIM_EXAMPLES", None)
+    env["FLET_ANIM_CACHE_DIR"] = str(work / "cache")
+    dest = work / "examples"
+    companion = dest / "companion.py"
     snippets = []
     # Web entry points run in browser tests. Check their annotations against
     # the same clean consumer installation without starting a web server here.
     web = [
         Path(shutil.copy2(ROOT / "examples" / name, work)) for name in ("web.py", "static_web.py")
     ]
-    for document in ("api", "installation", "inspection", "pets", "web"):
+    for document in ("api", "installation", "inspection", "actions", "examples", "pets", "web"):
         text = (ROOT / "docs" / f"{document}.md").read_text(encoding="utf8")
         for idx, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)):
             path = work / f"doc_{document}_{idx}.py"
@@ -57,6 +67,22 @@ def check(work: Path):
         )
         run(python, "-m", "pip", "install", "-q", *pip_options, *requirements)
         run(python, "-m", "pip", "check")
+        if kind == "gif":
+            run(
+                python,
+                "-m",
+                "flet_anim",
+                "examples",
+                "fetch",
+                "all",
+                "--source",
+                ROOT,
+                "--dest",
+                dest,
+            )
+            shutil.copy2(dest / "samples" / "orbit.gif", work / "animation.gif")
+            env["FLET_ANIM_EXAMPLES"] = str(dest)
+        run(python, ROOT / "scripts" / "check_actions.py", dest / "actions.py")
         run(
             sys.executable,
             "-m",
@@ -66,12 +92,19 @@ def check(work: Path):
             "--check-untyped-defs",
             "--follow-imports=silent",
             *paths,
+            pypi,
             annotations,
             companion,
+            dest / "actions.py",
+            dest / "minimal.py",
+            dest / "export_preview.py",
         )
         run(python, runner, companion, "companion-base" if kind == "gif" else "companion-spine")
         for path in paths:
             run(python, runner, path, kind)
+        if kind == "spine":
+            run(python, runner, pypi, "pypi")
+            run(python, runner, dest / "minimal.py", "minimal")
 
     run(
         sys.executable,

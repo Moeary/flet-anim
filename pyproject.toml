@@ -4,9 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flet-anim"
-version = "0.7.0"
+version = "0.8.0"
 description = "Interactive Live2D, Spine, sprite sheet and animated image players for Flet."
-readme = "README.md"
+readme = "PYPI.md"
 requires-python = ">=3.11"
 keywords = ["flet", "animation", "live2d", "spine", "spritesheet", "gif", "webp", "apng"]
 classifiers = [
@@ -41,13 +41,11 @@ flet-anim = "flet_anim.__main__:main"
 packages = ["src/flet_anim"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"examples/lumi" = "flet_anim/_samples/lumi"
 "THIRD_PARTY.md" = "flet_anim/THIRD_PARTY.md"
 "docs/distribution.md" = "flet_anim/docs/distribution.md"
-"examples/samples" = "flet_anim/_samples/formats"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/flet_anim", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md", "/THIRD_PARTY.md", "/scripts", "/pixi.toml", "/pixi.lock", "/pyproject.toml", "/examples", "/tests", "/docs", "/runtime"]
+include = ["/src/flet_anim", "/PYPI.md", "/CHANGELOG.md", "/THIRD_PARTY.md", "/pyproject.toml", "/docs/distribution.md"]
 
 [tool.flet]
 desktop_flavor = "full"

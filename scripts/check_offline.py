@@ -35,6 +35,8 @@ def main():
             "FLET_DESKTOP_FLAVOR",
         ):
             env.pop(k, None)
+        env.pop("FLET_ANIM_EXAMPLES", None)
+        env["FLET_ANIM_CACHE_DIR"] = str(work / "cache")
         subprocess.run([sys.executable, "-m", "venv", "venv"], cwd=work, env=env, check=True)
         python = work / "venv/Scripts/python.exe"
         subprocess.run(
@@ -49,11 +51,10 @@ from pathlib import Path
 
 async def main():
     assert Path(flet_desktop.ensure_client_cached()).is_relative_to(Path.cwd())
-    for sample in ('spine','lottie','aseprite','dragonbones','webp'):
-        async with anim.Player(anim.sample(sample),width=160,height=180).session() as s:
-            a=await s.frame()
-            b=await s.frame(.2)
-            assert a.image().getbbox() and a.pixels!=b.pixels
+    assert not anim.examples_dir().exists()
+    results=await anim.probe("spine","lottie","aseprite","dragonbones","webp")
+    assert all(row["status"]=="rendered" for row in results.values()),results
+    assert not anim.examples_dir().exists()
     import live2d
     assert live2d.Model
     print("OFFLINE OK",sys.version.split()[0],anim.__version__,flush=True)
@@ -63,15 +64,8 @@ if __name__=="__main__":asyncio.run(main())
             encoding="utf8",
         )
         subprocess.run([python, "-I", here], cwd=work, env=env, check=True, timeout=90)
-        example = kit / "examples" / "companion.py"
-        if example.read_bytes() != (ROOT / "examples" / "companion.py").read_bytes():
-            raise RuntimeError("The offline starter differs from the tested example")
-        subprocess.run(
-            [python, "-I", ROOT / "scripts" / "run_example.py", example, "companion-spine"],
-            cwd=work,
-            env=env,
-            check=True,
-            timeout=135,
+        assert not (kit / "examples").exists(), (
+            "Keep optional demos in the separate examples archive"
         )
 
 
