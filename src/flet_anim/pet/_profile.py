@@ -110,6 +110,10 @@ def _export_options(player: AnimationView, kind: str, base: Path) -> dict[str, A
 
 
 def snapshot(pets: Mapping[str, Any], path: Path) -> dict[str, Any]:
+    # A symlink such as /var -> /private/var changes how many parent
+    # segments reach an external model. Resolve the directory, leaving the
+    # destination itself untouched for write_profile's symlink check.
+    base = path.parent.resolve()
     entries = []
     for name, pet in pets.items():
         player = pet.player
@@ -122,8 +126,8 @@ def snapshot(pets: Mapping[str, Any], path: Path) -> dict[str, Any]:
             {
                 "name": name,
                 "kind": kind,
-                "source": _source(player, path.parent),
-                "options": _export_options(player, kind, path.parent),
+                "source": _source(player, base),
+                "options": _export_options(player, kind, base),
                 "window": asdict(pet.settings),
                 "view": player._view_transform,
             }
@@ -248,6 +252,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
 
 
 def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
+    base = path.parent.resolve()
     plans: dict[str, tuple[AnimationView, PetSettings]] = {}
     for entry in _read(path):
         if not isinstance(entry, dict) or set(entry) != {
@@ -269,8 +274,8 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
         if not isinstance(window, dict) or window.keys() - {f.name for f in fields(PetSettings)}:
             raise ValueError("Invalid window settings")
         settings = PetSettings(**window)
-        source = _load_source(path.parent, kind, entry["source"])
-        options = _load_options(path.parent, kind, entry["options"])
+        source = _load_source(base, kind, entry["source"])
+        options = _load_options(base, kind, entry["options"])
         player = Player(source, kind=kind, **options)
         if not isinstance(player, AnimationView):
             raise ValueError("Expected a frame-based player")

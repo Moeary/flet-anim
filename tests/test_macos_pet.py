@@ -448,3 +448,15 @@ async def test_already_disconnected_session_never_receives_destroy(monkeypatch):
     await surface.close()
     win.destroy.assert_not_awaited()
     server.close.assert_awaited_once()
+
+
+async def test_disconnect_during_control_removal_must_not_start_a_destroy_rpc(monkeypatch):
+    surface, win, _, _, _ = await client(monkeypatch)
+    surface._process = SimpleNamespace(returncode=0)
+    server = surface._server = SimpleNamespace(session=object(), close=AsyncMock())
+    surface._page.controls = []
+    surface._page.update = lambda: setattr(server, "session", None)
+    win.destroy = AsyncMock(side_effect=RuntimeError("Session closed"))
+    await surface.close()
+    win.destroy.assert_not_awaited()
+    server.close.assert_awaited_once()

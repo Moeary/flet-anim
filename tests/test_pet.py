@@ -881,3 +881,35 @@ async def test_requested_close_supersedes_exit_notification(displays):
     await asyncio.wait_for(pet.wait_closed(), timeout=2)
     assert pet.closed and not pet.close_error and not pet.last_error
     assert displays[0].releases == 1
+
+
+async def test_layout_saved_through_directory_alias_uses_physical_parent(tmp_path, displays):
+    # macOS exposes /private/var under /var. The two paths have different
+    # depths. Place the asset outside both to exercise every ".." segment.
+    real = tmp_path / "private" / "var"
+    (real / "folders").mkdir(parents=True)
+    alias = tmp_path / "var"
+    try:
+        alias.symlink_to(real, target_is_directory=True)
+    except OSError as exc:
+        if sys.platform == "win32" and exc.winerror == 1314:
+            pytest.skip("Creating directory symlinks requires Windows Developer Mode")
+        raise
+    user_files = tmp_path / "Users"
+    user_files.mkdir()
+    image = user_files / "orbit.gif"
+    image.write_bytes(anim.sample("gif").read_bytes())
+    layout = alias / "folders" / "room.json"
+    async with anim.PetManager() as pets:
+        original = await pets.summon("orbit", image, x=212, y=170, visible=False)
+        assert await pets.save(layout) == layout
+        reference = json.loads(layout.read_bytes())["pets"][0]["source"]["path"]
+        assert reference == "../../../Users/orbit.gif"
+        for location in (layout, real / "folders" / "room.json"):
+            assert await pets.restore(location, replace=True) == ("orbit",)
+            new = pets["orbit"]
+            assert original.closed and new is not original and not new.visible
+            assert new.player.src == str(image.resolve())
+            assert (new.settings.x, new.settings.y) == (212, 170)
+            original = new
+    assert not desktop._active

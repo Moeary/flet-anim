@@ -469,6 +469,7 @@ class FletWindow:
         page, self._page = self._page, None
         self._placement_version += 1
         process = self._process
+        session = self._server.session if self._server is not None else None
         errors: list[Exception] = []
         lost_reply: RuntimeError | None = None
         forced = False
@@ -483,8 +484,8 @@ class FletWindow:
             if (
                 page is not None
                 and process is not None
-                and self._server is not None
-                and self._server.session is not None
+                and session is not None
+                and self._server.session is session
                 and (process.returncode is None or sys.platform == "darwin")
             ):
                 if sys.platform == "linux":
@@ -510,18 +511,20 @@ class FletWindow:
                         page.update()
                     except Exception as exc:
                         errors.append(exc)
-                connected = self._server is not None and self._server.session is not None
-                try:
-                    await asyncio.wait_for(page.window.destroy(), timeout=2)
-                except RuntimeError as exc:
-                    # A client can disconnect between handling destroy and
-                    # returning its RPC response. Validate the teardown below.
-                    if connected and str(exc) == "Session closed":
-                        lost_reply = exc
-                    else:
+                # Removing controls may itself disconnect the client. Never
+                # dispatch a destroy RPC into a closed or replacement session.
+                if self._server.session is session:
+                    try:
+                        await asyncio.wait_for(page.window.destroy(), timeout=2)
+                    except RuntimeError as exc:
+                        # A client can disconnect between handling destroy and
+                        # returning its RPC response. Verify the teardown below.
+                        if str(exc) == "Session closed":
+                            lost_reply = exc
+                        else:
+                            errors.append(exc)
+                    except Exception as exc:
                         errors.append(exc)
-                except Exception as exc:
-                    errors.append(exc)
             self._image.release_channel()
             self._container.content = None
             self._image = _FrameImage()
