@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import io
 import json
 import os
 import runpy
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import flet as ft
+from PIL import Image
 
 import flet_anim as anim
 
@@ -90,6 +92,17 @@ async def main(page: ft.Page):
             actor = browser.actor
             if not anim.available("spine", family="4.2"):
                 assert actor is None and len(browser.actions) == 2
+                # Without a renderer there is no frame acknowledgement. Let
+                # Flutter finish creating the window and painting its fallback
+                # before asking it to close, including on slow Windows runners.
+                async with asyncio.timeout(float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", "45"))):
+                    await page.window.wait_until_ready_to_show()
+                    preview = await shot.capture(pixel_ratio=0.5)
+                with Image.open(io.BytesIO(preview)) as screen:
+                    assert screen.width > 100 and screen.height > 100
+                    low, high = screen.convert("L").getextrema()
+                    assert low < high
+                print("Asset-only browser painted and acknowledged", flush=True)
                 break
             assert actor
             async with asyncio.timeout(float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", "45"))):

@@ -818,3 +818,37 @@ async def test_profile_during_one_shot_restores_idle(displays, tmp_path):
         dest = await pets.save(tmp_path / "pets.json")
         await pets.restore(dest, replace=True)
         assert pets["Lumi"].player.state["animation"] == "idle" and pets["Lumi"].player.loop
+
+
+async def test_macos_companion_can_stream_without_window_show_event(monkeypatch):
+    """Focus-only macOS events must not trigger an extra hide/show cycle."""
+    from unittest.mock import AsyncMock
+
+    from flet_anim.pet import _flet
+
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((128, 128), lambda *args: None)
+    surface._options = anim.PetSettings(opacity=0.4)
+    surface._placed.set()
+    updates = []
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    page = SimpleNamespace(
+        window=win,
+        add=lambda _: None,
+        update=lambda: updates.append((win.visible, win.opacity)),
+    )
+    await surface._connected(SimpleNamespace(page=page))
+    await surface._ready
+    stream = AsyncMock()
+    monkeypatch.setattr(surface._image, "render_rgba", stream)
+    frame = SimpleNamespace(width=2, height=2, pixels=bytes(16))
+    for _ in range(3):
+        await surface.draw(frame)
+    assert not surface._mapped.is_set()
+    assert updates and all(update == (True, 0.4) for update in updates)
+    win.wait_until_ready_to_show.assert_awaited_once()
+    assert stream.await_count == 3
+    await surface.apply(replace(surface._options, visible=False))
+    assert updates[-1] == (False, 0)
+    await surface.apply(replace(surface._options, visible=True))
+    assert updates[-1] == (True, 0.4)

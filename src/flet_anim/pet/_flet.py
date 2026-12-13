@@ -98,7 +98,11 @@ class FletWindow:
             page.padding = page.spacing = 0
             win = page.window
             win.visible = False
-            win.opacity = 0
+            # A zero-alpha NSWindow may be treated as occluded. RawImage
+            # then waits for a visible application before sending more frames.
+            win.opacity = (
+                self._options.opacity if sys.platform == "darwin" and self._options.visible else 0
+            )
             win.frameless = True
             win.title_bar_hidden = True
             win.title_bar_buttons_hidden = True
@@ -231,7 +235,10 @@ class FletWindow:
                 self._set(page, self._options)
                 page.update()
         if not self._shown:
-            if sys.platform != "linux" and not self._mapped.is_set():
+            # The macOS window_manager plugin emits focus, not SHOW. Hiding
+            # and showing an already visible NSWindow can strand its image
+            # channel behind an asynchronous hide event.
+            if sys.platform == "win32" and not self._mapped.is_set():
                 with suppress(TimeoutError):
                     await asyncio.wait_for(self._mapped.wait(), timeout=0.5)
                 if not self._mapped.is_set():

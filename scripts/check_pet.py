@@ -22,12 +22,29 @@ success = False
 TIMEOUT = float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", "35"))
 
 
-async def wait_for(check, studio):
-    async with asyncio.timeout(TIMEOUT):
-        while not check():
-            if studio.error_box.visible:
-                raise RuntimeError(studio.error.value)
-            await asyncio.sleep(0.05)
+async def wait_for(check, studio, *, pet=None):
+    try:
+        async with asyncio.timeout(TIMEOUT):
+            while not check():
+                if studio.error_box.visible:
+                    raise RuntimeError(studio.error.value)
+                if pet is not None and (pet.closed or pet.last_error):
+                    raise RuntimeError(pet.last_error or "Companion closed during playback")
+                await asyncio.sleep(0.05)
+    except TimeoutError as exc:
+        if pet is None:
+            raise
+        player = pet.player
+        page = getattr(pet._surface, "_page", None)
+        window = page.window if page else None
+        raise TimeoutError(
+            f"{pet.backend} companion stalled at frame {player.frames_rendered}, "
+            f"paused={player.paused}, visible={pet.visible}, "
+            f"app_visible={getattr(page, 'app_visible', None)}, "
+            f"window_visible={getattr(window, 'visible', None)}, "
+            f"minimized={getattr(window, 'minimized', None)}, "
+            f"error={pet.last_error!r}"
+        ) from exc
 
 
 async def exercise(studio, shot):
@@ -48,7 +65,7 @@ async def exercise(studio, shot):
     assert one and len(panel.items) == 1 and one.player is not source
     view = one.player
     assert view.renderer_pid and view.renderer_pid != before
-    await wait_for(lambda: view.frames_rendered >= 3, studio)
+    await wait_for(lambda: view.frames_rendered >= 3, studio, pet=one)
     assert source.mounted and source.renderer_pid == before
     assert one.settings.click_through and one.size == (192, 192)
     if sys.platform == "win32":
@@ -71,7 +88,7 @@ async def exercise(studio, shot):
     wave = await view.flush(timeout=TIMEOUT)
     assert wave.state["animation"] == "wave" and wave.state["queue"] == ["idle"]
     view.speed = 4
-    await wait_for(lambda: view.state["animation"] == "idle", studio)
+    await wait_for(lambda: view.state["animation"] == "idle", studio, pet=one)
     view.pause()
     panel.outfit.value = "peach"
     await panel.outfit_changed(SimpleNamespace(control=panel.outfit))
@@ -94,7 +111,7 @@ async def exercise(studio, shot):
     view.speed = 1
     await panel.play()
     n = view.frames_rendered
-    await wait_for(lambda: view.frames_rendered > n, studio)
+    await wait_for(lambda: view.frames_rendered > n, studio, pet=one)
     print("Interaction, skin, four modes, hide and resume OK", flush=True)
 
     if os.environ.get("FLET_ANIM_PET_SHOT"):
@@ -129,7 +146,7 @@ async def exercise(studio, shot):
         two = panel.current
         assert two and two is not one and len(panel.items) == 2
         assert two.player is not studio.current
-        await wait_for(lambda pet=two: pet.player.frames_rendered >= 2, studio)
+        await wait_for(lambda pet=two: pet.player.frames_rendered >= 2, studio, pet=two)
         if isinstance(two.player, anim.ModelView):
             pose = await two.player.get_pose()
             assert len(pose.layers) == len(two.player.list_layers())
@@ -157,7 +174,7 @@ async def exercise(studio, shot):
         await panel.dock.toggle_visibility()
         assert not new.visible
         await panel.dock.toggle_visibility()
-        await wait_for(lambda: new.player.frames_rendered >= 3, studio)
+        await wait_for(lambda: new.player.frames_rendered >= 3, studio, pet=new)
         print("Dock, rule bindings and layout replacement OK", flush=True)
     await panel.close_all()
     assert not panel.items and new.closed and one.closed and not view.mounted
