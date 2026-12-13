@@ -16,6 +16,7 @@ class PetMode(StrEnum):
     PANEL = "panel"
 
 
+CORNER_MARGIN = 24
 Backend: TypeAlias = Literal["auto", "win32", "flet"]
 Point: TypeAlias = tuple[int, int]
 Notify: TypeAlias = Callable[[str, int, int], None]
@@ -91,8 +92,8 @@ def position(work: tuple[int, int, int, int], size: Point, x: int | None, y: int
     left, top, right, bottom = work
     w, h = size
     if x is None or y is None:
-        x = max(left, right - w - 24)
-        y = max(top, bottom - h - 24)
+        x = max(left, right - w - CORNER_MARGIN)
+        y = max(top, bottom - h - CORNER_MARGIN)
     gw, gh = min(w, 48), min(h, 48)
     return max(left + gw - w, min(right - gw, x)), max(top + gh - h, min(bottom - gh, y))
 

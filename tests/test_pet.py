@@ -913,3 +913,41 @@ async def test_layout_saved_through_directory_alias_uses_physical_parent(tmp_pat
             assert (new.settings.x, new.settings.y) == (212, 170)
             original = new
     assert not desktop._active
+
+
+async def test_mac_automatic_corner_zoom_does_not_overhang_or_drift(
+    displays, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="darwin"))
+    async with anim.PetManager() as pets:
+        pet = await pets.summon("orbit", anim.sample("gif"), width=320, height=320, scale=0.6)
+        # A 192 point window at the bottom-right of a 1024 point display.
+        pet._handle("move", 832, 514)
+        for scale in (0.85, 0.6, 0.85):
+            await pet.configure(scale=scale)
+            x, y = pet.settings.x, pet.settings.y
+            w, h = pet.size
+            assert (x + w, y + h) == (1000, 682)
+        assert (pet.settings.x, pet.settings.y) == (728, 410)
+        saved = await pets.save(tmp_path / "room.json")
+        await pets.restore(saved, replace=True)
+        restored = pets["orbit"]
+        assert restored is not pet and pet.closed
+        assert restored.size == (272, 272)
+        assert (restored.settings.x, restored.settings.y) == (728, 410)
+
+
+@pytest.mark.parametrize("manual", ["api", "drag"])
+async def test_mac_manual_position_retains_bottom_center_when_zooming(
+    displays, monkeypatch, manual
+):
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="darwin"))
+    async with await anim.summon(anim.sample("gif"), width=320, height=320, scale=0.6) as pet:
+        pet._handle("move", 832, 514)
+        if manual == "api":
+            await pet.move_to(212, 170)
+        else:
+            pet._handle("drag_start", 0, 0)
+            pet._handle("move", 212, 170)
+        await pet.configure(scale=0.85)
+        assert (pet.settings.x, pet.settings.y) == (172, 90)

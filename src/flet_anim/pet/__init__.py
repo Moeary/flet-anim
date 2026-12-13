@@ -21,7 +21,17 @@ from ..live2d import Live2D
 from ..model import Model
 from ..player import Player
 from ..spine import Spine
-from ._window import Backend, Changes, Notify, PetMode, PetSettings, Point, Surface, model_point
+from ._window import (
+    CORNER_MARGIN,
+    Backend,
+    Changes,
+    Notify,
+    PetMode,
+    PetSettings,
+    Point,
+    Surface,
+    model_point,
+)
 
 __all__ = ["DesktopPet", "PetCloseError", "PetMode", "PetSettings", "summon"]
 
@@ -86,6 +96,10 @@ class DesktopPet(Generic[T]):
         self._owner = owner
         self._on_close = on_close
         self._settings = settings
+        # A MOVED event from AppKit reports the geometry of a bottom-right
+        # alignment. It is not an explicit request to zoom about the center.
+        self._auto_corner = sys.platform == "darwin" and settings.x is None
+        self._corner_limit: Point | None = None
         self._logical = (
             round(player.width or player._size[0]),
             round(player.height or player._size[1]),
@@ -234,6 +248,10 @@ class DesktopPet(Generic[T]):
         if kind == "close":
             self._closing.set()
             return
+        if kind == "drag_start":
+            self._auto_corner = False
+            self._corner_limit = None
+            return
         if kind == "move":
             self._settings = replace(self._settings, x=x, y=y)
             return
@@ -280,19 +298,38 @@ class DesktopPet(Generic[T]):
             self._check()
             settings = replace(self._settings, **changes)
             width, height = settings.size(self._logical)
+            corner = self._corner_limit
             if (
                 "scale" in changes
                 and not {"x", "y"}.intersection(changes)
-                and settings.x is not None
-                and settings.y is not None
+                and self.size != (width, height)
             ):
                 w, h = self.size
-                settings = replace(
-                    settings, x=settings.x + (w - width) // 2, y=settings.y + h - height
-                )
+                if self._auto_corner:
+                    # A native MOVED event isn't guaranteed after alignment.
+                    # Read the actual corner once, before the first resize.
+                    if corner is None:
+                        read_corner = getattr(self._surface, "mac_corner", None)
+                        if read_corner is not None:
+                            right, bottom = await read_corner()
+                        elif settings.x is not None and settings.y is not None:
+                            right, bottom = settings.x + w, settings.y + h
+                        else:
+                            raise RuntimeError("Cannot locate the auto-aligned companion")
+                        corner = right - CORNER_MARGIN, bottom - CORNER_MARGIN
+                    settings = replace(settings, x=corner[0] - width, y=corner[1] - height)
+                elif settings.x is not None and settings.y is not None:
+                    settings = replace(
+                        settings, x=settings.x + (w - width) // 2, y=settings.y + h - height
+                    )
             if settings == self._settings and "x" not in changes:
                 return
             self._settings = await self._surface.apply(settings)
+            if "x" in changes:
+                self._auto_corner = sys.platform == "darwin" and changes["x"] is None
+                self._corner_limit = None
+            else:
+                self._corner_limit = corner
             if settings.visible:
                 self.showing.set()
             else:

@@ -460,3 +460,28 @@ async def test_disconnect_during_control_removal_must_not_start_a_destroy_rpc(mo
     await surface.close()
     win.destroy.assert_not_awaited()
     server.close.assert_awaited_once()
+
+
+async def test_auto_corner_is_read_before_zoom_without_an_initial_moved_event(monkeypatch):
+    from flet_anim import pet as desktop
+
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="darwin"))
+    surface, _, _, _, _ = await client(monkeypatch)
+    settings = anim.PetSettings(scale=0.6, opacity=0.35)
+    surface._logical = (320, 320)
+    surface._options = settings
+    monkeypatch.setattr(desktop, "_surface", lambda *args: surface)
+    pet = desktop.DesktopPet(
+        anim.Gif(anim.sample("gif"), width=320, height=320), settings, "flet", None, None
+    )
+    snapshots = [
+        None,
+        replace(native(832, 546), height=160),
+        replace(native(728, 410), width=272, height=272),
+    ]
+    read = Mock(side_effect=snapshots)
+    monkeypatch.setattr(_macos, "window_info", read)
+    await pet.configure(scale=0.85)
+    assert read.call_count == 3
+    assert (pet.settings.x, pet.settings.y) == (728, 410)
+    assert pet.size == (272, 272)

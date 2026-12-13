@@ -204,6 +204,8 @@ class FletWindow:
 
     async def _drag(self, event):
         if self._options.draggable and self._page is not None:
+            if sys.platform == "darwin":
+                self._notify("drag_start", 0, 0)
             await self._page.window.start_dragging()
 
     def _hover(self, event):
@@ -340,7 +342,7 @@ class FletWindow:
             await self._mask()
         return settings
 
-    async def _read_mac_window(self, settings: PetSettings):
+    async def _read_mac_window(self, settings: PetSettings, *, settling: bool = False):
         from ._macos import window_info
 
         if self._client_pid is None:
@@ -350,8 +352,19 @@ class FletWindow:
             self._client_pid,
             settings.size(self._logical),
             number=self._window_number,
-            settling=self._placing,
+            settling=self._placing or settling,
         )
+
+    async def mac_corner(self) -> Point:
+        """Snapshot the outer edge of a pet automatically aligned by AppKit."""
+        width, _ = self._options.size(self._logical)
+        for attempt in range(12):
+            if attempt:
+                await asyncio.sleep(0.04)
+            info = await self._read_mac_window(self._options, settling=True)
+            if info is not None and info.width == width:
+                return info.x + info.width, info.y + info.height
+        raise RuntimeError("WindowServer could not locate the auto-aligned companion")
 
     async def _confirm_mac_position(self, settings: PetSettings) -> PetSettings:
         """Read back native points, independent of the values just sent to Flet."""
