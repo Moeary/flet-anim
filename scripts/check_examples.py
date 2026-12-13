@@ -54,7 +54,9 @@ def check(work: Path):
             (web if document == "web" else snippets).append(path)
 
     def run(program, *args):
-        subprocess.run([program, "-I", *args], check=True, env=env, cwd=work, timeout=240)
+        subprocess.run(
+            [program, "-I", "-X", "utf8", *args], check=True, env=env, cwd=work, timeout=240
+        )
 
     pip_options = []
     if wheelhouse := os.getenv("FLET_ANIM_WHEELHOUSE"):

@@ -60,7 +60,8 @@ def check(work, previous, desktop):
 
     def run(*args, expect=0):
         result = subprocess.run(
-            [python, "-I", *args],
+            # -I ignores PYTHONUTF8. Make pip and child CLI JSON UTF-8 even on Windows ACPs.
+            [python, "-I", "-X", "utf8", *args],
             env=env,
             cwd=work,
             text=True,

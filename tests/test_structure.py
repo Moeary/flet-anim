@@ -218,10 +218,18 @@ async def test_spine_setup_binary_api_pose_and_overlays(family, tmp_path, assert
         with pytest.raises(ValueError, match="Unknown slot"):
             await s.get_mesh("bogus")
         assert (await s.get_pose()).time == pose.time
+        # Compare two paused draws. Apple Software Renderer can round the
+        # first, time-advancing raster differently from a zero-delta redraw.
+        paused = await s.frame(0)
+        assert paused.state["time"] == frame.state["time"]
+        assert await s.get_pose() == pose
+        assert await s.get_mesh("slot-body") == mesh
         marked = await s.frame(0, ("bones", True, "body"), ("highlight", "slot-body"))
-        assert marked.pixels != frame.pixels
+        assert marked.pixels != paused.pixels
         cleared = await s.frame(0, ("bones", False, None), ("highlight", None))
-        assert_same_pose(cleared, frame)
+        assert await s.get_pose() == pose
+        assert await s.get_mesh("slot-body") == mesh
+        assert_same_pose(cleared, paused)
         hidden = await s.frame(
             0, ("slot", "slot-arm0", False), ("bone_visible", "arm0", False, True)
         )
@@ -231,7 +239,9 @@ async def test_spine_setup_binary_api_pose_and_overlays(family, tmp_path, assert
         after = await s.frame(0, ("bone_visible", "arm0", True, True))
         assert after.state["hidden_slots"] == ["slot-arm0"]
         restored = await s.frame(0, ("reset_visibility",))
-        assert_same_pose(restored, frame)
+        assert await s.get_pose() == pose
+        assert await s.get_mesh("slot-body") == mesh
+        assert_same_pose(restored, paused)
         invalid = await s.frame(0, ("bones", True, "bogus"))
         assert invalid.events[0][0] == "error"
         await s.frame(0.3)
