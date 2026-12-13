@@ -4,7 +4,6 @@ import concurrent.futures
 import hashlib
 import shutil
 import tempfile
-import tomllib
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -13,8 +12,8 @@ import yaml
 from packaging.markers import default_environment
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from release_files import MAIN_WHEEL, ROOT, VERSION, notices, runtime_wheel
 
-ROOT = Path(__file__).resolve().parents[1]
 FLET_VERSION = "1.1.4"
 CLIENT_SHA = "f0bfde08366ba8995b3a5048a29c7af5703bb17e0ef99ee8537be799adc62448"
 
@@ -24,7 +23,7 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def dependencies():
+def dependencies(*, environment=None):
     lock = yaml.safe_load((ROOT / "pixi.lock").read_text(encoding="utf-8"))
     artifacts = {pkg["pypi"]: pkg for pkg in lock["packages"] if "pypi" in pkg}
     for env, minor in (
@@ -33,6 +32,8 @@ def dependencies():
         ("default", "3.13"),
         ("py314", "3.14"),
     ):
+        if environment is not None and env != environment:
+            continue
         items = lock["environments"][env]["packages"]["win-64"]
         by_name = {
             canonicalize_name(artifacts[p["pypi"]]["name"]): artifacts[p["pypi"]]
@@ -40,7 +41,7 @@ def dependencies():
             if "pypi" in p
         }
         stack = [
-            Requirement("flet-anim[live2d,spine,lottie]"),
+            Requirement("flet-anim[live2d,spine,lottie,rive]"),
             Requirement("flet[desktop]==" + FLET_VERSION),
         ]
         seen = set()
@@ -94,12 +95,10 @@ def download(item):
 
 
 def main():
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
-        "version"
-    ]
-    local = ROOT / "dist" / f"flet_anim-{version}-py3-none-win_amd64.whl"
-    if not local.is_file():
-        raise FileNotFoundError("Build with pixi run native-wheel first")
+    local = [MAIN_WHEEL, runtime_wheel()]
+    for path in local:
+        if not path.is_file():
+            raise FileNotFoundError("Build with pixi run native-wheel first")
     urls = set(dependencies())
     urls.add(
         (
@@ -112,7 +111,11 @@ def main():
         files = list(pool.map(download, sorted(urls)))
     target = ROOT / "dist" / "offline"
     target.mkdir(parents=True, exist_ok=True)
-    for source in [local, *files]:
+    permitted = {p.name for p in [*local, *files]}
+    extra = [p.name for p in target.glob("*.whl") if p.name not in permitted]
+    if extra:
+        raise ValueError(f"Unexpected wheels in offline staging directory: {extra}")
+    for source in [*local, *files]:
         shutil.copy2(source, target / source.name)
     script = """from pathlib import Path
 import hashlib,sys,subprocess,os
@@ -124,14 +127,14 @@ for line in (root/'SHA256SUMS').read_text(encoding='utf-8').splitlines():
     with (root/name).open('rb') as f:
         if hashlib.file_digest(f,'sha256').hexdigest()!=expected:raise ValueError(name)
 subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--no-index','--find-links',str(root),
-    'flet-anim[all]==VERSION','flet[desktop]==FLETVER'],check=True)
+    'flet-anim[all]==VERSION','flet-anim-spine-runtime==VERSION','flet[desktop]==FLETVER'],check=True)
 subprocess.run([sys.executable,'-m','pip','check'],check=True)
 os.environ['FLET_CLIENT_URL']=(root/'flet-windows.zip').as_uri()
 subprocess.run([sys.executable,'-c','import flet_desktop;print(flet_desktop.ensure_client_cached())'],check=True)
 print('Ready. Run: python -m flet_anim play --sample spine')
 """
     (target / "install.py").write_text(
-        script.replace("VERSION", version).replace("FLETVER", FLET_VERSION), encoding="utf8"
+        script.replace("VERSION", VERSION).replace("FLETVER", FLET_VERSION), encoding="utf8"
     )
     (target / "README.txt").write_text(
         "FletAnim for Windows x64 / standard CPython 3.11-3.14\n\n"
@@ -142,13 +145,11 @@ print('Ready. Run: python -m flet_anim play --sample spine')
         "See the project notices and the individual third-party licenses before redistribution.\n",
         encoding="utf-8",
     )
-    for name in ("README.md", "README.zh-CN.md", "THIRD_PARTY.md"):
-        if (ROOT / name).is_file():
-            shutil.copy2(ROOT / name, target / name)
+    notices(target, include_guides=True)
     (target / "SHA256SUMS").write_text(
         "".join(
-            f"{digest(p)}  {p.name}\n"
-            for p in sorted(target.iterdir())
+            f"{digest(p)}  {p.relative_to(target).as_posix()}\n"
+            for p in sorted(target.rglob("*"))
             if p.is_file() and p.name != "SHA256SUMS"
         ),
         encoding="utf-8",

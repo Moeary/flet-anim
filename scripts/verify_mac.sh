@@ -16,7 +16,10 @@ if [[ "$(uname -m)" = "arm64" && "$(sw_vers -productVersion | cut -d. -f1)" -lt 
     exit 1
 fi
 xcrun --find clang++ >/dev/null || { echo "Xcode Command Line Tools are required." >&2; exit 1; }
-pixi install --locked
+if ! pixi install --locked; then
+    echo "Check pixi --version. Pixi 0.84.0 cannot parse subdir. Use 0.86.0 or newer and preserve pixi.lock." >&2
+    exit 1
+fi
 pixi run --locked cmake --version
 pixi run --locked native --jobs 3
 pixi run --locked python -m flet_anim build-live2d --jobs 3

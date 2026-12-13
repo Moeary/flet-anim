@@ -1,27 +1,40 @@
 """Stage the studio with the platform wheel and build a local Windows application."""
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from offline import FLET_VERSION, dependencies, digest, download
+from release_files import MAIN_WHEEL, ROOT, STUDIO, VERSION, notices, runtime_wheel, wheel_hashes
 
 
 def main():
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
-    wheel = ROOT / "dist" / f"flet_anim-{version}-py3-none-win_amd64.whl"
-    if not wheel.exists():
-        raise SystemExit("Run pixi run build --native first")
-    stage = ROOT / "build" / "desktop"
-    # Changing wheel bytes must invalidate Flet's dependency cache even
-    # during iterative local builds of the same version.
-    cache = stage / "wheels" / hashlib.sha256(wheel.read_bytes()).hexdigest()[:16]
+    stage = STUDIO
+
+    # Pin the Python payload to the checked Pixi artifacts. Named dependencies
+    # from a local wheelhouse keep machine paths out of direct_url.json.
+    inputs = [MAIN_WHEEL, runtime_wheel()]
+    inputs.extend(download(item) for item in sorted(set(dependencies(environment="default"))))
+    hashes = {p.name: digest(p) for p in inputs}
+    fingerprint = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()[:16]
+    cache = stage / "wheelhouse" / fingerprint
     cache.mkdir(parents=True, exist_ok=True)
-    wheel = Path(shutil.copy2(wheel, cache / wheel.name))
+    for path in inputs:
+        output = cache / path.name
+        if not output.is_file() or digest(output) != hashes[path.name]:
+            shutil.copy2(path, output)
+    if {p.name for p in cache.glob("*.whl")} != set(hashes):
+        raise RuntimeError("Unexpected files in the Studio wheelhouse")
+    # Flet hashes the requirements file, including the wheelhouse fingerprint.
+    (stage / "requirements.txt").write_text(
+        f"--no-index\n--find-links {cache.as_uri()}\nflet=={FLET_VERSION}\n"
+        f"flet-anim[all]=={VERSION}\nflet-anim-spine-runtime=={VERSION}\n",
+        encoding="utf-8",
+    )
     source = stage / "src"
     source.mkdir(parents=True, exist_ok=True)
     for name in ("studio.py", "gallery_check.py"):
@@ -60,9 +73,8 @@ if __name__ == "__main__":
     (stage / "pyproject.toml").write_text(
         f'''[project]
 name="flet_anim_studio"
-version="{version}"
+version="{VERSION}"
 requires-python=">=3.13,<3.14"
-dependencies=["flet==1.1.4","flet-anim[all] @ {wheel.as_uri()}"]
 
 [tool.flet]
 product = "FletAnim Studio"
@@ -98,6 +110,10 @@ path = "src"
             "--yes",
             "--skip-flutter-doctor",
             "--no-rich-output",
+            "--no-compile-app",
+            "--no-compile-packages",
+            "--cleanup-package-files",
+            "bin/*.exe",
             "-v",
             *sys.argv[1:],
         ],
@@ -105,6 +121,31 @@ path = "src"
         env=env,
         check=True,
     )
+    generated = (stage / "build/flutter/lib/flet_generated.dart").read_text("utf-8")
+    if generated.count("flet_rive.Extension()") != 1:
+        raise RuntimeError("Expected a single official Rive extension registration")
+    output = stage / "build/windows"
+    site = output / "site-packages"
+    for family in ("3.8", "4.0", "4.1", "4.2"):
+        folder = site / "flet_anim_spine_runtime/abi2" / family
+        for name in ("flet_spine.dll", "LICENSE.spine-runtimes", "source.txt"):
+            if not (folder / name).is_file():
+                raise RuntimeError(f"Missing runtime payload: {family}/{name}")
+    for pattern in (
+        "flet_rive-*.dist-info/licenses/LICENSE",
+        "live2d_py-*.dist-info/licenses/LICENSE",
+        "rlottie_python-*.dist-info/LICENSE",
+    ):
+        if not any(site.glob(pattern)):
+            raise RuntimeError(f"Missing Python runtime notice: {pattern}")
+    if not (output / "data/flutter_assets/NOTICES.Z").is_file():
+        raise RuntimeError("Missing Flutter notices")
+    notices(output)
+    (output / "FLETANIM-BUILD.json").write_text(
+        json.dumps({"version": VERSION, "wheels": wheel_hashes()}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print("Verified one Rive registration, four Spine libraries and runtime notices.")
 
 
 if __name__ == "__main__":

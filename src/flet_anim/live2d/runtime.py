@@ -42,6 +42,26 @@ def sdk_installed():
     return importlib.util.find_spec("live2d") is not None
 
 
+def compatibility_issue() -> str | None:
+    """Report the known Apple GL limit without importing live2d or creating a window."""
+    if sys.platform != "darwin" or local_package():
+        return None
+    from importlib.metadata import PackageNotFoundError, version
+
+    if not sdk_installed():
+        return "macOS requires a local Live2D compatibility build (CMake 3.26+ and Xcode tools)."
+    try:
+        installed = version("live2d-py")
+    except PackageNotFoundError:
+        installed = None
+    if installed == VERSION:
+        return (
+            f"The stock live2d-py {VERSION} binding calls an OpenGL 4.3 debug entry point. "
+            "macOS supplies only OpenGL 2.1 for these compatibility shaders."
+        )
+    return None
+
+
 def _import_sdk():
     package = local_package()
     if package is None:

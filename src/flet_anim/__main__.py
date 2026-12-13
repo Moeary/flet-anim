@@ -2,23 +2,35 @@
 
 import argparse
 import json
+import math
 import os
 import platform
 import sys
+from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from . import __version__, available
+from . import __version__, check_backend, probe
+from .diagnostics import DEFAULT_BACKENDS, PROBE_BACKENDS
 from .samples import SAMPLES, sample
 from .spine.runtime import LIBRARY, PINS, runtime_dir
 
 
-def doctor():
-    deps = {}
+def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
+    checks = {
+        kind: check_backend(
+            "lottie" if kind in ("dotlottie", "tgs") else kind,
+            family=family if kind == "spine" else None,
+        )
+        for kind in backends
+    }
+    deps: dict[str, str | None] = {}
     for name in (
         "flet",
         "Pillow",
         "flet-desktop",
+        "flet-rive",
+        "flet-anim-spine-runtime",
         "glfw",
         "PyOpenGL",
         "numpy",
@@ -41,10 +53,8 @@ def doctor():
             for family in PINS
         },
         "bundled_samples": list(SAMPLES),
-        "backend_dependencies": {
-            name: available(name)
-            for name in ("live2d", "spine", "lottie", "aseprite", "dragonbones")
-        },
+        "backend_dependencies": {name: check.ready for name, check in checks.items()},
+        "checks": {name: asdict(check) for name, check in checks.items()},
     }
 
 
@@ -61,6 +71,16 @@ def main():
     diag.add_argument(
         "--strict", action="store_true", help="Probe and fail if any backend is unavailable"
     )
+    diag.add_argument(
+        "--backend",
+        action="append",
+        choices=PROBE_BACKENDS,
+        help="Select one backend. Repeat for multiple checks.",
+    )
+    diag.add_argument(
+        "--family", choices=tuple(PINS), help="Select a Spine family. Defaults to 4.2."
+    )
+    diag.add_argument("--timeout", type=float, default=30, help="Seconds per renderer request")
     if sys.argv[1:2] == ["build-live2d"]:
         from .live2d.build import main as build_live2d
 
@@ -80,16 +100,23 @@ def main():
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
     if args.cmd == "doctor":
-        report = doctor()
+        if not math.isfinite(args.timeout) or args.timeout <= 0:
+            diag.error("--timeout must be finite and positive")
+        targets = tuple(
+            dict.fromkeys(args.backend or (("spine",) if args.family else DEFAULT_BACKENDS))
+        )
+        if args.family and "spine" not in targets:
+            diag.error("--family requires a Spine check")
+        family = args.family or "4.2"
+        report = doctor(targets, family)
         if args.probe or args.strict:
             import asyncio
 
-            from .diagnostics import probe
-
-            report["probes"] = asyncio.run(probe())
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+            report["probes"] = asyncio.run(probe(*targets, family=family, timeout=args.timeout))
+        print(json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2))
         if args.strict and any(
-            item["status"] not in {"rendered", "initialized"} for item in report["probes"].values()
+            item["status"] not in {"rendered", "initialized", "installed"}
+            for item in report["probes"].values()
         ):
             raise SystemExit(1)
         return
@@ -115,7 +142,7 @@ def main():
             async with ctrl.session() as s:
                 return {"kind": kind, **s.info}
 
-        print(json.dumps(asyncio.run(inspect()), ensure_ascii=False, indent=2))
+        print(json.dumps(asyncio.run(inspect()), ensure_ascii=True, allow_nan=False, indent=2))
         return
 
     if kind == "rive" and sys.platform == "linux":

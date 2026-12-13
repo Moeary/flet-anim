@@ -5,6 +5,7 @@ import gzip
 import json
 import math
 import mimetypes
+import posixpath
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -16,50 +17,88 @@ from .core.raster import Timeline, rate
 _LIMIT = 32 * 1024 * 1024
 
 
+def _asset_path(asset, names):
+    image = asset.get("p")
+    if not isinstance(image, str) or not image:
+        raise ValueError("Invalid dotLottie asset name")
+    folder = asset.get("u") or ""
+    if not isinstance(folder, str):
+        raise ValueError("Invalid dotLottie asset directory")
+    for name in (posixpath.join(folder, image), image):
+        if name.startswith("/") or "\\" in name or ":" in name:
+            raise ValueError("dotLottie image references must be local archive paths")
+        # Both v1 (images/) and v2 (i/) may use paths relative to an
+        # animation or to the archive root. Keep subdirectories intact.
+        name = posixpath.normpath(name.removeprefix("../"))
+        if name == ".." or name.startswith("../"):
+            raise ValueError("Invalid relative dotLottie image path")
+        for candidate in (name, "i/" + name, "images/" + name):
+            if candidate.startswith(("i/", "images/")) and candidate in names:
+                return candidate
+    raise ValueError(f"Missing dotLottie asset: {image}")
+
+
+def _archive(z, animation):
+    names = z.namelist()
+    members = set(names)
+    if len(names) != len(members):
+        raise ValueError("Duplicate path in dotLottie archive")
+    remaining = _LIMIT
+
+    def fetch(name):
+        nonlocal remaining
+        size = z.getinfo(name).file_size
+        if size > remaining:
+            raise ValueError("dotLottie selected files exceed 32 MiB")
+        remaining -= size
+        return z.read(name)
+
+    ids = {}
+    for name in names:
+        if name.endswith(".json") and name.startswith(("a/", "animations/")):
+            key = PurePosixPath(name).stem
+            if key in ids:
+                raise ValueError(f"Duplicate dotLottie animation ID: {key}")
+            ids[key] = name
+    if not ids:
+        raise ValueError("No animation in dotLottie archive")
+    active = animation
+    if active is None and "manifest.json" in members:
+        manifest = json.loads(fetch("manifest.json"))
+        if not isinstance(manifest, dict):
+            raise ValueError("Invalid dotLottie manifest")
+        initial = manifest.get("initial") or {}
+        if not isinstance(initial, dict):
+            raise ValueError("Invalid dotLottie initial selection")
+        active = initial.get("animation") or manifest.get("activeAnimationId")
+        if not active and (entries := manifest.get("animations")):
+            if not isinstance(entries, list) or not isinstance(entries[0], dict):
+                raise ValueError("Invalid dotLottie animation list")
+            active = entries[0].get("id")
+    if active is None:
+        active = next(iter(ids))
+    if not isinstance(active, str) or active not in ids:
+        raise ValueError(f"Missing dotLottie animation: {active}")
+    data = json.loads(fetch(ids[active]))
+    if not isinstance(data, dict):
+        raise ValueError("Invalid dotLottie animation")
+    for asset in data.get("assets", []):
+        if not isinstance(asset, dict):
+            raise ValueError("Invalid dotLottie asset")
+        if "p" not in asset or str(asset["p"]).startswith("data:"):
+            continue
+        candidate = _asset_path(asset, members)
+        encoded = base64.b64encode(fetch(candidate)).decode("ascii")
+        mime = mimetypes.guess_type(candidate)[0] or "image/png"
+        asset.update(p=f"data:{mime};base64,{encoded}", u="", e=1)
+    return data
+
+
 def _document(path, animation):
     suffix = path.suffix.lower()
     if suffix == ".lottie":
         with zipfile.ZipFile(path) as z:
-
-            def fetch(key):
-                if z.getinfo(key).file_size > _LIMIT:
-                    raise ValueError("dotLottie member too large")
-                return z.read(key)
-
-            names = [
-                x
-                for x in z.namelist()
-                if x.endswith(".json") and x.startswith(("a/", "animations/"))
-            ]
-            if not names:
-                raise ValueError("No animation in dotLottie archive")
-            active = animation
-            if active is None and "manifest.json" in z.namelist():
-                manifest = json.loads(fetch("manifest.json"))
-                active = (manifest.get("initial") or {}).get("animation") or manifest.get(
-                    "activeAnimationId"
-                )
-            key = (
-                names[0]
-                if not active
-                else next((n for n in names if PurePosixPath(n).stem == active), None)
-            )
-            if key is None:
-                raise ValueError(f"Missing dotLottie animation: {active}")
-            data = json.loads(fetch(key))
-            for asset in data.get("assets", []):
-                if "p" not in asset or asset["p"].startswith("data:"):
-                    continue
-                name = PurePosixPath(asset["p"]).name
-                candidate = next(
-                    (s for s in ("i/" + name, "images/" + name) if s in z.namelist()), None
-                )
-                if not candidate:
-                    raise ValueError(f"Missing dotLottie asset: {name}")
-                encoded = base64.b64encode(fetch(candidate)).decode("ascii")
-                mime = mimetypes.guess_type(name)[0] or "image/png"
-                asset.update(p=f"data:{mime};base64,{encoded}", u="", e=1)
-            return data
+            return _archive(z, animation)
     if suffix == ".tgs":
         with gzip.open(path) as f:
             content = f.read(_LIMIT + 1)
@@ -92,7 +131,7 @@ class LottieSource(Timeline):
         if min(w, h) <= 0:
             raise ValueError("Invalid Lottie size")
         ratio = min(render_size[0] / w, render_size[1] / h)
-        self.size = max(1, round(w * ratio)), max(1, round(h * ratio))
+        self.size: tuple[int, int] = max(1, round(w * ratio)), max(1, round(h * ratio))
         # Bodymovin's out-point is exclusive. rlottie may include a final sample.
         count = min(
             self.movie.lottie_animation_get_totalframe(), math.ceil(doc["op"] - doc.get("ip", 0))
@@ -129,11 +168,11 @@ class Lottie(AnimationView):
             **kwargs,
         )
 
-    def seek(self, seconds):
+    def seek(self, seconds: float) -> None:
         if not 0 <= seconds < float("inf"):
             raise ValueError("Invalid time")
         self._send("seek", seconds)
 
-    def set_animation(self, name, *, loop=True):
+    def set_animation(self, name: str | None, *, loop: bool = True) -> None:
         """Select a Lottie marker by name or None to play the whole file."""
         self._send("animation", name, loop)

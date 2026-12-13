@@ -93,9 +93,9 @@ class AsepriteSource(Timeline):
             raise ValueError("Invalid Aseprite canvas size")
         self.size = w, h
         self.transparent = f.data[28]
-        self.layers = []
-        self.children = {-1: []}
-        self.frames = []
+        self.layers: list[tuple[int, int, int, int, str]] = []
+        self.children: dict[int, list[int]] = {-1: []}
+        self.frames: list[tuple[dict, list]] = []
         parents = [-1]
         tags = {}
         holds = []

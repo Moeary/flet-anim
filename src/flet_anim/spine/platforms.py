@@ -14,8 +14,7 @@ def architecture(machine=None):
 
 
 def deployment_target():
-    # Always round the wheel's macOS floor to the ABI's actual major version.
-    return os.environ.get("MACOSX_DEPLOYMENT_TARGET", "14.0")
+    return os.environ.get("MACOSX_DEPLOYMENT_TARGET") or "14.0"
 
 
 def native_tag(system=None, machine=None):
@@ -55,3 +54,47 @@ def check_library(path: Path, system=None, machine=None):
             }.get(arch)
         if not valid:
             raise RuntimeError(f"Native runtime {path} is not built for {target}/{arch}")
+
+
+def macos_minimum(path: Path) -> tuple[int, int, int]:
+    """Read the deployment floor of a thin 64-bit macOS Mach-O, without loading it."""
+    with path.open("rb") as stream:
+        header = stream.read(32)
+        if len(header) != 32 or header[:4] != b"\xcf\xfa\xed\xfe":
+            raise RuntimeError(f"Expected a thin Mach-O: {path}")
+        count, length = struct.unpack_from("<II", header, 16)
+        if length > 16 * 1024 * 1024 or count > length // 8:
+            raise RuntimeError(f"Invalid Mach-O load commands: {path}")
+        commands = stream.read(length)
+    offset = 0
+    for _ in range(count):
+        if offset + 8 > len(commands):
+            raise RuntimeError(f"Truncated Mach-O command in {path}")
+        cmd, size = struct.unpack_from("<II", commands, offset)
+        if size < 8 or offset + size > len(commands):
+            raise RuntimeError(f"Invalid Mach-O command size in {path}")
+        if cmd == 0x32 and size >= 24:  # LC_BUILD_VERSION
+            platform_id, value = struct.unpack_from("<II", commands, offset + 8)
+            if platform_id != 1:  # PLATFORM_MACOS
+                raise RuntimeError(f"Expected a macOS build: {path}")
+        elif cmd == 0x24 and size >= 16:  # LC_VERSION_MIN_MACOSX
+            value = struct.unpack_from("<I", commands, offset + 8)[0]
+        else:
+            offset += size
+            continue
+        return value >> 16, (value >> 8) & 255, value & 255
+    raise RuntimeError(f"Missing macOS deployment version in {path}")
+
+
+def check_wheel_library(path: Path, tag: str) -> None:
+    """Check actual binary architecture and the deployment promise on the wheel."""
+    check_library(path)
+    if tag.startswith("macosx_"):
+        _, major, minor, _ = tag.split("_", 3)
+        minimum = macos_minimum(path)
+        if minimum > (int(major), int(minor), 0):
+            required = ".".join(map(str, minimum))
+            raise RuntimeError(
+                f"{path.name} needs macOS {required}, newer than {tag}. "
+                "Rebuild the native bridges with a consistent MACOSX_DEPLOYMENT_TARGET."
+            )

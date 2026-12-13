@@ -1,5 +1,64 @@
 # FletAnim 验证记录
 
+## 0.4.0 本地开发预览
+
+2026-12-13，HEDT，基于 [2797003](https://github.com/Moeary/flet-anim/commit/27970034f292194d5c65789c9cafd27bf30ebcd9) 的本地工作区。此轮没有向 GitHub 提交、推送或触发远端 CI。下方 Mac 真机和三平台 CI 数据均属于 0.3。
+
+### 本轮实测
+
+| 环境 | 测试 | 桌面 |
+| --- | --- | --- |
+| Windows x64，CPython 3.11.18 | 124 通过 | 14/14 |
+| Windows x64，CPython 3.12.16 | 124 通过 | 14/14 |
+| Windows x64，CPython 3.13.18 | 124 通过 | 14/14 |
+| Windows x64，CPython 3.14.11 | 124 通过 | 14/14 |
+| Windows，Pixi lite，Python 3.13 | 97 通过，27 项依赖可选后端的检查跳过 | 另用干净环境运行基础示例 |
+| Windows，Pixi minimum，Python 3.11，Pillow 11.0.0 | 97 通过，27 项跳过 | 独立 venv 安装 wheel 也复验通过 |
+| Debian 12 x86_64 本地 QEMU，Python 3.11，Xvfb 和 Mesa llvmpipe | 124 通过 | 11 个内置示例和两份自有模型通过。Debian 客户端缺少 Rive，已确认预检报告该限制 |
+
+四个 Windows 环境均使用 Pixi 0.86.0、Flet 1.1.4。桌面检查包含 12 个内置动画和本地 Live2D、Spine 3.8 二进制模型。Debian 在虚拟机内构建主包、sdist 和 `linux_x86_64` 运行时 wheel，将它们安装至隔离目录，移除运行时路径覆盖，在安装后进行检查。Linux 在客体系统内从缓存源码重新编译 Spine 4.2，复用已校验的其他三个 ABI 2 运行时。另用 softpipe 和本地兼容绑定验证 Live2D。关闭 Flet 测试窗口时，Linux 客户端仍有 Flutter 引擎移除视图的警告，测试正常结束且没有残留播放器子进程。
+
+### 安装和升级
+
+1. pip 26.2.2 复现 0.3 同名 wheel 问题。对 Windows、macOS arm64 和 Linux x64 进行目标平台解析时，0.3 选中平台包，0.4 默认安装只选通用包。后三项为解析测试，不能代替对应系统实机运行。
+2. 0.3 和 flet-rive 1.1.4 共有 4 个 Flutter 文件，两种安装顺序都能复现卸载破坏。0.4 重新验证双向安装、强制重装、分别卸载及 Spine 运行时的独立移除。Windows 完整客户端在只保留任意一方时都能播放 Orbit。
+3. 使用 pip 正常升级旧版，无论原先是否已安装 flet-rive，都观察到旧 RECORD 删除扩展文件而 `pip check` 仍通过。新诊断识别出 `rive_extension_damaged`，按[迁移说明](installation.md)重装官方包后，文件、扩展注册和依赖检查通过。
+4. 通用包、Windows 运行时和 sdist 通过 Twine 7.0.0 严格检查。在隔离构建中从 sdist 还原的通用 wheel 与直接生成的通用 wheel 同 SHA-256。分别从源代码缓存编译和从独立运行时 wheel 加载四个 Spine 版本，两种路径都完成了 14 项客户端画面检查。
+5. mypy 2.4.1 使用 `--check-untyped-defs --follow-imports=silent` 检查 30 个库源文件和独立调用方。验证中英文 README 的 4 个桌面示例，包括实际调用按钮和检查状态，同时运行 API 和安装文档的 4 段 Python 示例。Live2D 文档片段验证构造和命令，不含用户模型。
+6. Windows 的 Flet 构建检查实际生成的 Dart 文件只注册一次 Rive，确认四个 Spine 运行时、上游版权文件和 Flutter 通知均保留。单独测试 GIF、APNG 和 WebP 透明边界、dotLottie 默认动画与嵌套图片。
+7. 在独立的 Python 3.11 和 Pillow 11.0.0 环境复现 3 项 GIF 导出失败。固定透明调色板索引后，最低依赖与当前依赖都通过了透明背景和帧处置检查。检查主包、四套本地桥接库与 Studio 的路径信息，结果见[分发说明](distribution.md)。
+
+### 生命周期与性能
+
+- 同一控件以约 68 ms 间隔重载 16 次。修正前最多同时存在 4 个渲染进程，修正后为 1。重挂载、隐藏和显示、失败重试后继续出帧。暂停时隐藏并显示，前后截图一致。
+- 30 轮并行 Live2D、Spine、Lottie 会话，轮流执行正常关闭、启动时取消和绘制时取消，共 90 个会话。每轮结束活跃子进程为 0。此检查不等于长期无泄漏证明。
+- 以每秒 60 次并发驱动本地 Live2D V3 和 Spine 3.8，每路 512 × 512、9,000 帧。耗时约 150 秒，双模型往返中位数 3.404 ms、P95 3.789 ms、P99 4.124 ms，最大值 6.112 ms，结束时残留 0 个工作进程。另测 Studio 在 518 × 518 下客户端确认约 60.0 FPS。模型不同，本次往返数据不用于推断与 0.3 的性能差异。
+
+```powershell
+pixi install --locked --all
+pixi run --locked native
+pixi run --locked matrix --desktop
+pixi run --locked -e lite python -m pytest -q
+pixi run --locked -e quality release-check
+pixi run --locked verify --parallel --pace 60 --frames 9000 --size 512
+```
+
+需在当前测试会话设置 `LIVE2D_MODEL`、`SPINE_MODEL` 和可选的 `SPINE_ATLAS` 才会复现自有模型检查。旧版迁移另传 `--previous` 和可信的 0.3.0 wheel 路径给 `release-check`。该任务只做本地检查，需要支持 Rive 的完整 Flet 桌面客户端。
+
+### 未验证范围
+
+0.4 无新版 Mac 运行结论。使用先前 CI 的四个 Mac arm64 动态库验证了架构和最低系统版本读取，并用模拟文件测试标签不匹配被拒绝。待验证实机 SDK 兼容构建、Retina 交互、带遮罩的 Live2D、外部 Spine 骨骼、Intel Mac、Linux ARM、纯 Wayland、跨发行版二进制可移植性。另需确认[授权与分发](distribution.md)后才能决定公开测试的范围。
+
+## 0.3.0 Mac 真机反馈
+
+以下是使用者在提交 [2797003](https://github.com/Moeary/flet-anim/commit/27970034f292194d5c65789c9cafd27bf30ebcd9) 上完成的测试。它与托管 CI、HEDT 本地复验分别记录。此处数据不能当作 0.4 真机验收。
+
+- Apple M5，macOS 26.6 arm64，Homebrew Pixi 0.86.0，CPython 3.13.18，CMake 3.31.10，Flet 1.1.4。Pixi 0.84.0 无法解析 `subdir`，升级后锁文件、lint 和 `bash scripts/verify_mac.sh` 通过。
+- pytest 93 项通过，2 项外部模型跳过。重挂载、错误恢复、完整桌面画廊 12/12 通过。四套 Spine 和 Live2D 本地构建均为 arm64。Spine 使用 OpenGL 4.1 Metal，Live2D 使用 2.1 Metal / EXT。Live2D SDK 和帧缓冲通过，尚未验证真机上的实际 Live2D 模型、遮罩、Retina 及外部 Spine 二进制。
+- Studio 换肤、暂停定位和重载通过。Lumi 在 518 × 518 的客户端确认速率为 60.0 FPS。Spine 4.2 在 512 × 512 下预热后测量 180 帧，往返中位数为 0.43 ms，P95 为 0.74 ms，不含 Flet 合成。
+- 在仓库外的独立 venv 以 `python -I` 验证基础安装。Aseprite、DragonBones、图集、序列、GIF、WebP 和 APNG 均有两帧非空、变化且无渲染子进程。通用 wheel、Mac arm64 wheel、源码包均通过 `twine check --strict`。
+- 这次真机反馈发现了 Rive 文件归属冲突、同名平台 wheel 抢占基础安装、静态判断和实际探测差异、SDK 日志混入 JSON、README 类型错误。0.4 将这些问题纳入安装和接口测试。
+
 ## 0.3.0 桌面验收
 
 ### 三平台构建与安装

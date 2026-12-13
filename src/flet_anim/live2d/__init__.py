@@ -50,24 +50,24 @@ class Live2D(AnimationView):
             **kwargs,
         )
 
-    def play_motion(self, group: str, index: int = 0, *, loop: bool = False):
+    def play_motion(self, group: str, index: int = 0, *, loop: bool = False) -> None:
         self._send("motion", group, index, loop)
 
     async def _dispatch(self, kind, data):
         if kind == "motion_start":
-            await _emit(self._on_motion_start, self, data)
+            await _emit(self._on_motion_start, self, data, "motion_start")
         elif kind == "motion_end":
-            await _emit(self._on_motion_end, self, data)
+            await _emit(self._on_motion_end, self, data, "motion_end")
         else:
             await super()._dispatch(kind, data)
 
-    def set_part_opacity(self, name: str, value: float | None):
+    def set_part_opacity(self, name: str, value: float | None) -> None:
         """Set a Cubism Part's opacity. Use None to restore the SDK's pose."""
         if value is not None and not 0 <= value <= 1:
             raise ValueError("Expected opacity between 0 and 1")
         self._send("part", name, value, key=("part", name))
 
-    def reset_parameters(self):
+    def reset_parameters(self) -> None:
         """Release all held parameters and reset the model."""
         with self._guard:
             self._coalesced.pop("lip_sync", None)
@@ -76,10 +76,10 @@ class Live2D(AnimationView):
                     del self._coalesced[key]
         self._send("reset_parameters")
 
-    def stop_motion(self):
+    def stop_motion(self) -> None:
         self._send("stop_motion")
 
-    def set_expression(self, name: str | None, *, duration: float | None = None):
+    def set_expression(self, name: str | None, *, duration: float | None = None) -> None:
         """Pass None to reset. A temporary expression lasts duration seconds."""
         if duration is None:
             self._send("expression", name)
@@ -88,17 +88,17 @@ class Live2D(AnimationView):
         else:
             self._send("expression", name, float(duration))
 
-    def set_lip_sync(self, level: float | None):
+    def set_lip_sync(self, level: float | None) -> None:
         """Set a normalized mouth opening. None releases the override."""
         if level is not None and not 0 <= level <= 1:
             raise ValueError("Expected a lip sync level between 0 and 1")
         self._send("lip_sync", None if level is None else float(level), key="lip_sync")
 
-    def set_parameter(self, name: str, value: float | None):
+    def set_parameter(self, name: str, value: float | None) -> None:
         """Hold one parameter at a value, or release it with None."""
         self.set_parameters({name: value})
 
-    def set_parameters(self, values: Mapping[str, float | None]):
+    def set_parameters(self, values: Mapping[str, float | None]) -> None:
         """Submit one pose together. Later changes to a parameter replace pending ones."""
         pending = {}
         for name, value in values.items():
@@ -112,12 +112,12 @@ class Live2D(AnimationView):
                 None if value is None else float(value),
             )
         with self._guard:
-            self._coalesced.update(pending)
+            self._coalesced.update(pending.items())
         if pending:
             self._wake()
 
-    def set_auto_blink(self, enabled: bool):
+    def set_auto_blink(self, enabled: bool) -> None:
         self._send("blink", enabled, key="blink")
 
-    def set_auto_breath(self, enabled: bool):
+    def set_auto_breath(self, enabled: bool) -> None:
         self._send("breath", enabled, key="breath")

@@ -25,7 +25,7 @@ class Geometry(c.Structure):
 def bind(path: Path, family: str):
     if not path.is_file():
         raise FileNotFoundError(
-            f"Spine {family} runtime missing at {path}. Run python -m flet_anim.spine.build {family}"
+            f"Spine {family} runtime missing at {path}. Run python -m flet_anim build-spine {family}"
         )
     lib = c.CDLL(str(path))
     lib.fs_version.argtypes = []

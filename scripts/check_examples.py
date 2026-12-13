@@ -1,0 +1,88 @@
+"""Type-check README examples against installed wheels, then drive their Flet buttons."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import venv
+from pathlib import Path
+
+from release_files import MAIN_WHEEL, ROOT, runtime_wheel
+
+
+def check(work: Path):
+    env = dict(os.environ, PIP_DISABLE_PIP_VERSION_CHECK="1", PYTHONUTF8="1")
+    for key in ("PIXI_PROJECT_ROOT", "PYTHONPATH", "PYTHONHOME", "FLET_SPINE_HOME"):
+        env.pop(key, None)
+    venv.EnvBuilder(with_pip=True).create(work / "venv")
+    python = work / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    files = {"gif": [], "spine": []}
+    for lang, readme in (("en", "README.md"), ("zh", "README.zh-CN.md")):
+        text = (ROOT / readme).read_text(encoding="utf8")
+        blocks = re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)
+        for kind, source in zip(files, blocks, strict=True):
+            path = work / f"{lang}_{kind}.py"
+            path.write_text(source, encoding="utf8")
+            files[kind].append(path)
+    runner = Path(shutil.copy2(ROOT / "scripts/run_example.py", work))
+    annotations = Path(shutil.copy2(ROOT / "tests/typing/consumer.py", work))
+
+    snippets = []
+    for document in ("api", "installation"):
+        text = (ROOT / "docs" / f"{document}.md").read_text(encoding="utf8")
+        for idx, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)):
+            path = work / f"doc_{document}_{idx}.py"
+            path.write_text(block, encoding="utf8")
+            snippets.append(path)
+
+    def run(program, *args):
+        subprocess.run([program, "-I", *args], check=True, env=env, cwd=work, timeout=240)
+
+    pip_options = []
+    if wheelhouse := os.getenv("FLET_ANIM_WHEELHOUSE"):
+        pip_options = ["--no-index", "--find-links", str(Path(wheelhouse).resolve())]
+    for kind, paths in files.items():
+        requirements = (
+            [MAIN_WHEEL, "flet[desktop]==1.1.4"]
+            if kind == "gif"
+            else [f"flet-anim[spine] @ {MAIN_WHEEL.as_uri()}", runtime_wheel()]
+        )
+        run(python, "-m", "pip", "install", "-q", *pip_options, *requirements)
+        run(python, "-m", "pip", "check")
+        run(
+            sys.executable,
+            "-m",
+            "mypy",
+            "--python-executable",
+            python,
+            "--check-untyped-defs",
+            "--follow-imports=silent",
+            *paths,
+            annotations,
+        )
+        for path in paths:
+            run(python, runner, path, kind)
+
+    run(
+        sys.executable,
+        "-m",
+        "mypy",
+        "--python-executable",
+        python,
+        "--check-untyped-defs",
+        "--follow-imports=silent",
+        *snippets,
+    )
+    for script in snippets:
+        run(python, script)
+        print("Documentation example OK", script.name, flush=True)
+    for name in ("pose.png", "idle.webp"):
+        if not (work / name).is_file() or (work / name).stat().st_size < 100:
+            raise RuntimeError(f"Missing export from the documented offscreen session: {name}")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="flet-anim-examples-") as folder:
+        check(Path(folder).resolve())

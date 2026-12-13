@@ -37,7 +37,7 @@ def _interaction_info(settings, parameters):
             name = item.get(key)
             if isinstance(name, str) and name:
                 names.append(name)
-    lips = []
+    lips: list[str] = []
     for group in records("Groups"):
         if group.get("Target") == "Parameter" and group.get("Name") == "LipSync":
             ids = group.get("Ids")

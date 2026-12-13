@@ -6,24 +6,66 @@ import os
 import tempfile
 from pathlib import Path
 
+from PIL import Image
+
+
+def _gif_frame(image: Image.Image) -> Image.Image:
+    """Reserve one transparent color and use the same index in every GIF frame."""
+    frame = image.convert("RGB").quantize(
+        colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE
+    )
+    palette = frame.getpalette()
+    if palette is None:
+        raise ValueError("Could not quantize GIF palette")
+    frame.putpalette(palette + [0] * (768 - len(palette)))
+    frame.paste(255, mask=image.getchannel("A").point([255] * 128 + [0] * 128))
+    frame.info["transparency"] = 255
+    return frame
+
 
 def _save(output, frames, timings, overwrite, loop):
     fmt = {".gif": "GIF", ".webp": "WEBP", ".apng": "PNG", ".png": "PNG"}[output.suffix.lower()]
-    opts = {"lossless": True} if fmt == "WEBP" else {"disposal": 2} if fmt == "GIF" else {}
+    opts: dict[str, int | bool] = {}
+    if fmt == "GIF":
+        # Pillow 11 can copy an RGBA palette into an RGB disposal frame.
+        # Pre-quantize each owned frame once and preserve index 255.
+        for index, image in enumerate(frames):
+            frames[index] = _gif_frame(image)
+        opts.update(disposal=2, optimize=False, transparency=255, background=255)
+    elif fmt == "WEBP":
+        opts["lossless"] = True
     # GIF omits the Netscape repetition extension for a single play.
     if loop or fmt != "GIF":
         opts["loop"] = 0 if loop else 1
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(prefix=".flet-anim-", dir=output.parent) as work:
         tmp = Path(work) / output.name
-        frames[0].save(
-            tmp,
-            format=fmt,
-            save_all=True,
-            append_images=frames[1:],
-            duration=timings,
-            **opts,
-        )
+
+        def encode():
+            frames[0].save(
+                tmp,
+                format=fmt,
+                save_all=True,
+                append_images=frames[1:],
+                duration=timings,
+                **opts,
+            )
+
+        encode()
+        if fmt == "WEBP" and len(frames) > 1:
+            # libwebp may crop away transparent margins on every changed
+            # rectangle and omit the alpha flag. Ordinary decoders then fill
+            # the canvas with opaque black. Fall back only for affected files.
+            with Image.open(tmp) as check:
+                lost_alpha = check.mode == "RGB" and any(
+                    im.getextrema()[3][0] < 255 for im in frames
+                )
+            if lost_alpha:
+                opts["kmax"] = 1
+                encode()
+                with Image.open(tmp) as check:
+                    if check.mode != "RGBA":
+                        raise ValueError("The WebP encoder could not preserve transparency")
         if overwrite:
             os.replace(tmp, output)
         else:
@@ -72,6 +114,8 @@ async def export_animation(
         if not seconds or not math.isfinite(seconds) or not 0 < seconds <= 3600:
             raise ValueError("Supply duration in seconds for an unbounded animation")
         length = seconds / speed
+        if not math.isfinite(length * fps) or length * fps >= 10000.5:
+            raise ValueError("Export exceeds frame or memory limit. Reduce duration, fps or size.")
         count = max(1, round(length * fps))
         if count > 10000 or len(first.pixels) * count > max_bytes:
             raise ValueError("Export exceeds frame or memory limit. Reduce duration, fps or size.")

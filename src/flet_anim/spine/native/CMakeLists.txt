@@ -13,8 +13,22 @@ add_library(flet_spine SHARED bridge.cpp ${sources})
 target_include_directories(flet_spine PRIVATE "${SPINE_ROOT}/include")
 target_compile_definitions(flet_spine PRIVATE FAMILY=${FAMILY})
 set_target_properties(flet_spine PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+# Many Spine headers use __FILE__ in diagnostics. Normalize just the two
+# source prefixes so build directories are not baked into distributed bridges.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag("-ffile-prefix-map=a=b" FLET_HAS_PREFIX_MAP)
+if(FLET_HAS_PREFIX_MAP)
+  target_compile_options(flet_spine PRIVATE
+    "-ffile-prefix-map=${SPINE_ROOT}=spine-cpp"
+    "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=flet_anim/spine/native")
+endif()
 if(MINGW)
   target_link_options(flet_spine PRIVATE -static -static-libgcc -static-libstdc++)
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "LINKER:--no-insert-timestamp" FLET_NO_TIMESTAMP)
+  if(FLET_NO_TIMESTAMP)
+    target_link_options(flet_spine PRIVATE "LINKER:--no-insert-timestamp")
+  endif()
 endif()
 if(MSVC)
   target_compile_options(flet_spine PRIVATE /utf-8)

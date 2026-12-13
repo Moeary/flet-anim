@@ -9,31 +9,48 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Generic, TypeAlias, TypeVar
 
 import flet as ft
+from PIL import Image
 
-from .session import Frame, RenderSession, Session, frame_size
+from .session import Command, Frame, RenderSession, Session, frame_size
 
 log = logging.getLogger(__name__)
 
 
+Data = TypeVar("Data")
+
+
 @dataclass(frozen=True, slots=True)
-class AnimationEvent:
+class AnimationEvent(Generic[Data]):
+    """Event data is a snapshot and can be kept after playback advances."""
+
     control: "AnimationView"
-    data: Any
+    data: Data
+    name: str = "event"
 
 
-Callback = Callable[[AnimationEvent], None | Awaitable[None]]
+Callback: TypeAlias = Callable[[AnimationEvent[Data]], None | Awaitable[None]]
 
 
-async def _emit(callback, control, data):
-    if callback is not None:
-        result = callback(AnimationEvent(control, data))
+async def _emit(
+    callback: Callback[Data] | None, control: "AnimationView", data: Data, name: str = "event"
+) -> None:
+    if callback is None:
+        return
+    try:
+        result = callback(AnimationEvent(control, deepcopy(data), name))
         if inspect.isawaitable(result):
             await result
+    except Exception as exc:
+        if name == "error":
+            log.exception("Error in %s.on_error", type(control).__name__)
+        else:
+            await control._report(f"on_{name}: {type(exc).__name__}: {exc}")
 
 
 class AnimationView(ft.Container):
@@ -52,11 +69,11 @@ class AnimationView(ft.Container):
         speed: float = 1,
         pixel_ratio: float = 1,
         transparent: bool = True,
-        on_ready: Callback | None = None,
-        on_error: Callback | None = None,
-        on_hit: Callback | None = None,
-        on_complete: Callback | None = None,
-        on_loop: Callback | None = None,
+        on_ready: Callback[dict[str, Any]] | None = None,
+        on_error: Callback[str] | None = None,
+        on_hit: Callback[dict[str, Any]] | None = None,
+        on_complete: Callback[dict[str, Any]] | None = None,
+        on_loop: Callback[dict[str, Any]] | None = None,
         mouse_tracking: bool = False,
         **layout,
     ):
@@ -76,23 +93,26 @@ class AnimationView(ft.Container):
         self._latest: Frame | None = None
         self._completed = False
         self._loop = bool(options.get("loop", False))
-        self._task = None
+        self._task: Future[Any] | None = None
         self._generation = 0
         self._mounted = False
-        self._signal = None
+        self._signal: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
         self._guard = threading.Lock()
-        self._commands = []
-        self._coalesced = {}
-        self._waiters: list[Future] = []
-        self._render_task = None
+        # A cancelled spawn can still be reaping its worker. Serialize generations
+        # of one control without preventing two distinct models from running.
+        self._lifecycle = asyncio.Lock()
+        self._commands: list[Command] = []
+        self._coalesced: dict[object, Command] = {}
+        self._waiters: list[Future[Frame]] = []
+        self._render_task: asyncio.Task[Any] | None = None
         self._paused = not autoplay
         self._reset_clock = False
-        self._info = {}
-        self._state = {}
-        self._error = None
+        self._info: dict[str, Any] = {}
+        self._state: dict[str, Any] = {}
+        self._error: str | None = None
         self._count = 0
-        self._pid = None
-        self._view_transform = None
+        self._pid: int | None = None
+        self._view_transform: tuple[float, float, float] | None = None
         self.fps = fps
         self.speed = speed
         self._image = ft.RawImage(
@@ -100,7 +120,7 @@ class AnimationView(ft.Container):
         )
         # The Flet desktop client doesn't build the gesture child if there
         # are no listeners. A passive player needs only the RawImage.
-        child = self._image
+        child: ft.Control = self._image
         if mouse_tracking or on_hit:
             child = ft.GestureDetector(
                 content=child,
@@ -124,12 +144,12 @@ class AnimationView(ft.Container):
         return self._options["src"]
 
     @property
-    def info(self) -> dict:
-        return self._info
+    def info(self) -> dict[str, Any]:
+        return deepcopy(self._info)
 
     @property
-    def state(self) -> dict:
-        return self._state
+    def state(self) -> dict[str, Any]:
+        return deepcopy(self._state)
 
     @property
     def last_error(self) -> str | None:
@@ -149,7 +169,7 @@ class AnimationView(ft.Container):
         return self._fps
 
     @fps.setter
-    def fps(self, value: float):
+    def fps(self, value: float) -> None:
         if not math.isfinite(value) or not 1 <= value <= 120:
             raise ValueError("fps must be between 1 and 120")
         self._fps = float(value)
@@ -159,7 +179,7 @@ class AnimationView(ft.Container):
         return self._speed
 
     @speed.setter
-    def speed(self, value: float):
+    def speed(self, value: float) -> None:
         if not math.isfinite(value) or not 0 < value <= 16:
             raise ValueError("speed must be in (0, 16]")
         self._speed = float(value)
@@ -190,13 +210,13 @@ class AnimationView(ft.Container):
         """Completed loops of the current timeline since its last restart."""
         return self._iterations
 
-    def snapshot(self):
+    def snapshot(self) -> Image.Image:
         """Copy the most recent acknowledged pose as a Pillow RGBA image."""
         if self._latest is None:
             raise RuntimeError("Wait for on_ready before taking a snapshot")
         return self._latest.image()
 
-    async def capture(self):
+    async def capture(self) -> Image.Image:
         """Return the current pose as a straight-alpha Pillow image."""
         return self.snapshot()
 
@@ -210,7 +230,7 @@ class AnimationView(ft.Container):
             raise ValueError("timeout must be finite and positive")
         if asyncio.current_task() is self._render_task:
             raise RuntimeError("Call flush() from outside this player's callback")
-        future = Future()
+        future: Future[Frame] = Future()
         with self._guard:
             if self._signal is None and (self._task is None or self._task.done()):
                 raise RuntimeError(self._error or "Mount the player before calling flush()")
@@ -232,20 +252,20 @@ class AnimationView(ft.Container):
                         RuntimeError(error or "Playback ended before frame acknowledgment")
                     )
                 else:
-                    future.set_result(frame)
+                    future.set_result(deepcopy(frame))
 
     async def export(
         self,
-        path,
+        path: str | Path,
         *,
-        duration=None,
-        fps=25,
-        speed=None,
-        loop=None,
-        commands=(),
-        overwrite=False,
-        max_bytes=256 * 1024 * 1024,
-    ):
+        duration: float | None = None,
+        fps: float = 25,
+        speed: float | None = None,
+        loop: bool | None = None,
+        commands: tuple[Command, ...] | list[Command] = (),
+        overwrite: bool = False,
+        max_bytes: int = 256 * 1024 * 1024,
+    ) -> Path:
         """Encode a new offscreen session. Never advances the mounted player's clock."""
         from ..export import export_animation
 
@@ -261,28 +281,28 @@ class AnimationView(ft.Container):
             max_bytes=max_bytes,
         )
 
-    def play(self):
+    def play(self) -> None:
         """Play from the current position, restarting a completed track."""
         if self._completed:
             self.restart()
         else:
             self.resume()
 
-    def stop(self):
+    def stop(self) -> None:
         """Return to the first pose without advancing again until resumed."""
         self.pause()
         self._completed = False
         self._send("restart")
 
-    def restart(self):
+    def restart(self) -> None:
         self._completed = False
         self._send("restart")
         self.resume()
 
-    def pause(self):
+    def pause(self) -> None:
         self._paused = True
 
-    def resume(self):
+    def resume(self) -> None:
         self._reset_clock = True
         self._paused = False
         self._wake()
@@ -312,7 +332,7 @@ class AnimationView(ft.Container):
         self._coalesced.clear()
         return commands
 
-    def set_view(self, zoom: float = 1, x: float = 0, y: float = 0):
+    def set_view(self, zoom: float = 1, x: float = 0, y: float = 0) -> None:
         """Change scale and translation in normalized view units."""
         if not all(map(math.isfinite, (zoom, x, y))) or not 0 < zoom <= 100:
             raise ValueError("Use a positive zoom up to 100 and finite offsets")
@@ -344,15 +364,45 @@ class AnimationView(ft.Container):
         """Create a separate session for testing or offscreen rendering."""
         return RenderSession(self._module, self._options, *self._size, timeout=timeout)
 
-    def did_mount(self):
+    def did_mount(self) -> None:
         super().did_mount()
         self._mounted = True
         self._start()
 
-    def will_unmount(self):
+    def will_unmount(self) -> None:
         self._mounted = False
         self._stop()
+        self._take_commands()
+        self._state = {}
+        self._info = {}
+        self._count = 0
+        # RawImage retains the last uploaded packet for channel reconnects.
+        # A detached player no longer needs that buffer or its old channel.
+        previous = self._image
+        self._image = ft.RawImage(
+            width=previous.width,
+            height=previous.height,
+            fit=previous.fit,
+            ready_timeout=previous.ready_timeout,
+            ack_timeout=previous.ack_timeout,
+        )
+        if self.content is previous:
+            self.content = self._image
+        elif isinstance(self.content, ft.GestureDetector) and self.content.content is previous:
+            self.content.content = self._image
         super().will_unmount()
+
+    async def wait_closed(self, *, timeout: float = 30) -> None:
+        """After removal from a page, await the release of this view's renderer."""
+        if self._mounted:
+            raise RuntimeError("Remove the player from its page before waiting for close")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be finite and positive")
+        if self._render_task is asyncio.current_task():
+            raise RuntimeError("Call wait_closed() outside the player's callbacks")
+        async with asyncio.timeout(timeout):
+            async with self._lifecycle:
+                return
 
     def _stop(self):
         self._generation += 1
@@ -380,7 +430,7 @@ class AnimationView(ft.Container):
             self.set_view(*self._view_transform)
         self._task = self.page.run_task(self._run, self._generation)
 
-    def reload(self, src: str | Path | None = None):
+    def reload(self, src: str | Path | None = None) -> None:
         """Retry or replace the source. Creation options are reused."""
         self._stop()
         self._take_commands()
@@ -393,16 +443,20 @@ class AnimationView(ft.Container):
         if kind == "error":
             await self._report(data)
         elif kind == "hit":
-            await _emit(self._on_hit, self, data)
+            await _emit(self._on_hit, self, data, "hit")
 
     async def _report(self, message):
         self._error = message
         if self._on_error is None:
             log.error("%s: %s", type(self).__name__, message)
         else:
-            await _emit(self._on_error, self, message)
+            await _emit(self._on_error, self, message, "error")
 
-    async def _run(self, generation):
+    async def _run(self, generation: int) -> None:
+        async with self._lifecycle:
+            await self._playback(generation)
+
+    async def _playback(self, generation: int) -> None:
         if generation != self._generation:
             return
         loop = asyncio.get_running_loop()
@@ -459,6 +513,8 @@ class AnimationView(ft.Container):
                         break
                     self._latest = frame
                     self._state = frame.state
+                    if commands and not any(name == "error" for name, _ in frame.events):
+                        self._error = None
                     self._loop = self._state.get("loop", self._loop)
                     self._iterations = self._state.get("iterations", self._iterations)
                     was_completed = self._completed
@@ -469,11 +525,15 @@ class AnimationView(ft.Container):
                     self._finish_frame_waiters(pending, frame)
                     pending = []
                     if self._count == 1 and changed:
-                        await _emit(self._on_ready, self, self._info)
+                        await _emit(self._on_ready, self, self._info, "ready")
+                    if generation != self._generation:
+                        return
                     if self._completed and not was_completed:
-                        await _emit(self._on_complete, self, self._state)
+                        await _emit(self._on_complete, self, self._state, "complete")
+                    if generation != self._generation:
+                        return
                     if self._state.get("loops_crossed", 0):
-                        await _emit(self._on_loop, self, self._state)
+                        await _emit(self._on_loop, self, self._state, "loop")
                     for kind, data in frame.events:
                         if generation != self._generation:
                             return
@@ -509,8 +569,10 @@ class AnimationView(ft.Container):
                         pass
                 await self._report(str(exc) or type(exc).__name__)
         finally:
+            if self._render_task is asyncio.current_task():
+                self._render_task = None
             if generation == self._generation:
-                self._signal = self._pid = self._render_task = None
+                self._signal = self._pid = None
                 with self._guard:
                     pending.extend(self._waiters)
                     self._waiters = []

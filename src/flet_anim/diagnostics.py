@@ -1,6 +1,13 @@
 """Opt-in, non-destructive probes. No user models or network required."""
 
-from .capabilities import available, missing_dependencies
+import asyncio
+import math
+import os
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from .capabilities import check_backend
 from .core import RenderSession
 from .samples import sample
 
@@ -25,34 +32,167 @@ def check_surface(target, sdk=None):
     return info
 
 
-async def probe():
+DEFAULT_BACKENDS = (
+    "live2d",
+    "spine",
+    "lottie",
+    "rive",
+    "aseprite",
+    "dragonbones",
+    "sheet",
+    "sequence",
+    "gif",
+    "apng",
+    "webp",
+)
+PROBE_BACKENDS = (*DEFAULT_BACKENDS, "image", "dotlottie", "tgs")
+
+
+def _failure_hint(kind, error, family):
+    import sys
+
+    lower = error.lower()
+    if any(s in lower for s in ("display", "glfw", "glx", "cgl", "pixel format")):
+        if sys.platform == "linux":
+            return "Check DISPLAY or WAYLAND_DISPLAY. For headless tests use Xvfb with Mesa GLX."
+        return "Check the desktop session, graphics driver and supported OpenGL profile."
+    if kind == "live2d":
+        if sys.platform in ("linux", "darwin"):
+            return "python -m flet_anim build-live2d"
+        return "Use a 64-bit Python, the live2d extra and a current desktop OpenGL driver."
+    if kind == "spine":
+        return f"python -m flet_anim build-spine {family}"
+    return f"Verify the {kind} installation and bundled sample files."
+
+
+def _rive_probe() -> dict[str, Any]:
+    # A package record proves Flutter build support, never playback. A
+    # preselected desktop client's AOT snapshot can disprove widget support.
+    installed: dict[str, Any] = {
+        "status": "installed",
+        "code": "extension_installed",
+        "client_tested": False,
+        "client_has_extension": None,
+        "hint": "Run the gallery on a full Flet desktop client to check actual pixels.",
+    }
+    location = os.environ.get("FLET_VIEW_PATH")
+    if not location:
+        return installed
+    try:
+        from flet_desktop.extensions import get_client_extensions
+    except ImportError:
+        return installed
+    directory = Path(location).expanduser()
+    if directory.is_file():
+        directory = directory.parent
+    candidates = (
+        directory / "lib/libapp.so",
+        directory / "data/app.so",
+        directory / "Contents/Frameworks/App.framework/App",
+        directory.parent / "Frameworks/App.framework/App",
+    )
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        extensions = get_client_extensions(str(candidate))
+        if extensions is None:
+            continue
+        supported = "flet_rive" in extensions
+        installed["client_has_extension"] = supported
+        if not supported:
+            installed.update(
+                status="incompatible",
+                code="rive_client_missing_extension",
+                message="The client selected by FLET_VIEW_PATH does not include Rive.",
+                hint="Select a Rive-capable full client or build the app with flet-rive.",
+            )
+        break
+    return installed
+
+
+async def _probe_one(kind: str, family: str, timeout: float) -> dict[str, Any]:
     from .player import Player
 
-    result = {}
-    for kind in ("live2d", "spine", "lottie", "aseprite"):
-        missing = missing_dependencies(kind)
-        if missing:
-            result[kind] = {"status": "missing", "dependencies": list(missing)}
-            continue
-        entry = {}
+    backend = "lottie" if kind in ("dotlottie", "tgs") else kind
+    check = check_backend(backend, family=family if kind == "spine" else None)
+    if not check.ready:
+        result = asdict(check)
+        if kind == "spine":
+            result["runtime"] = family
+        return result
+    if kind == "rive":
+        return await asyncio.to_thread(_rive_probe)
+    entry: dict[str, Any] = {}
+    if kind in {"live2d", "spine"}:
+        async with RenderSession(
+            f"flet_anim.{kind}.probe",
+            {"family": family} if kind == "spine" else {},
+            16,
+            16,
+            timeout=timeout,
+        ) as session:
+            entry.update(session.info)
+        if kind == "live2d":
+            return {
+                **entry,
+                "status": "initialized",
+                "code": "sdk_initialized",
+                "model_tested": False,
+            }
+        if family != "4.2":
+            return {
+                **entry,
+                "status": "initialized",
+                "code": "bridge_loaded",
+                "model_tested": False,
+                "hint": "The included Spine sample targets 4.2. Test this family with your own model.",
+            }
+    source = sample("gif" if kind == "image" else kind)
+    view = Player(source, width=160, height=160)
+    from .core import AnimationView
+
+    if not isinstance(view, AnimationView):
+        raise TypeError("Expected an offscreen animation backend")
+    async with view.session(timeout=timeout) as renderer:
+        first = await renderer.frame()
+        second = await renderer.frame(0.2)
+        if (
+            not first.image().getbbox()
+            or not second.image().getbbox()
+            or first.pixels == second.pixels
+        ):
+            raise RuntimeError("Missing or unchanged sample pixels")
+    return {**entry, "status": "rendered", "code": "sample_rendered"}
+
+
+async def probe(
+    *backends: str, family: str = "4.2", timeout: float = 30
+) -> dict[str, dict[str, Any]]:
+    """Probe selected backends without network access or private models.
+
+    Native SDKs and GL are tested in isolated workers. A runtime failure is
+    returned in the corresponding entry so other checks can still finish.
+    """
+    from .spine.runtime import PINS
+
+    if family not in PINS:
+        raise ValueError(f"Unsupported Spine version {family!r}")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    selected = tuple(dict.fromkeys(backends or DEFAULT_BACKENDS))
+    for name in selected:
+        if name not in PROBE_BACKENDS:
+            raise ValueError(f"Unknown backend: {name}")
+    results = {}
+    for kind in selected:
         try:
-            if kind in {"live2d", "spine"}:
-                async with RenderSession(f"flet_anim.{kind}.probe", {}, 16, 16) as s:
-                    entry.update(s.info)
-            if kind == "live2d":
-                entry.update(status="initialized", model_tested=False)
-            elif kind == "spine" and not available("spine", family="4.2"):
-                entry.update(
-                    status="missing", runtime="4.2", hint="python -m flet_anim build-spine 4.2"
-                )
-            else:
-                async with Player(sample(kind), width=160, height=160).session() as s:
-                    first = await s.frame()
-                    second = await s.frame(0.2)
-                    if not first.image().getbbox() or first.pixels == second.pixels:
-                        raise RuntimeError("Missing or unchanged pixels")
-                entry.update(status="rendered")
+            results[kind] = await _probe_one(kind, family, timeout)
         except Exception as exc:
-            entry.update(status="error", message=str(exc))
-        result[kind] = entry
-    return result
+            message = str(exc) or type(exc).__name__
+            results[kind] = {
+                "status": "error",
+                "code": "probe_failed",
+                "message": message,
+                "hint": _failure_hint(kind, message, family),
+            }
+    return results

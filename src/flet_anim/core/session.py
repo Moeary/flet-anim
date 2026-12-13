@@ -1,83 +1,131 @@
-"""Isolated native renderer and immutable frame protocol."""
+"""Isolated native renderer and frame protocol."""
 
 import asyncio
 import json
 import math
 import multiprocessing as mp
+import sys
 from dataclasses import dataclass
+from multiprocessing.process import BaseProcess
 from multiprocessing.shared_memory import SharedMemory
-from typing import Protocol
+from typing import Any, Protocol, Self, TypeAlias
 
-from ..capabilities import missing_dependencies
+from PIL import Image
+
+from ..capabilities import check_backend, missing_dependencies
+
+if sys.platform == "win32":
+    from multiprocessing.connection import PipeConnection as _Connection
+else:
+    from multiprocessing.connection import Connection as _Connection
+
+Command: TypeAlias = tuple[Any, ...] | list[Any]
 
 
 class RenderError(RuntimeError):
     """A model failed to load, render, or respond."""
 
 
-def frame_size(width, height):
+def frame_size(width: int, height: int) -> tuple[int, int]:
     if not all(type(x) is int and 1 <= x <= 4096 for x in (width, height)):
         raise ValueError("Width and height must be integers in the range 1..4096")
     return width, height
 
 
+def validate_frame(delta: float, commands: tuple[Command, ...]) -> None:
+    """Reject malformed client requests before touching a stream or its clock."""
+    if not math.isfinite(delta) or not 0 <= delta <= 60:
+        raise ValueError("delta must be in the range 0..60 seconds")
+    for command in commands:
+        if (
+            not isinstance(command, (list, tuple))
+            or not command
+            or not isinstance(command[0], str)
+            or not command[0]
+        ):
+            raise ValueError("Each command needs a non-empty string name")
+        name = command[0]
+        if name in ("view", "hit", "drag"):
+            count = 3 if name == "view" else 2
+            if len(command) != count + 1 or not all(
+                isinstance(v, (int, float)) and math.isfinite(v) for v in command[1:]
+            ):
+                raise ValueError(f"{name} requires {count} finite numbers")
+            if name == "view" and not 0 < command[1] <= 100:
+                raise ValueError("Zoom must be between 0 (exclusive) and 100")
+    if commands:
+        try:
+            json.dumps(commands, allow_nan=False)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Commands must contain finite JSON values") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class Frame:
+    """Owned RGBA bytes and a state/event snapshot for one acknowledged pose."""
+
     width: int
     height: int
     pixels: bytes
-    state: dict
-    events: list
+    state: dict[str, Any]
+    events: list[list[Any]]
 
-    def image(self):
+    def image(self) -> Image.Image:
         """Return a straight-alpha Pillow image suitable for PNG output."""
-        from PIL import Image
-
         return Image.frombytes("RGBa", (self.width, self.height), self.pixels).convert("RGBA")
 
 
 class Session(Protocol):
-    info: dict
+    """A single-use renderer, usable with async with on the initiating loop."""
+
+    info: dict[str, Any]
+    width: int
+    height: int
 
     @property
     def pid(self) -> int | None: ...
-    async def __aenter__(self): ...
-    async def __aexit__(self, *exc): ...
-    async def frame(self, delta: float = 0, *commands) -> Frame: ...
-    async def close(self): ...
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(self, *exc: object) -> None: ...
+    async def frame(self, delta: float = 0, *commands: Command) -> Frame: ...
+    async def close(self) -> None: ...
 
 
 class RenderSession:
-    """A single in-flight frame per renderer. Flet's embedded executable
-    supports multiprocessing spawn, including a packaged Windows app.
-    """
+    """One isolated process and one in-flight frame per renderer."""
 
-    def __init__(self, module: str, options: dict, width: int, height: int, *, timeout: float = 30):
+    def __init__(
+        self, module: str, options: dict[str, Any], width: int, height: int, *, timeout: float = 30
+    ) -> None:
         self.width, self.height = frame_size(width, height)
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be finite and positive")
         self.module = module
         self.options = dict(options)
         self.timeout = timeout
-        self.info = {}
-        self._process = None
-        self._connection = None
-        self._pixels = None
+        self.info: dict[str, Any] = {}
+        self._process: BaseProcess | None = None
+        self._connection: _Connection | None = None
+        self._pixels: SharedMemory | None = None
         self._started = False
         self._lock = asyncio.Lock()
+        self._closing: asyncio.Task[None] | None = None
 
     @property
-    def pid(self):
+    def pid(self) -> int | None:
         return self._process.pid if self._process else None
 
-    async def __aenter__(self):
-        if self._started:
+    async def __aenter__(self) -> Self:
+        if self._started or self._closing is not None:
             raise RuntimeError("Create a new session for each mount")
         self._started = True
         from ._worker import serve
 
         extra = self.module.split(".")[1]
-        if missing := missing_dependencies(extra):
+        if extra == "live2d":
+            check = check_backend(extra)
+            if not check.ready:
+                raise RenderError(f"{check.message} {check.hint}")
+        elif missing := missing_dependencies(extra):
             raise RenderError(f"Missing {', '.join(missing)}. Install flet-anim[{extra}]")
         context = mp.get_context("spawn")
         try:
@@ -105,14 +153,14 @@ class RenderSession:
             await self.close()
             raise
 
-    async def _request(self, request):
+    async def _request(self, request: bytes | None) -> dict[str, Any]:
         conn = self._connection
         if conn is None:
             raise RenderError("No open renderer")
 
         def exchange():
             if request is not None:
-                conn.send_bytes(json.dumps(request, allow_nan=False).encode())
+                conn.send_bytes(request)
             if not conn.poll(self.timeout):
                 raise RenderError(f"Renderer timed out after {self.timeout:g}s")
             return json.loads(conn.recv_bytes())
@@ -131,13 +179,17 @@ class RenderSession:
             raise RenderError(reply["error"])
         return reply
 
-    async def frame(self, delta: float = 0, *commands) -> Frame:
-        if not math.isfinite(delta) or not 0 <= delta <= 60:
-            raise ValueError("delta must be in the range 0..60 seconds")
+    async def frame(self, delta: float = 0, *commands: Command) -> Frame:
+        validate_frame(delta, commands)
+        request = json.dumps(
+            {"commands": commands, "delta": float(delta)}, allow_nan=False
+        ).encode()
         async with self._lock:
+            if self._connection is None or self._closing is not None:
+                raise RenderError("No open renderer")
             try:
-                result = await self._request({"commands": commands, "delta": delta})
-                if self._pixels is None:
+                result = await self._request(request)
+                if self._pixels is None or self._pixels.buf is None:
                     raise RenderError("Renderer closed during frame transfer")
                 return Frame(
                     self.width,
@@ -147,28 +199,39 @@ class RenderSession:
                     result["events"],
                 )
             except BaseException:
+                # An interrupted request can leave an unread reply on the pipe.
                 await self.close()
                 raise
 
-    async def close(self):
+    async def close(self) -> None:
+        """Wait for the same cleanup on repeated, concurrent or cancelled closes."""
+        if self._closing is None:
+            self._closing = asyncio.create_task(self._release())
+        await asyncio.shield(self._closing)
+
+    async def _release(self) -> None:
         proc, self._process = self._process, None
         conn, self._connection = self._connection, None
         pixels, self._pixels = self._pixels, None
-        if conn:
-            conn.close()
-        if pixels:
-            pixels.close()
-            pixels.unlink()
-        if proc:
+        try:
+            if conn:
+                conn.close()
+        finally:
+            try:
+                if pixels:
+                    pixels.close()
+                    pixels.unlink()
+            finally:
+                if proc:
+                    await asyncio.to_thread(_reap, proc)
 
-            def reap():
-                proc.join(1.5)
-                if proc.is_alive():
-                    proc.kill()
-                    proc.join()
-                proc.close()
-
-            await asyncio.shield(asyncio.to_thread(reap))
-
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self.close()
+
+
+def _reap(proc: BaseProcess) -> None:
+    proc.join(1.5)
+    if proc.is_alive():
+        proc.kill()
+        proc.join()
+    proc.close()

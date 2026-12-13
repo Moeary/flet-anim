@@ -1,21 +1,43 @@
 """Package and validate local Windows deliverables. No publication or uploads."""
 
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "dist"
+from release_files import (
+    DIST,
+    MAIN_WHEEL,
+    ROOT,
+    SDIST,
+    STUDIO,
+    VERSION,
+    notices,
+    runtime_wheel,
+    wheel_hashes,
+)
 
 
 def checksum(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _check_certificate(archive, name, member):
+    """Only the unchanged public CA bundle from the dependency wheel may be shipped."""
+    if member != f"{name}/site-packages/certifi/cacert.pem":
+        raise ValueError(f"Unrecognized certificate file: {member}")
+    data = archive.read(member)
+    if b"PRIVATE KEY" not in data and b"BEGIN CERTIFICATE" in data:
+        for dependency in (DIST / "offline").glob("certifi-*.whl"):
+            with zipfile.ZipFile(dependency) as source:
+                if data == source.read("certifi/cacert.pem"):
+                    return
+    raise ValueError("Studio CA data does not match the verified certifi wheel")
 
 
 def archive(directory, name):
@@ -27,9 +49,8 @@ def archive(directory, name):
             raise RuntimeError("Unexpected archive stage")
         stage = work / name
         shutil.copytree(directory, stage, ignore=shutil.ignore_patterns("__pycache__"))
-        for filename in ("THIRD_PARTY.md", "README.zh-CN.md", "CHANGELOG.md", "README.md"):
-            shutil.copy2(ROOT / filename, stage / filename)
-        shutil.copytree(ROOT / "docs", stage / "docs", dirs_exist_ok=True)
+        if directory == STUDIO / "build/windows":
+            notices(stage, include_guides=True)
         target = work / out.name
         if bz:
             subprocess.run(
@@ -42,10 +63,15 @@ def archive(directory, name):
             if not names or z.testzip():
                 raise RuntimeError(f"Corrupt archive {name}")
             for entry in names:
+                if entry.lower().endswith(".pem"):
+                    _check_certificate(z, name, entry)
                 if (
                     not entry.startswith(name + "/")
                     or ".." in Path(entry).parts
-                    or entry.endswith((".moc3", ".lpk", ".wpk", ".moc"))
+                    or entry.lower().endswith(
+                        (".moc3", ".lpk", ".wpk", ".moc", ".key", ".pfx", ".qcow2", ".iso")
+                    )
+                    or {".local", ".native", ".pixi"}.intersection(Path(entry).parts)
                 ):
                     raise RuntimeError(f"Unexpected file in archive: {entry}")
         target.replace(out)
@@ -73,16 +99,22 @@ def verify(path, script):
 
 
 def main():
-    v = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
-    desktop = ROOT / "build/desktop/build/windows"
+    v = VERSION
+    desktop = STUDIO / "build/windows"
     if (
         not (desktop / "flet_anim_studio.exe").exists()
         or not (DIST / "offline/install.py").exists()
     ):
         raise SystemExit("Build the windows and offline targets first.")
+    manifest = json.loads((desktop / "FLETANIM-BUILD.json").read_text(encoding="utf-8"))
+    if manifest != {"version": VERSION, "wheels": wheel_hashes()}:
+        raise RuntimeError("Studio was built with different wheels. Run pixi run windows.")
+    for name, digest in wheel_hashes().items():
+        if checksum(DIST / "offline" / name) != digest:
+            raise RuntimeError("Offline kit has stale wheels. Run pixi run offline.")
     studio = archive(desktop, f"FletAnim-Studio-{v}-win-x64")
     wheels = archive(DIST / "offline", f"FletAnim-Offline-{v}-win-x64")
-    files = [p for p in sorted(DIST.glob("flet_anim-*")) if p.is_file()] + [studio, wheels]
+    files = [MAIN_WHEEL, runtime_wheel(), SDIST, studio, wheels]
     (DIST / "SHA256SUMS").write_text(
         "".join(f"{checksum(p)}  {p.name}\n" for p in files), encoding="ascii"
     )

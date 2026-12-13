@@ -1,18 +1,36 @@
-# FletAnim dependency notices
+# Distribution notes for FletAnim 0.4
 
-This is a local development build. It does not grant rights to commercial SDKs, third-party code or model assets. Review the terms for the particular use and distribution channel before releasing binaries.
+This is a local engineering preview. The author has not selected a license for FletAnim's own code, examples or original assets. Build success and metadata validation do not grant permission to publish. These notes describe the tested packages and flag checks for the distributor. They are not legal advice.
 
-## Included sources and runtimes
+## What is in each artifact
 
-- **Flet Rive** — the unmodified Flutter binding from the Flet contributors' [flet-rive 1.1.4 wheel](https://pypi.org/project/flet-rive/1.1.4/). The Dart files, Flutter manifest, Apache-2.0 license and provenance notice are in `flutter/flet_rive` in the wheel and `src/flutter/flet_rive` in the repository. They are used for Flet desktop builds. Rive support also depends on the [Rive Flutter runtime](https://pub.dev/packages/rive/license).
-- **Spine** — each platform-specific wheel contains four bridges compiled from pinned [Esoteric Software spine-cpp](https://github.com/EsotericSoftware/spine-runtimes) revisions. Each runtime has its own `LICENSE.spine-runtimes` and `source.txt` next to its shared library under `flet_anim/spine/runtime/abi2/<version>`. The portable wheel includes the C++ bridge source and build tool. Check the [Spine Runtimes License Agreement](https://esotericsoftware.com/spine-runtimes-license) and the accompanying version-specific notices.
+| Artifact | Contents | Review before sharing |
+| --- | --- | --- |
+| `flet-anim` portable wheel and source archive | Python code, local build tools, C++ bridge source and original example data. No SDK binaries, copied Flutter extensions or private models | Select terms for the project's own work. Review the bridge and SDK integration separately |
+| `flet-anim-spine-runtime` local wheel | Four compiled bridges linked with pinned spine-cpp source, each with `LICENSE.spine-runtimes` and `source.txt` | Review the Spine terms for a component intended for other developers. Keep the notices attached |
+| Live2D local build | Installed outside both wheels. Builds a wrapper against the supplied Cubism Core on the user's machine | Check the SDK terms and the exact redistributable list before moving files outside the build environment |
+| Studio and offline developer kit | Include third-party binaries. The kit contains dependency wheels and a Flet client archive. Studio contains the embedded Python and Flutter runtimes and native libraries | Treat the product and the developer kit as separate distributions. Review redistributable lists, notices, source obligations and model rights before release |
 
-## External dependencies
+The repo's desktop workflow builds and tests locally on each runner. It has no package publishing or artifact upload step. Do not attach the hidden local build caches, virtual disks, diagnostic media or user models to a release.
 
-- **Live2D** — [live2d-py](https://github.com/EasyLive2D/live2d-py) 1.1.x provides Python bindings and native support. The optional `build-live2d` command compiles the binding on the user’s machine from pinned sources. It disables OpenGL debug callbacks and adapts legacy framebuffer entry points on macOS. The FletAnim wheels include neither the Live2D binding nor Cubism Core. The wrapper's license does not replace terms for Cubism SDK components. See the [Live2D Cubism licensing information](https://www.live2d.com/en/sdk/license/).
-- **Lottie** — [rlottie-python](https://pypi.org/project/rlottie-python/1.3.8/) provides the ctypes interface to [rlottie](https://github.com/Samsung/rlottie). Consult the license and source for both the Python wrapper and its included native code. The Python wrapper ships an LGPL 2.1 license.
-- **Flet and rendering** — [Flet](https://github.com/flet-dev/flet), Flutter, GLFW, PyOpenGL, Pillow and NumPy have independent licenses. The offline kit preserves dependency wheels and the Flet desktop archive as originally distributed. The packaged Studio uses the Flet toolchain's embedded runtime and dependencies. Keep all applicable notices.
+## Spine
 
-## Samples
+See the [Spine Runtimes License Agreement](https://esotericsoftware.com/spine-runtimes-license) and [Spine Editor License Agreement §2](https://esotericsoftware.com/spine-editor-license). The terms distinguish evaluation and integration, development of products containing the runtime and distribution of finished products. Section 2.4 explicitly discusses SDK and library users. Confirm the applicable editor licenses, product functionality and restrictions on editor substitutes. Do not assume that a runtime-only wheel qualifies as a finished product. Retain copyright and license texts from the exact [spine-runtimes](https://github.com/EsotericSoftware/spine-runtimes) revisions in `flet_anim_spine_runtime/abi2/<family>/`. The four revisions have different historical notices.
 
-The Lumi, Ray, Scout, Orbit and Orbs sample files are generated locally by the scripts in `examples/`. They contain no user-provided artwork or commercial character models. No Live2D model is supplied. Use appropriate local test data.
+## Live2D
+
+The [live2d-py 1.1.1 wrapper](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/LICENSE) carries MIT terms. [Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) is proprietary. Review the [proprietary software agreement](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html), [open software agreement](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html) and [SDK release rules](https://www.live2d.com/en/sdk/license/). Check the applicable SDK version and `RedistributableFiles.txt`, downstream terms and notices. Because Studio can open user-selected models, confirm whether the [expandable application rules](https://www.live2d.com/en/sdk/license/expandable/) apply to the intended product. A wrapper license alone does not settle that classification.
+
+The local compatibility command disables the wrapper's optional OpenGL debug calls and adapts the GL loader's EXT entry points on macOS. It does not modify Cubism Core. Its download cache, local binding, shaders and SDK files are excluded from both distribution wheels.
+
+## Flet, Rive and rendering
+
+- [Flet](https://github.com/flet-dev/flet/blob/main/LICENSE), the desktop client and [flet-rive 1.1.4](https://pypi.org/project/flet-rive/1.1.4/) carry Apache-2.0 terms. Only the official package installs `flutter/flet_rive`. Review the [Rive Flutter runtime](https://pub.dev/packages/rive/license) and shipped native components separately. Retain Flutter's generated notices and dependency notices.
+- [rlottie-python 1.3.8](https://pypi.org/project/rlottie-python/1.3.8/) includes an LGPL 2.1 text. Check the wrapper and its bundled native build individually, including source availability, notices and the user's ability to replace covered libraries where required. Upstream [rlottie COPYING](https://github.com/Samsung/rlottie/blob/master/COPYING) describes separate terms for the renderer and third-party code.
+- Check each shipped build of Python, Flutter, GLFW, PyOpenGL, NumPy, Pillow and their bundled dependencies. Preserve the distribution metadata and license files. The presence of a notice in an upstream archive is only part of a release review.
+
+## Sample assets
+
+Lumi, Ray, Scout, Orbit and Orbs are original test data generated by the scripts in `examples/`. No Live2D model or external test skeleton is supplied. A right to use a runtime does not grant a right to publish models, textures, audio or output artwork.
+
+[中文分发检查说明](docs/distribution.md)

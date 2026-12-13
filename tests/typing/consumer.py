@@ -1,0 +1,33 @@
+"""Static consumer assertions, checked against the wheel with mypy."""
+
+from pathlib import Path
+from typing import assert_type
+
+import flet_anim as anim
+
+
+def on_error(event: anim.AnimationEvent[str]) -> None:
+    assert_type(event.data, str)
+    assert_type(event.name, str)
+
+
+async def example(path: Path) -> None:
+    assert_type(anim.Player(path, kind="live2d"), anim.Live2D)
+    assert_type(anim.Player(path, kind="rive"), anim.Rive)
+    assert_type(anim.Player(path, kind="sheet"), anim.SpriteSheet)
+    assert_type(anim.Player(path, kind="aseprite"), anim.Aseprite)
+    assert_type(anim.Player(path, kind="lottie"), anim.Lottie)
+    assert_type(anim.Player(path, kind="gif"), anim.Gif)
+    assert_type(anim.Player(path, kind="webp"), anim.AnimatedImage)
+    actor = anim.Player(path, kind="spine", on_error=on_error)
+    assert_type(actor, anim.Spine)
+    actor.set_animation("wave")
+    actor.set_skin("peach")
+    async with actor.session() as session:
+        assert_type(await session.frame(), anim.Frame)
+        assert_type(session.pid, int | None)
+    assert_type(await actor.flush(), anim.Frame)
+    auto = anim.Player(path)
+    if isinstance(auto, anim.Spine):
+        auto.queue_animation("idle")
+    assert_type(anim.check_backend("gif"), anim.BackendCheck)

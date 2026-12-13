@@ -81,7 +81,10 @@ def unpack(archive, root):
             if not target.resolve().is_relative_to(root.resolve()):
                 raise ValueError("Unexpected output path")
             target.parent.mkdir(parents=True, exist_ok=True)
-            with source.extractfile(member) as src, target.open("xb") as dst:
+            stream = source.extractfile(member)
+            if stream is None:
+                raise ValueError("Missing regular file in source archive")
+            with stream as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
 
 

@@ -1,15 +1,13 @@
 """Exercise one wheel with no native extras, then all extras, outside the working tree."""
 
 import os
-import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from release_files import MAIN_WHEEL, ROOT, runtime_wheel
 
 
 def main():
@@ -26,13 +24,8 @@ def main():
         if env.get(name):
             env[name] = str(Path(env[name]).resolve())
     base = Path(tempfile.gettempdir()).resolve()
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]["version"]
-    tag = (
-        "any"
-        if "--portable" in sys.argv
-        else runpy.run_path(str(ROOT / "src/flet_anim/spine/platforms.py"))["native_tag"]()
-    )
-    wheel = ROOT / "dist" / f"flet_anim-{version}-py3-none-{tag}.whl"
+    portable = "--portable" in sys.argv
+    wheel = MAIN_WHEEL
     with tempfile.TemporaryDirectory(prefix="flet-anim-install-", dir=base) as tmp:
         work = Path(tmp).resolve()
         if work.parent != base or not work.name.startswith("flet-anim-install-"):
@@ -63,20 +56,22 @@ def main():
             """import asyncio, sys, pathlib, flet_anim as anim
 from importlib.util import find_spec
 assert pathlib.Path(anim.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix))
-for name in ('numpy','OpenGL','live2d','glfw','rlottie_python','flet_rive','flet_lottie'):
+for name in ('numpy','OpenGL','live2d','glfw','rlottie_python','flet_rive','flet_lottie','flet_anim_spine_runtime'):
     assert find_spec(name) is None, name
 async def main():
     for name in ('aseprite','dragonbones','sheet','sequence','gif','webp','apng'):
         async with anim.Player(anim.sample(name)).session() as s:
             frame=await s.frame(.12)
-            assert frame.image().getbbox() and s.pid is None
+            later=await s.frame(.21)
+            assert frame.image().getbbox() and later.image().getbbox() and s.pid is None
+            assert frame.pixels != later.pixels, sample
 asyncio.run(main())
 print("Base wheel OK without OpenGL, NumPy or platform SDKs.")""",
         )
         install("[all]")
         run("-m", "pip", "check")
         run("-m", "flet_anim", "doctor")
-        if tag == "any":
+        if portable:
             run(
                 "-m",
                 "flet_anim",
@@ -87,6 +82,7 @@ print("Base wheel OK without OpenGL, NumPy or platform SDKs.")""",
                 ROOT / ".native/cache",
             )
         else:
+            run("-m", "pip", "install", "--no-index", "--no-deps", runtime_wheel())
             run(
                 "-c",
                 """from flet_anim.spine.runtime import PINS,runtime_dir,LIBRARY

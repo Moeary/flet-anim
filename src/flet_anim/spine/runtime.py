@@ -2,6 +2,7 @@
 
 import os
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 ABI = 2
@@ -42,7 +43,11 @@ def runtime_dir(family: str) -> Path:
     if family not in PINS:
         raise ValueError(f"Unsupported Spine version {family!r}. Supported: {', '.join(PINS)}")
     location = runtime_home() / f"abi{ABI}" / family
-    bundled = Path(__file__).resolve().parent / "runtime" / f"abi{ABI}" / family
-    if not os.getenv("FLET_SPINE_HOME") and (bundled / LIBRARY).is_file():
-        return bundled
+    if os.getenv("FLET_SPINE_HOME"):
+        return location
+    spec = find_spec("flet_anim_spine_runtime")
+    if spec and spec.origin:
+        runtime = Path(spec.origin).resolve().parent / f"abi{ABI}" / family
+        if (runtime / LIBRARY).is_file():
+            return runtime
     return location

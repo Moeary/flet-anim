@@ -107,7 +107,7 @@ class Renderer:
         self.view = (1, 0, 0)
         self.projection = None
         self.animation = None
-        self.pending = deque()
+        self.pending: deque[tuple[str, bool, float]] = deque()
         self.overlays = {}
         self.events = []
         self.skin = "default" if "default" in sk.skins else None

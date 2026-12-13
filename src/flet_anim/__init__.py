@@ -1,8 +1,9 @@
 """FletAnim. Interactive animation controls and offscreen frame sessions."""
 
 from .aseprite import Aseprite
-from .capabilities import available
-from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession
+from .capabilities import BackendCheck, available, check_backend
+from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession, Session
+from .diagnostics import probe
 from .dragonbones import DragonBones
 from .export import export_animation
 from .images import AnimatedImage, Gif, ImageSequence, SpriteSheet
@@ -13,12 +14,13 @@ from .rive import Rive
 from .samples import sample
 from .spine import Spine
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     "AnimatedImage",
     "AnimationEvent",
     "AnimationView",
     "Aseprite",
+    "BackendCheck",
     "DragonBones",
     "Frame",
     "Gif",
@@ -29,9 +31,12 @@ __all__ = [
     "RenderError",
     "RenderSession",
     "Rive",
+    "Session",
     "Spine",
     "SpriteSheet",
     "available",
+    "check_backend",
+    "probe",
     "detect",
     "sample",
     "export_animation",

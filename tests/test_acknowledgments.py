@@ -89,7 +89,7 @@ def test_compatibility_build_inputs_checked_before_use(tmp_path):
 
 
 def test_legacy_gl_guard(monkeypatch):
-    monkeypatch.setattr(runtime.sys, "platform", "linux")
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(runtime, "local_package", lambda: None)
     surface = SimpleNamespace(describe=lambda: {"opengl": "3.3 (Compatibility Profile)"})
     events = []
@@ -108,8 +108,8 @@ def test_legacy_gl_guard(monkeypatch):
 
 
 def test_compatibility_sdk_resolution(tmp_path, monkeypatch):
-    monkeypatch.setattr(runtime.sys, "platform", "darwin")
-    monkeypatch.setattr(runtime.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(runtime, "platform", SimpleNamespace(machine=lambda: "x86_64"))
     monkeypatch.setenv("FLET_ANIM_LIVE2D_HOME", str(tmp_path))
     monkeypatch.delenv("FLET_ANIM_LIVE2D_STOCK", raising=False)
     assert not runtime.sdk_installed()

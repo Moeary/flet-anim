@@ -3,7 +3,7 @@ name: Desktop
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["docs/**"]
   pull_request:
   workflow_dispatch:
 
@@ -61,7 +61,7 @@ jobs:
           7z x $archive "-o$env:pythonLocation" opengl32.dll libEGL.dll -y
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
       - name: Install the extension and tools
-        run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff
+        run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff mypy==2.4.1 twine==7.0.0
       - name: Install the locked macOS environment
         if: runner.os == 'macOS'
         uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
@@ -72,22 +72,37 @@ jobs:
       - name: Run the Apple Silicon verification script with Pixi
         if: runner.os == 'macOS'
         run: bash scripts/verify_mac.sh
+      - name: Test the supported Pillow floor in the locked lightweight environment
+        if: runner.os == 'macOS'
+        env:
+          REQUIRE_SPINE: ""
+        run: pixi run --locked -e minimum test --tb=short
       - name: Build all four official Spine runtime families
         if: runner.os != 'macOS'
         run: python -m flet_anim build-spine all --jobs 3
       - name: Check code style
-        run: python -m ruff check src scripts examples tests hatch_build.py
+        run: |
+          python -m ruff check src scripts examples tests runtime
+          python -m mypy src/flet_anim
       - name: Build and inspect local wheels
         run: python scripts/build.py --native
-      - name: Install platform wheel outside editable mode
+      - name: Validate metadata, independent installs and README examples
         shell: bash
         run: |
-          python -m pip install --no-deps --force-reinstall $(ls dist/*-py3-none-*.whl | grep -v 'none-any')
+          python -m twine check --strict dist/*.whl dist/*.tar.gz
+          python scripts/check_installation.py --desktop
+          python scripts/check_examples.py
+      - name: Install portable and runtime wheels outside editable mode
+        shell: bash
+        run: |
+          python -m pip install --no-deps --force-reinstall dist/flet_anim-*-py3-none-any.whl dist/flet_anim_spine_runtime-*.whl
           python -m pip check
           python -c "import flet_anim as a; print(a.__file__); print(a.sample('spine'))"
       - name: Probe the native backends
+        env:
+          FLET_SPINE_HOME: ""
         run: python -m flet_anim doctor --probe --strict
-      - name: Run tests with bundled runtimes
+      - name: Run tests with the separately installed runtime wheel
         env:
           FLET_SPINE_HOME: ""
         run: python -m pytest -q --tb=short
@@ -99,13 +114,3 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python examples/gallery_check.py
-      - name: Retain the verified platform wheel
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: flet-anim-${{ matrix.os }}-${{ runner.arch }}
-          path: |
-            dist/*.whl
-            !dist/*-none-any.whl
-          if-no-files-found: error
-          retention-days: 7

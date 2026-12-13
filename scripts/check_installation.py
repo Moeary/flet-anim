@@ -1,0 +1,215 @@
+"""Exercise pip's resolver, package ownership and migration in a disposable venv.
+
+Use --previous /path/to/flet_anim-0.3.0...whl to include the legacy collision.
+FLET_ANIM_WHEELHOUSE may point to an offline dependency set. This script
+never uninstalls or repairs anything in the invoking Python environment.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import venv
+from pathlib import Path
+
+from release_files import DIST, MAIN_WHEEL, ROOT, VERSION, runtime_wheel
+
+OFFICIAL = "flet-rive==1.1.4"
+RUNTIME = "flet-anim-spine-runtime"
+OWNERSHIP = """
+import importlib.metadata as meta, pathlib, sys
+from flet_desktop.extensions import find_installed_extensions
+expected = {'flutter/flet_rive/' + suffix for suffix in (
+    'pubspec.yaml','lib/flet_rive.dart','lib/src/rive.dart','lib/src/extension.dart'
+)}
+owners = {p: [] for p in expected}
+for dist in meta.distributions():
+    for item in dist.files or ():
+        name=item.as_posix()
+        if name in owners:
+            assert item.locate().is_file(), (dist.name,name)
+            owners[name].append(dist.name)
+assert all(ds == ['flet-rive'] for ds in owners.values()), owners
+assert [e.distribution for e in find_installed_extensions() if e.package=='flet_rive']==['flet-rive']
+from flet_rive import Rive
+assert Rive
+"""
+BASE = """
+import importlib.util,sys
+from pathlib import Path
+import flet_anim as anim
+location=Path(anim.__file__).resolve()
+assert location.is_relative_to(Path(sys.prefix).resolve()), location
+assert not [p for p in location.parent.rglob('*') if p.suffix in {'.so','.dylib','.pyd','.dll'}]
+assert anim.sample('aseprite').is_file()
+assert not (set(sys.modules) & {'glfw','live2d','OpenGL.GL','rlottie_python'})
+"""
+
+
+def check(work, previous, desktop):
+    venv.EnvBuilder(with_pip=True).create(work / "env")
+    python = work / "env" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    env = dict(os.environ, PYTHONUTF8="1", PIP_DISABLE_PIP_VERSION_CHECK="1", PIP_NO_INPUT="1")
+    for name in ("PIXI_PROJECT_ROOT", "PYTHONHOME", "PYTHONPATH", "FLET_SPINE_HOME"):
+        env.pop(name, None)
+
+    def run(*args, expect=0):
+        result = subprocess.run(
+            [python, "-I", *args],
+            env=env,
+            cwd=work,
+            text=True,
+            encoding="utf-8",
+            capture_output=True,
+            timeout=240,
+        )
+        if result.returncode != expect:
+            raise RuntimeError(
+                f"{args!r} returned {result.returncode}\n{result.stdout}\n{result.stderr}"
+            )
+        return result.stdout
+
+    actual = Path(run("-c", "import sys; print(sys.prefix)").strip()).resolve()
+    if actual != (work / "env").resolve() or actual == Path(sys.prefix).resolve():
+        raise RuntimeError("Refusing to change packages outside the disposable environment")
+
+    def play(owner):
+        if desktop:
+            env.setdefault("FLET_DESKTOP_FLAVOR", "full")
+            print(
+                run(
+                    ROOT / "scripts/check_rive_client.py",
+                    owner,
+                    ROOT / "examples/samples/orbit.riv",
+                ).strip(),
+                flush=True,
+            )
+
+    def pip(*args):
+        return run("-m", "pip", *args)
+
+    def install(*args):
+        options = ["--find-links", str(DIST)]
+        if path := os.environ.get("FLET_ANIM_WHEELHOUSE"):
+            options.extend(["--no-index", "--find-links", str(Path(path).resolve())])
+        pip("install", "--quiet", *options, *args)
+
+    def doctor(kind, *, success):
+        result = json.loads(
+            run(
+                "-m",
+                "flet_anim",
+                "doctor",
+                "--backend",
+                kind,
+                "--strict",
+                expect=0 if success else 1,
+            )
+        )
+        assert list(result["probes"]) == [kind]
+        return result["probes"][kind]
+
+    print(pip("--version").strip(), flush=True)
+    plan = json.loads(
+        pip(
+            "install",
+            "--dry-run",
+            "--ignore-installed",
+            "--no-index",
+            "--no-deps",
+            "--find-links",
+            str(DIST),
+            f"flet-anim=={VERSION}",
+            "--report",
+            "-",
+            "-q",
+        )
+    )
+    assert len(plan["install"]) == 1
+    assert plan["install"][0]["download_info"]["url"].endswith(MAIN_WHEEL.name)
+    install(f"flet-anim=={VERSION}")
+    run(
+        "-c",
+        BASE
+        + """
+for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet_anim_spine_runtime'):
+    assert importlib.util.find_spec(name) is None, name
+""",
+    )
+    assert doctor("gif", success=True)["status"] == "rendered"
+    assert doctor("rive", success=False)["code"] == "rive_extension_missing"
+    print("Default resolver selected the portable wheel alone", flush=True)
+
+    install("flet[desktop]==1.1.4", OFFICIAL)
+    run("-c", OWNERSHIP)
+    pip("uninstall", "-y", "flet-rive")
+    run("-c", BASE)
+    play("anim")
+    assert doctor("rive", success=False)["code"] == "rive_extension_missing"
+    pip("uninstall", "-y", "flet-anim")
+    install(OFFICIAL)
+    install(f"flet-anim[all]=={VERSION}")
+    run("-c", OWNERSHIP)
+    pip("check")
+    assert doctor("rive", success=True)["client_tested"] is False
+    assert doctor("spine", success=False)["code"] == "spine_runtime_missing"
+    install(runtime_wheel())
+    assert doctor("spine", success=True)["status"] == "rendered"
+    pip("uninstall", "-y", RUNTIME)
+    run("-c", BASE + "assert not anim.available('spine')")
+    assert doctor("spine", success=False)["code"] == "spine_runtime_missing"
+    install("--force-reinstall", "--no-deps", MAIN_WHEEL)
+    run("-c", OWNERSHIP)
+    install("--force-reinstall", "--no-deps", OFFICIAL)
+    run("-c", BASE + OWNERSHIP)
+    pip("uninstall", "-y", "flet-anim")
+    run("-c", OWNERSHIP)
+    play("official")
+    pip("check")
+    print(
+        "Both orders, forced reinstalls, runtime removal and independent uninstalls OK", flush=True
+    )
+
+    if previous:
+        # Exercise both a pre-existing official package and its first installation
+        # by the new all extra. Upgrade through pip's normal resolver in both cases.
+        for preinstalled in (True, False):
+            if not preinstalled:
+                pip("uninstall", "-y", "flet-anim", "flet-rive")
+            install("--no-deps", previous)
+            install("--upgrade", f"flet-anim[all]=={VERSION}")
+            # The 0.3.0 RECORD owns the same Flutter files. pip can remove them
+            # despite the official distribution still satisfying pip check.
+            pip("check")
+            result = json.loads(run("-m", "flet_anim", "doctor", "--backend", "rive"))
+            if result["checks"]["rive"]["code"] == "rive_extension_damaged":
+                issue = doctor("rive", success=False)
+                assert "--force-reinstall" in issue["hint"]
+                print("Detected legacy RECORD damage after upgrade", flush=True)
+                install("--force-reinstall", "--no-deps", OFFICIAL)
+            run("-c", BASE + OWNERSHIP)
+            assert doctor("rive", success=True)["status"] == "installed"
+            pip("check")
+            print("Legacy upgrade and official extension repair OK", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--previous", type=Path)
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Test playback after each uninstall on a full Rive-capable Flet client",
+    )
+    args = parser.parse_args()
+    old = args.previous.resolve(strict=True) if args.previous else None
+    if old and (not old.name.startswith("flet_anim-0.3.0-") or old.suffix != ".whl"):
+        parser.error("--previous must be a trusted 0.3.0 wheel")
+    with tempfile.TemporaryDirectory(prefix="flet-anim-consumer-") as temp:
+        check(Path(temp).resolve(), old, args.desktop)
+
+
+if __name__ == "__main__":
+    main()

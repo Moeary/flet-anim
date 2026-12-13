@@ -9,7 +9,17 @@ from multiprocessing.shared_memory import SharedMemory
 
 
 def serve(connection, name: str, module: str, options: dict, width: int, height: int):
-    # Pipe has its own handles. Native SDK diagnostic output cannot corrupt it.
+    # Only a spawned renderer may redirect these descriptors. Python-level
+    # redirect_stdout alone misses C/C++ diagnostics (including SDK startup).
+    if sys.stdout is not None and sys.stderr is not None:
+        try:
+            sys.stdout.flush()
+            os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+        except (AttributeError, OSError, ValueError):
+            pass
+        sys.stdout = sys.stderr
+
+    # The renderer protocol uses its own connection, never stdout.
     def reply(**data):
         connection.send_bytes(json.dumps(data, allow_nan=False).encode())
 
@@ -29,6 +39,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         while True:
                             message = json.loads(connection.recv_bytes())
                             frame = raster._draw(message["delta"], message["commands"])
+                            if memory.buf is None:
+                                raise RuntimeError("The shared frame buffer was closed")
                             memory.buf[: len(frame.pixels)] = frame.pixels
                             reply(state=frame.state, events=frame.events)
                     finally:
@@ -61,7 +73,15 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                 if module.endswith(".probe"):
                     from ..diagnostics import check_surface
 
-                    reply(info=check_surface(target, sdk))
+                    info = check_surface(target, sdk)
+                    if engine == "spine":
+                        from ..spine._native import bind
+                        from ..spine.runtime import LIBRARY, runtime_dir
+
+                        family = options.get("family", "4.2")
+                        bind(runtime_dir(family) / LIBRARY, family)
+                        info["family"] = family
+                    reply(info=info)
                     return
                 backend = importlib.import_module(module)
                 with closing(backend.Renderer(width, height, **options)) as renderer:
@@ -81,6 +101,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         target.begin()
                         state = renderer.draw(message["delta"])
                         # Windows rounds an attached mapping to a page boundary.
+                        if memory.buf is None:
+                            raise RuntimeError("The shared frame buffer was closed")
                         target.read(memory.buf[: width * height * 4])
                         events.extend(state.pop("_events", ()))
                         reply(state=state, events=events)

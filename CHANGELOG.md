@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 · Local preview, unreleased
+
+- Move platform-specific Spine libraries into the independently installable `flet-anim-spine-runtime` wheel. Only the portable wheel uses the `flet-anim` name. Existing source builds and ABI 2 caches remain supported.
+- Leave Flutter file ownership to official flet-rive, selected by the `rive` and `all` extras. See [migration notes](docs/installation.md) to repair an old shared RECORD after upgrading.
+- Add backend-specific JSON diagnostics, actionable macOS SDK checks and named callback snapshots. Support typed factory calls with explicit kinds.
+- Serialize rapid reloads of a single view. Wait for teardown with `wait_closed()`. Recover from malformed frame requests and accept ordered image lists on reload.
+- Make GIF palette and disposal behavior consistent across Pillow 11 and 13. Preserve transparent animated WebP margins. Honor dotLottie manifest order and nested image paths.
+- Add installed-wheel, package coexistence, migration, README desktop, typing and distribution metadata checks.
+
 ## 0.3.0 · Desktop preview
 
 - Support Live2D named hit areas, grouped parameter changes, normalized lip sync inputs, temporary expressions and motion replay counts.

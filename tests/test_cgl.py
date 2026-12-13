@@ -1,6 +1,7 @@
 """Check CGL's context fallback and release rules, even on non-Apple hosts."""
 
 import ctypes as c
+from types import SimpleNamespace
 
 import pytest
 
@@ -60,3 +61,24 @@ def test_cgl_all_formats_rejected(monkeypatch):
         pytest.fail("context should have failed")
     assert api.released == [15, 15]
     assert api.current == 7
+
+
+@pytest.mark.parametrize("cpu,arch", [(0x100000C, "arm64"), (0x1000007, "x86_64")])
+def test_runtime_wheel_rejects_too_new_macos_binaries(tmp_path, monkeypatch, cpu, arch):
+    import struct
+
+    from flet_anim.spine import platforms
+
+    path = tmp_path / "flet_spine.dylib"
+    monkeypatch.setattr(platforms, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(platforms, "platform", SimpleNamespace(machine=lambda: arch))
+    header = struct.pack("<8I", 0xFEEDFACF, cpu, 0, 6, 1, 24, 0, 0)
+    load = struct.pack("<6I", 0x32, 24, 1, 26 << 16, 26 << 16, 0)
+    path.write_bytes(header + load + bytes(24))
+    assert platforms.macos_minimum(path) == (26, 0, 0)
+    with pytest.raises(RuntimeError, match="needs macOS"):
+        platforms.check_wheel_library(path, f"macosx_14_0_{arch}")
+    platforms.check_wheel_library(path, f"macosx_26_0_{arch}")
+    path.write_bytes(header + load[:12])
+    with pytest.raises(RuntimeError, match="command size"):
+        platforms.macos_minimum(path)

@@ -1,6 +1,7 @@
 """Exercise actual Flet desktop frame acknowledgments, transport and remounts."""
 
 import asyncio
+import multiprocessing as mp
 import os
 import sys
 import time
@@ -80,7 +81,8 @@ async def main(page: ft.Page):
         page.controls.clear()
         page.update()
         await wait_for(lambda: all(m.renderer_pid is None for m in models), model)
-        await asyncio.sleep(0.4)
+        await asyncio.gather(*(m.wait_closed() for m in models))
+        assert all(m.renderer_pid is None and not m.mounted for m in models)
         page.add(model)
         await wait_for(lambda: model.frames_rendered >= 4, model)
         assert model.renderer_pid != old_pid and len(ready) == 2
@@ -93,9 +95,33 @@ async def main(page: ft.Page):
         await wait_for(lambda: model.frames_rendered >= 4, model)
         assert model.last_error is None and len(ready) == 3
         print("Reload recovered", flush=True)
+        # Bursts of file selections while previous workers are still starting.
+        peak = 0
+        for _ in range(8):
+            model.reload()
+            await asyncio.sleep(0.06)
+            active = [p for p in mp.active_children() if p.name == "FletAnim-spine"]
+            peak = max(peak, len(active))
+        await wait_for(lambda: model.frames_rendered >= 3, model)
+        assert peak <= 1, f"Overlapping Spine processes for one view: {peak}"
+        print("Rapid reload peak", peak, flush=True)
+        model.pause()
+        model.seek(0.45)
+        await model.flush()
+        model.visible = False
+        page.update()
+        await asyncio.sleep(0.25)
+        position = model.current_time
+        model.visible = True
+        page.update()
+        await asyncio.sleep(0.3)
+        assert model.current_time == position
+        model.resume()
+        await wait_for(lambda: model.current_time != position, model)
         page.controls.clear()
         page.update()
-        await asyncio.sleep(0.6)
+        await model.wait_closed()
+        assert not [p for p in mp.active_children() if p.name.startswith("FletAnim-")]
         success = True
     except Exception:
         traceback.print_exc()

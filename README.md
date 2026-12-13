@@ -1,49 +1,33 @@
 # FletAnim
 
-Interactive Live2D and Spine players for Flet, with a shared playback API for sprite sheets, image sequences, animated images, DragonBones, Aseprite, Lottie and Rive.
+FletAnim plays local 2D animations in Flet desktop apps. It exposes Live2D, Spine, image and vector controls through one Python import. Choose the dependencies your app needs.
 
-[简体中文](README.zh-CN.md) · [Platforms](docs/platforms.md) · [API](docs/api.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
+[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
 
-![FletAnim Studio with the bundled Lumi skeleton](docs/studio.png)
+![FletAnim Studio showing the original Lumi skeleton](docs/studio.png)
 
-## Quick start
+## A first app with no native animation SDK
 
-This is a desktop development preview. The repository targets Windows, macOS and Linux with CPython 3.11–3.14 and Flet 1.1.4. No external Flet animation packages are needed. FletAnim has not been published to PyPI.
-
-For **Apple Silicon with macOS 26 or later**, install Pixi and the Xcode Command Line Tools, then run `bash scripts/verify_mac.sh` from a graphical login. For other platforms see the [setup and verification guide](docs/platforms.md).
-
-To try an included animation from a source checkout on any supported desktop, use a fresh virtual environment.
+Use a new CPython 3.11–3.14 environment. This is the **0.4.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
 
 ```sh
-python -m pip install -e . "flet[desktop]==1.1.4"
-python -m flet_anim play --sample aseprite
+python -m pip install . "flet[desktop]==1.1.4"
+python -m flet_anim doctor --backend gif --strict
 ```
 
-From a checkout with the local Windows wheel in `dist`, run the following in a clean virtual environment.
-
-```powershell
-python -m pip install --find-links .\dist "flet-anim[all]==0.3.0" "flet[desktop]==1.1.4"
-python -m flet_anim doctor
-python -m flet_anim play --sample spine
-```
-
-For an offline installation, extract the developer kit and run `python install.py` using a clean virtual environment. The kit includes the Windows desktop client, dependency wheels and the four prebuilt Spine bridges.
+Save this example as `main.py` and run `python main.py`.
 
 ```python
 import flet as ft
 import flet_anim as anim
 
 
-def main(page: ft.Page):
-    player = anim.Player(anim.sample("spine"), animation="idle", fit=0.73, fps=60)
+def main(page: ft.Page) -> None:
+    player = anim.Gif(anim.sample("gif"), width=240, height=240)
     page.add(
         player,
-        ft.Row([
-            ft.Button("Wave", on_click=lambda e: player.set_animation("wave")),
-            ft.Button("Peach", on_click=lambda e: player.set_skin("peach")),
-            ft.Button("Pause", on_click=lambda e: player.pause()),
-            ft.Button("Play", on_click=lambda e: player.play()),
-        ]),
+        ft.Button("Pause", on_click=lambda e: player.pause()),
+        ft.Button("Play", on_click=lambda e: player.play()),
     )
 
 
@@ -51,32 +35,72 @@ if __name__ == "__main__":
     ft.run(main)
 ```
 
-Use a guarded entry point on every platform. Each native model lives in its own spawned process. The parent transfers one frame at a time through shared memory and Flet's `RawImage`. No Qt dependency or browser is required.
+Use the guarded entry point on all platforms. Native players launch isolated worker processes and transfer premultiplied RGBA frames through shared memory to Flet's RawImage. Only load trusted local files. Worker processes do not sandbox file access.
 
-## Choose the features you need
+## Choose a backend
 
-| Install | Controls | Examples |
+| Installation | Controls | Included samples |
 | --- | --- | --- |
-| `flet-anim` | `AnimatedImage`, `Gif`, `ImageSequence`, `SpriteSheet`, `Aseprite`, `DragonBones` | `gif`, `apng`, `webp`, `sequence`, `sheet`, `aseprite`, `dragonbones` |
-| `flet-anim` with full Flet desktop client | `Rive` via Flutter, Dart extension included for Flet builds | `rive` |
-| `flet-anim[live2d]` | `Live2D` via live2d-py 1.1.x | Use a local model you are authorized to load |
-| `flet-anim[spine]` | `Spine` via spine-cpp 3.8, 4.0, 4.1 or 4.2 | `spine` |
-| `flet-anim[lottie]` | `Lottie` via rlottie | `lottie`, `dotlottie`, `tgs` |
+| Base | AnimatedImage, Gif, ImageSequence, SpriteSheet, Aseprite, DragonBones | gif, apng, webp, sequence, sheet, aseprite, dragonbones |
+| `[lottie]` | Lottie via rlottie-python | lottie, dotlottie, tgs |
+| `[rive]` | Rive via the official Flutter extension and a full desktop client | rive |
+| `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1 and 4.2 | spine |
+| `[live2d]` | Live2D via live2d-py | Bring a model you have permission to use |
 
-All controls share the `flet_anim` import. The `all` extra installs the optional Python dependencies. A portable Python wheel includes bridge source only. To use Spine with that wheel, run `python -m flet_anim build-spine 4.2` for the relevant runtime. Platform-specific wheels include all four bridges. On macOS or Linux with OpenGL below 4.3, run `python -m flet_anim build-live2d` to compile a local compatibility binding before loading Live2D. Compiling the binding requires CMake 3.26+ and a C++20 toolchain.
+The base wheel contains the Python API, sample data and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/installation.md) before upgrading an existing environment.
 
-Rive is rendered by Flutter and supports capture after mounting. On Linux use the Ubuntu 24.04 x86-64 full client, with `FLET_DESKTOP_FLAVOR=full`. The other controls also support offscreen frame sessions and export. Not every authoring feature of every file format is supported. Read the [compatibility notes](docs/api.md) before integrating. Only open trusted local files.
+## A Spine app
+
+From the checkout, install the graphics dependencies and compile only the runtime matching your model. This sample needs 4.2. The initial build downloads hash-checked source and needs a C++17 compiler and CMake 3.20+.
+
+```sh
+python -m pip install ".[spine]" "flet[desktop]==1.1.4"
+python -m flet_anim build-spine 4.2
+python -m flet_anim doctor --backend spine --strict
+```
+
+For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.4.0" "flet-anim-spine-runtime==0.4.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+def main(page: ft.Page) -> None:
+    player = anim.Spine(anim.sample("spine"), animation="idle", fit=0.73, fps=60)
+    page.add(
+        player,
+        ft.Button("Wave", on_click=lambda e: player.set_animation("wave", mix=0.2)),
+        ft.Button("Peach", on_click=lambda e: player.set_skin("peach")),
+    )
+
+
+if __name__ == "__main__":
+    ft.run(main)
+```
+
+Use `anim.Player(path, kind="spine")` when a factory is more convenient. A literal kind selects a concrete return type. Automatic detection requires an `isinstance` check before calling format-specific methods.
+
+## Live2D and platform checks
+
+On macOS install the Live2D extra and run `python -m flet_anim build-live2d` in the same environment. The stock 1.1.1 binary uses an unavailable OpenGL debug entry point. Linux on older OpenGL also needs the compatibility build. Use `python -m flet_anim doctor --backend live2d --strict` to verify SDK startup, then `python -m flet_anim inspect "/path/to/model.model3.json"` to load a model. The first check uses no model.
+
+Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted capture. The other controls also support standalone sessions and file export. See [platform notes](docs/platforms.md) for client, SDK and compiler requirements.
 
 ## Development
 
-```powershell
+Use Pixi 0.86.0 or newer. On Apple Silicon with macOS 26+ and Xcode Command Line Tools, `bash scripts/verify_mac.sh` runs the Mac checks. For the desktop matrix use these tasks from the checkout.
+
+```sh
 pixi install --locked --all
 pixi run --locked native
 pixi run --locked demo
 pixi run --locked matrix --desktop
-pixi run --locked wheel-test
+pixi run --locked native-wheel
+pixi run --locked install-test
+pixi run --locked -e quality release-check
 ```
 
-Spine builds require CMake 3.20+ and a native C++17 compiler. Rebuilding Studio with `pixi run windows` also requires the Windows Flutter toolchain. See [the development guide](README.zh-CN.md) for caches, offline validation and packaging.
+The matrix also checks two lightweight environments. The `minimum` environment runs the built-in fixtures with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client.
 
-No user model files are included. The original sample animations can be regenerated from the scripts in `examples`. This local project is independent of Flet, Live2D and Esoteric Software.
+The project is independent of Flet, Live2D and Esoteric Software. No license has been selected for the project's own code. Check [distribution boundaries](THIRD_PARTY.md) before sharing the library, optional runtimes or Studio.

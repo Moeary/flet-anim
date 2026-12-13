@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any, Literal, TypeAlias, overload
 
 from .aseprite import Aseprite
 from .core import AnimationView
@@ -76,7 +77,56 @@ def detect(src: str | Path | list | tuple) -> str:
     raise ValueError(f"Unknown animation format: {path.name}. Specify kind explicitly.")
 
 
-def Player(src, *, kind: str = "auto", **kwargs) -> AnimationView | Rive:
+Source: TypeAlias = str | Path | list[Any] | tuple[str | Path, ...]
+
+
+@overload
+def Player(src: Source, *, kind: Literal["live2d"], **kwargs: Any) -> Live2D: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["spine"], **kwargs: Any) -> Spine: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["dragonbones"], **kwargs: Any) -> DragonBones: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["lottie"], **kwargs: Any) -> Lottie: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["rive"], **kwargs: Any) -> Rive: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["gif"], **kwargs: Any) -> Gif: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["aseprite"], **kwargs: Any) -> Aseprite: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["sequence"], **kwargs: Any) -> ImageSequence: ...
+
+
+@overload
+def Player(src: Source, *, kind: Literal["sheet"], **kwargs: Any) -> SpriteSheet: ...
+
+
+@overload
+def Player(
+    src: Source, *, kind: Literal["image", "apng", "webp"], **kwargs: Any
+) -> AnimatedImage: ...
+
+
+@overload
+def Player(src: Source, *, kind: str = "auto", **kwargs: Any) -> AnimationView | Rive: ...
+
+
+def Player(src: Source, *, kind: str = "auto", **kwargs: Any) -> AnimationView | Rive:
     """Build a typed Flet control from a local file, folder or ordered list of files."""
     name = kind.lower()
     if name == "auto":

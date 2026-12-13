@@ -54,18 +54,18 @@ class Spine(AnimationView):
             raise ValueError("Mix duration must be between zero and 3600 seconds")
         return float(seconds)
 
-    def set_animation(self, name: str, *, loop: bool = True, mix: float = 0.0):
+    def set_animation(self, name: str, *, loop: bool = True, mix: float = 0.0) -> None:
         """Replace track zero and discard its queue. Mix is a crossfade in seconds."""
         if mix:
             self._send("animation", name, loop, self._mix_time(mix))
         else:
             self._send("animation", name, loop)
 
-    def queue_animation(self, name: str, *, loop: bool = False, mix: float = 0.0):
+    def queue_animation(self, name: str, *, loop: bool = False, mix: float = 0.0) -> None:
         """Start the next animation at the end of the current cycle, with optional overlap."""
         self._send("queue", name, loop, self._mix_time(mix))
 
-    def clear_queue(self):
+    def clear_queue(self) -> None:
         self._send("clear_queue")
 
     def set_overlay(
@@ -76,7 +76,7 @@ class Spine(AnimationView):
         loop: bool = True,
         mix: float = 0.0,
         alpha: float = 1.0,
-    ):
+    ) -> None:
         """Start an overlay track (1..31), or fade it out by supplying None."""
         if type(track) is not int or not 1 <= track <= 31 or not 0 <= alpha <= 1:
             raise ValueError("Overlay tracks use indices 1..31 and alpha in [0, 1]")
@@ -84,22 +84,22 @@ class Spine(AnimationView):
 
     async def _dispatch(self, kind, data):
         if kind == "animation_change":
-            await _emit(self._on_animation_change, self, data)
+            await _emit(self._on_animation_change, self, data, "animation_change")
         else:
             await super()._dispatch(kind, data)
 
-    def set_skin(self, name: str):
+    def set_skin(self, name: str) -> None:
         self._send("skin", name)
 
-    def seek(self, seconds: float):
+    def seek(self, seconds: float) -> None:
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Time must be finite and non-negative")
         self._send("seek", seconds)
 
-    def set_slot_visible(self, name: str, visible: bool):
+    def set_slot_visible(self, name: str, visible: bool) -> None:
         """Toggle a slot without changing the underlying animation."""
         self._send("slot", name, visible, key=("slot", name))
 
-    def refit(self):
+    def refit(self) -> None:
         """Fit to the next pose, then keep those bounds during playback."""
         self._send("refit")

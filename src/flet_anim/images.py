@@ -1,5 +1,6 @@
 """Pillow image timelines, directories of frames and JSON or grid sprite sheets."""
 
+import io
 import json
 import re
 from pathlib import Path
@@ -17,10 +18,33 @@ def _natural(path):
     )
 
 
+def _open_image(src):
+    reader = Image.open(src)
+    # Some animated WebP encoders omit the VP8X alpha hint for fully
+    # opaque frame rectangles on a transparent canvas. Pillow then
+    # discards the decoder's alpha channel. Request RGBA on an in-memory
+    # copy only. The original file and compressed pixel data stay intact.
+    if (
+        reader.format == "WEBP"
+        and reader.mode == "RGB"
+        and getattr(reader, "is_animated", False)
+        and reader.info.get("background", (255,))[-1] == 0
+    ):
+        reader.close()
+        data = io.BytesIO(Path(src).read_bytes())
+        head = data.read(21)
+        if len(head) == 21 and head[8:16] == b"WEBPVP8X" and head[20] & 0x02:
+            data.seek(20)
+            data.write(bytes([head[20] | 0x10]))
+        data.seek(0)
+        return Image.open(data)
+    return reader
+
+
 class ImageSource(Timeline):
     def __init__(self, src, frame_rate=None):
         self.path = src
-        self.reader = Image.open(src)
+        self.reader = _open_image(src)
         try:
             self.first = 1 if self.reader.info.get("default_image") else 0
             holds = []
@@ -186,10 +210,20 @@ class ImageSequence(RasterView):
             **kwargs,
         )
 
-    def reload(self, src=None):
-        if src is not None:
-            self._options["files"] = None
-        super().reload(src)
+    def reload(
+        self, src: str | Path | list[str | Path] | tuple[str | Path, ...] | None = None
+    ) -> None:
+        """Replace a directory or ordered file list, or reload the same selection."""
+        if isinstance(src, (list, tuple)):
+            if not src:
+                raise ValueError("A sequence cannot be empty")
+            files = [str(Path(f).expanduser().resolve()) for f in src]
+            self._options["files"] = files
+            super().reload(Path(files[0]).parent)
+        else:
+            if src is not None:
+                self._options["files"] = None
+            super().reload(src)
 
 
 class SpriteSheet(RasterView):

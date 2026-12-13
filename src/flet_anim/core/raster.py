@@ -5,10 +5,11 @@ import bisect
 import math
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any, Self
 
 from PIL import Image
 
-from .session import Frame, RenderError, frame_size
+from .session import Command, Frame, RenderError, frame_size, validate_frame
 from .view import AnimationView
 
 
@@ -29,6 +30,7 @@ class Timeline:
         for name, indices in self.tags.items():
             if not indices or min(indices) < 0 or max(indices) >= len(holds):
                 raise ValueError(f"Frame tag outside source: {name!r}")
+        self.info: dict[str, Any] = {}
         self.select(tag)
 
     def select(self, tag):
@@ -43,15 +45,18 @@ class Timeline:
             total += self.holds[index]
             self.ends.append(total)
         self.duration = total
-        self.info = {
-            "duration": total,
-            "frames": len(indices),
-            "animations": {key: sum(self.holds[i] for i in ids) for key, ids in self.tags.items()},
-        }
+        self.info.update(
+            duration=total,
+            frames=len(indices),
+            animations={key: sum(self.holds[i] for i in ids) for key, ids in self.tags.items()},
+        )
 
     def index_at(self, seconds):
         i = min(bisect.bisect_right(self.ends, seconds + 1e-10), len(self.ends) - 1)
         return self.indices[i]
+
+    def image(self, index: int) -> Image.Image:
+        raise NotImplementedError
 
     def pose(self, seconds):
         index = self.index_at(seconds)
@@ -105,7 +110,8 @@ class RasterSession:
         self.filter = self.options.pop("filtering")
         self.info = {}
         self._source = None
-        self._executor = None
+        self._executor: ThreadPoolExecutor | None = None
+        self._closing: asyncio.Future[None] | None = None
         self._used = False
         self._clock = 0.0
         self._iterations = 0
@@ -116,8 +122,8 @@ class RasterSession:
         self._source = self.source_type(**self.options)
         self.info = self._source.info
 
-    async def __aenter__(self):
-        if self._used:
+    async def __aenter__(self) -> Self:
+        if self._used or self._closing is not None:
             raise RuntimeError("Create a new session for each mount")
         self._used = True
         self._executor = ThreadPoolExecutor(1, thread_name_prefix="FletAnim")
@@ -141,7 +147,9 @@ class RasterSession:
 
     def _draw(self, delta, commands):
         source = self._source
-        events = []
+        if source is None:
+            raise RenderError("No open renderer")
+        events: list[list[Any]] = []
         hits = []
         for name, *values in commands:
             try:
@@ -211,25 +219,31 @@ class RasterSession:
         )
         return Frame(self.width, self.height, pixels, state, events)
 
-    async def frame(self, delta=0, *commands):
-        if not math.isfinite(delta) or not 0 <= delta <= 60:
-            raise ValueError("delta must be in the range 0..60 seconds")
-        return await self._submit(self._draw, delta, commands)
+    async def frame(self, delta: float = 0, *commands: Command) -> Frame:
+        validate_frame(delta, commands)
+        if self._executor is None:
+            raise RenderError("No open renderer")
+        try:
+            return await self._submit(self._draw, delta, commands)
+        except BaseException:
+            await self.close()
+            raise
 
-    def _release(self):
+    def _release(self) -> None:
         if self._source is not None:
             self._source.close()
             self._source = None
             self._cached = None
 
-    async def close(self):
+    async def close(self) -> None:
         executor, self._executor = self._executor, None
         if executor is not None:
-            future = asyncio.get_running_loop().run_in_executor(executor, self._release)
+            self._closing = asyncio.get_running_loop().run_in_executor(executor, self._release)
             executor.shutdown(wait=False)
-            await asyncio.shield(future)
+        if self._closing is not None:
+            await asyncio.shield(self._closing)
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self.close()
 
 
@@ -246,13 +260,13 @@ class RasterView(AnimationView):
             "software", src, options=dict(options or {}, loop=loop, filtering=filtering), **layout
         )
 
-    def session(self, *, timeout=30):
+    def session(self, *, timeout: float = 30) -> RasterSession:
         return RasterSession(self._source_type, self._options, *self._size, timeout=timeout)
 
-    def seek(self, seconds: float):
+    def seek(self, seconds: float) -> None:
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Time must be finite and non-negative")
         self._send("seek", seconds)
 
-    def set_animation(self, name: str | None, *, loop=True):
+    def set_animation(self, name: str | None, *, loop: bool = True) -> None:
         self._send("animation", name, loop)

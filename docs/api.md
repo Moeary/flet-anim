@@ -1,4 +1,4 @@
-# FletAnim 0.3 API
+# FletAnim 0.4 API
 
 `import flet_anim as anim` 是所有控件的公共入口。以下接口均在本地桌面环境使用，不支持 URL。传入文件路径时应选择可信素材。界面层按需启动后台渲染，只有调用构造函数不会启动渲染进程。
 
@@ -7,15 +7,17 @@
 ```python
 import flet_anim as anim
 
-actor = anim.Player("character.model3.json")
-skeleton = anim.Spine("hero.skel", atlas="hero.atlas", animation="idle")
+actor = anim.Player(anim.sample("gif"))
+skeleton = anim.Spine(anim.sample("spine"), animation="idle")
 scout = anim.Aseprite(anim.sample("aseprite"), tag="Hover")
-particles = anim.SpriteSheet("particles.png", frame_size=(64, 64), frame_rate=12)
+particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 ```
 
 `Player(src, kind="auto", **options)` 是工厂函数，返回相应类型的真实控件。可以通过 `isinstance(player, anim.Spine)` 判断后端。自动识别会读取文件头或 JSON 内容，显式指定类型可省略检测。未知 JSON 会报错。指定目录表示播放目录下的图片，模型请传配置文件。
 
-`detect(src)` 返回类型名。`available(kind, family=None)` 查询已安装的依赖模块，Spine 还会检查对应原生库 是否存在。它不测试显卡、模型或 Flet 客户端是否支持 Rive。`sample(name)` 返回随包分发的示例路径。
+`detect(src)` 返回类型名，`sample(name)` 返回随包分发的示例路径。`Player(src, kind="spine")` 等字面量类型可由 mypy 推断成具体控件。未指定类型时，建议用 `isinstance` 缩小返回类型，或直接使用对应类。详情见[安装和诊断](installation.md)。
+
+`available(kind, family=None)` 只做快速静态判断，检查依赖、已知的系统限制和 Spine 二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
 
 | kind | 控件 | 输入及特性 |
 | --- | --- | --- |
@@ -24,7 +26,7 @@ particles = anim.SpriteSheet("particles.png", frame_size=(64, 64), frame_rate=12
 | `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序和常用单骨与双骨 IK |
 | `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，标签和常用混合模式 |
 | `sheet` | `SpriteSheet` | 规则行列图集，或 TexturePacker / Aseprite 导出的 JSON、帧时长、标签和裁边信息 |
-| `sequence` | `ImageSequence` | 目录按数字自然排序，文件列表按输入顺序。支持 `pattern` 和 `frame_rate` |
+| `sequence` | `ImageSequence` | 目录按数字自然排序，文件列表按输入顺序。支持 `pattern` 和 `frame_rate`，`reload()` 可以切换到另一份有序列表或目录 |
 | `image`、`webp`、`apng`、`gif` | `AnimatedImage`、`Gif` | 采用文件内的逐帧时长。可以显式覆盖帧率。APNG 独立默认封面不计入播放 |
 | `lottie` | `Lottie` | Lottie JSON、gzip TGS、dotLottie 的 .lottie 归档。支持命名时间标记和指定归档中的动画 ID |
 | `rive` | `Rive` | .riv 文件，使用 Flutter 端 Rive 引擎，支持画板、时间线、状态机和输入交互 |
@@ -50,12 +52,15 @@ particles = anim.SpriteSheet("particles.png", frame_size=(64, 64), frame_rate=12
 | `on_loop` | None | 有限时间轴一次更新跨过循环时调用一次。状态中的 `loops_crossed` 是本帧跨过的次数。Live2D 只统计 SDK 报告结束并由本库重播的动作 |
 | `on_complete` | None | 非循环的有限时间轴播放结束，返回当帧状态。Live2D 使用动作回调 |
 
-同步与异步处理器都接收 `AnimationEvent`。`event.control` 是播放器，`event.data` 是事件数据。若回调修改其他 Flet 控件，调用 `page.update()` 显示变更。
+同步与异步处理器都接收 `AnimationEvent`。`event.name` 为事件名，`event.control` 是播放器，`event.data` 为当前事件的独立快照。若回调修改其他 Flet 控件，调用 `page.update()` 显示变更。
+
+事件名依次使用 `ready`、`complete`、`loop`，再分发当前帧产生的 `hit`、`error`、`motion_start`、`motion_end` 或 `animation_change`。并非每帧都会产生这些事件。错误载荷是字符串，可使用 `AnimationEvent[str]` 标注。其余事件数据是字典。回调可以是普通函数或异步函数。回调异常交给 `on_error`，错误处理器自身抛出的异常会被记录。长时间运行的回调会阻塞下一帧，适合把耗时工作交给独立任务。
 
 - `set_view(zoom=1, x=0, y=0)` 设置缩放和平移。x 正向朝右，y 正向朝上，以半幅为一单位。无参数时回到初始构图。
 - `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。
+- 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
-- `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。软件播放器不启动原生子进程。
+- `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。
 - 除 Live2D 和 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 动作、物理和表情有累积状态，未提供任意时间跳转。
 - `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
 
@@ -63,7 +68,11 @@ particles = anim.SpriteSheet("particles.png", frame_size=(64, 64), frame_rate=12
 
 ### Live2D
 
+下面的示例只创建控件并准备命令。挂载到页面或创建离屏会话时，需要将占位路径替换为有权使用的模型文件。
+
 ```python
+import flet_anim as anim
+
 actor = anim.Live2D(
     "character.model3.json",
     auto_blink=True,
@@ -95,7 +104,7 @@ actor.set_parameter("ParamAngleX", None)
 
 - `frame_rate` 设置图片、序列帧或网格的源帧率。`filtering="nearest"` 保留像素边缘。图集和 Aseprite 可用 `tag` 选择起始标签。
 - Aseprite 支持图层组和常用混合模式。Tilemap、部分高级混合模式需要先栅格化。不会写回编辑工程。
-- Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。以 rlottie 的渲染能力为限，暂不支持 dotLottie 高级状态机或主题。
+- Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。以 rlottie 的渲染能力为限，暂不支持 dotLottie 高级状态机或主题。
 - Rive 的 `artboard`、`animation`、`animations`、`state_machines` 指定画板和轨道，`set_animation(name)`、`set_state_machine(name)` 可在运行时切换。循环由文件定义。Rive 使用 Flutter 原生渲染，没有 Python 离屏 session、逐帧 seek 或离屏导出。
 
 ## 独立渲染与导出
@@ -105,8 +114,8 @@ import asyncio
 import flet_anim as anim
 
 
-async def main():
-    player = anim.Spine(anim.sample("spine"), fit=0.73)
+async def main() -> None:
+    player = anim.Spine(anim.sample("spine"), width=240, height=240, fit=0.73)
     async with player.session() as session:
         frame = await session.frame(0.25, ("animation", "wave", True))
         frame.image().save("pose.png")
@@ -117,9 +126,9 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`frame(delta, *commands)` 先处理命令，再推进 delta 秒。返回的 `Frame.pixels` 是紧密排列的预乘 RGBA8888。`Frame.image()` 转为普通 RGBA。原生模型仍需桌面 OpenGL 上下文。
+`session()` 返回实现 `Session` 协议的单次使用会话，配合 `async with` 使用。需要重新打开时请创建新会话。`close()` 可重复等待。`frame(delta, *commands)` 先处理命令，再推进 0 至 60 秒。每个命令是以非空名称开头的元组或列表，只传入可序列化的有限值。结构错误会直接抛出 `ValueError`，不会关闭会话。后端拒绝动作或参数时，请检查 `Frame.events` 中的 `["error", 消息]`。取消已提交的请求、超时或渲染器退出后请重新创建会话。返回的 `Frame.pixels` 是紧密排列的预乘 RGBA8888。`Frame.image()` 转为普通 RGBA。原生模型仍需桌面 OpenGL 上下文。
 
-`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
+`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
 
 ## 平台
 

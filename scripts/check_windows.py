@@ -7,14 +7,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from release_files import STUDIO
 
 
 def main():
     exe = (
         Path(sys.argv[1]).resolve()
         if len(sys.argv) > 1
-        else ROOT / "build/desktop/build/windows/flet_anim_studio.exe"
+        else STUDIO / "build/windows/flet_anim_studio.exe"
     )
     if not exe.is_file():
         raise FileNotFoundError(exe)

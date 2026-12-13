@@ -1,0 +1,33 @@
+# 发布与授权检查
+
+当前状态为本地开发预览。项目自有代码和原创样例的授权尚未确定，未设置 PyPI 许可证声明。以下按实际产物列出需要核对的事项，不能视作法律意见或正式授权。
+
+| 产物 | 实际包含 | 对外分发前的检查 |
+| --- | --- | --- |
+| 主包 wheel、sdist | Python 控件、原生桥接源码、构建脚本和自制示例。没有 Cubism Core、spine-cpp 二进制、第三方 Flutter 包或私人角色素材 | 确认自有代码和素材的授权，复核桥接代码的适用条款。依赖项由用户另行安装 |
+| Spine 运行时 wheel | 四个已链接 spine-cpp 的本地动态库，分别附上游许可和来源 | 核对开发者和集成方的许可证。面向其他开发者的运行时包与终端应用有不同用途，不直接套用成品分发结论 |
+| Live2D 本地兼容构建 | 从固定发行物在本机构建绑定，单独保存在环境或工作区缓存 | 核对绑定、框架、Core 及实际版本的可再分发清单。主包不会把本地 SDK 打入 wheel |
+| Studio | 嵌入 Python、Flutter、Spine、Live2D、Rive、rlottie 和其他本机组件 | 复核所有打包依赖的许可、告知、源码获取或替换要求，并确认任意模型加载功能属于哪类应用 |
+| 离线开发包 | 主包、运行时包、第三方 wheel 和 Flet 客户端压缩包 | 逐件核对开发工具和原始依赖再分发权限。能离线安装不能证明可以公开托管 |
+
+## Windows 本机构建的路径信息
+
+本地 Studio 使用锁定依赖的 wheel 目录和具名安装，不携带本机 wheel 的 `direct_url.json`、构建机专用脚本启动器或预编译应用字节码。Python 源码随 Studio 安装。检查本轮构建时，Flutter 的 `data/app.so` 和 `rive_native_plugin.dll` 内各保留一处构建工程路径。主包和当前 Windows 运行时另行扫描，未发现对应路径。对外提供 Studio 前，需在没有个人目录信息的干净构建环境中重建并检查最终产物。
+
+## Spine
+
+[运行时协议](https://esotericsoftware.com/spine-runtimes-license)和[编辑器协议第 2 条](https://esotericsoftware.com/spine-editor-license)涉及不同的使用和分发情形。第 2.4 条特别提到通过 SDK 或软件库创建、修改包含运行时的应用的开发者。应分别核对集成者、下游开发者和终端产品的条件，包括有效的编辑器许可、产品所增加的主要功能、避免替代编辑器，以及保留版权和许可文本。独立运行时 wheel 的外发方式尚未确认，发布前宜取得权利方针对该交付形态的说明。
+
+构建器按提交和 SHA-256 固定四份源码。3.8 与 4.0 的随附协议标注 2019 年，4.1 标注 2023 年，4.2 标注 2025 年。不得用一份通用许可证覆盖四份历史文本。每个原生库旁都附有 `LICENSE.spine-runtimes` 和 `source.txt`。
+
+## Live2D
+
+[Python 绑定的 MIT 许可](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/LICENSE)与 [Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) 的专有授权相互独立。对照 [Live2D 专有软件协议](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)第 5、6 条及[开放软件协议](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html)，确认实际 SDK 版本、允许分发的具体文件、集成形式、下游条款和必要告知。构建工具只对绑定的调试配置和 GL 加载器做本地兼容处理，不改写 Core。
+
+[普通 SDK 发布规则](https://www.live2d.com/en/sdk/license/)与[扩展型应用规则](https://www.live2d.com/en/sdk/license/expandable/)不同。Studio 可载入用户选择的模型。其具体用途、面向人群和功能是否落入后者有待权利方确认，不能只依靠个人或小规模企业身份判断。未经确认不外发 Studio 或含 SDK 的离线包。
+
+## 其他依赖与素材
+
+官方 [Flet Rive](https://pypi.org/project/flet-rive/1.1.4/) 独占 Flutter 扩展文件。独立打包时保留 Flet、[Rive](https://pub.dev/packages/rive/license) 和 Flutter 原生组件的相关声明。rlottie-python 1.3.8 的 wheel 中包含 LGPL 2.1 文本，需同时核对 [Python 包](https://pypi.org/project/rlottie-python/1.3.8/)和[底层 rlottie](https://github.com/Samsung/rlottie/blob/master/COPYING)的版本、链接方式及第三方依赖。详见[第三方清单](../THIRD_PARTY.md)。
+
+公开测试前，由项目所有者决定自有代码和原创示例的许可证，以及是否只提供通用主包。私人模型、截图、SDK 源码归档、测试虚拟机和离线安装包均不应随源代码仓库上传。新工作流只做验证，不上传构建产物。

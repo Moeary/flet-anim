@@ -386,7 +386,7 @@ class DragonSource:
     def pose(self, seconds):
         frame = seconds * self.fps
         wrap = seconds < self.duration and getattr(self, "loop", True)
-        bones = {}
+        bones: dict[str, tuple[float, ...]] = {}
         active = set()
 
         def world(name):
@@ -491,8 +491,8 @@ class DragonBones(RasterView):
             **kwargs,
         )
 
-    def set_skin(self, name: str):
+    def set_skin(self, name: str) -> None:
         self._send("skin", name)
 
-    def set_slot_visible(self, name: str, visible: bool):
+    def set_slot_visible(self, name: str, visible: bool) -> None:
         self._send("slot", name, visible, key=("slot", name))

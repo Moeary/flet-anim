@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flet-anim"
-version = "0.3.0"
+version = "0.4.0"
 description = "Interactive Live2D, Spine, sprite sheet and animated image players for Flet."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,10 +24,11 @@ classifiers = [
 dependencies = ["flet>=1.1.4,<2", "Pillow>=11"]
 
 [project.optional-dependencies]
-live2d = ["glfw>=2.8,<3", "PyOpenGL>=3.1.9,<4", "numpy>=1.26", "live2d-py>=1.1.1,<1.2; sys_platform != 'darwin' or platform_machine == 'arm64'"]
-spine = ["glfw>=2.8,<3", "PyOpenGL>=3.1.9,<4", "numpy>=1.26"]
+live2d = ["glfw>=2.8,<3; sys_platform != 'darwin'", "PyOpenGL>=3.1.9,<4", "numpy>=1.26", "live2d-py>=1.1.1,<1.2; sys_platform != 'darwin'"]
+spine = ["glfw>=2.8,<3; sys_platform != 'darwin'", "PyOpenGL>=3.1.9,<4", "numpy>=1.26"]
 lottie = ["rlottie-python>=1.3.8,<2"]
-all = ["flet-anim[live2d,spine,lottie]"]
+rive = ["flet-rive==1.1.4"]
+all = ["flet-anim[live2d,spine,lottie,rive]"]
 
 [project.urls]
 Repository = "https://github.com/Moeary/flet-anim"
@@ -37,17 +38,16 @@ Issues = "https://github.com/Moeary/flet-anim/issues"
 flet-anim = "flet_anim.__main__:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/flet_anim", "src/flutter"]
+packages = ["src/flet_anim"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "examples/lumi" = "flet_anim/_samples/lumi"
 "THIRD_PARTY.md" = "flet_anim/THIRD_PARTY.md"
+"docs/distribution.md" = "flet_anim/docs/distribution.md"
 "examples/samples" = "flet_anim/_samples/formats"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/flet_anim", "/src/flutter", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md", "/THIRD_PARTY.md", "/scripts", "/pixi.toml", "/pixi.lock", "/pyproject.toml", "/examples", "/tests", "/docs", "/hatch_build.py"]
-
-[tool.hatch.build.targets.wheel.hooks.custom]
+include = ["/src/flet_anim", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md", "/THIRD_PARTY.md", "/scripts", "/pixi.toml", "/pixi.lock", "/pyproject.toml", "/examples", "/tests", "/docs", "/runtime"]
 
 [tool.flet]
 desktop_flavor = "full"
@@ -57,6 +57,17 @@ testpaths = ["tests"]
 addopts = "-ra"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+follow_imports = "silent"
+files = ["src/flet_anim"]
+
+# These optional upstream packages do not ship importable typing metadata.
+[[tool.mypy.overrides]]
+module = ["OpenGL.*", "live2d", "glfw", "rlottie_python.*", "flet_desktop.extensions"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100
