@@ -103,6 +103,11 @@ jobs:
           python -I -c "import sys, pathlib, flet_anim as a; print(a.__file__); assert pathlib.Path(a.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())"
           python -m flet_anim examples fetch all --source dist/FletAnim-Examples-*.zip
           python -m flet_anim actions --sample spine --format pairs
+      - name: Verify selective GitHub downloads with repository read access
+        if: github.event_name != 'pull_request' && github.repository == 'Moeary/flet-anim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I -X utf8 scripts/check_github_examples.py
       - name: Check the optional action browser with the installed wheel
         env:
           FLET_SPINE_HOME: ""

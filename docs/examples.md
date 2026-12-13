@@ -16,13 +16,23 @@ python -m flet_anim examples run actions
 
 ## 从 GitHub 获取指定组件
 
-以下命令需要当前安装包固定的提交已在 [GitHub 仓库](https://github.com/Moeary/flet-anim) 可访问。当前本地预览请使用上一节的本地来源。项目不会自动上传本地模型。
+当前 [GitHub 仓库](https://github.com/Moeary/flet-anim) 为私有。已安装的 wheel 可以通过 GitHub CLI（`gh`）读取指定提交中的文件。请在当前用户下先用 `gh auth status --hostname github.com` 确认登录状态，账号需有仓库读取权限。只登录过 Git 客户端的机器也可以在本地仓库根目录使用 `--source .`。无需改变仓库可见性，也不用在命令行传入令牌。
 
 ```bash
-python -m flet_anim examples fetch minimal
+python -m flet_anim examples fetch minimal --github-auth
 python -m flet_anim examples run minimal ./character.model3.json
-python -m flet_anim examples fetch actions companion
+python -m flet_anim examples fetch actions companion --github-auth
 python -m flet_anim examples run actions ./skeleton.skel --atlas ./skeleton.atlas
+```
+
+Python 接口为 `anim.fetch_examples("actions", github_auth=True)`。`--github-auth` 与 `--source` 互斥。未指定来源时通过匿名 HTTPS 读取公开文件。私有文件会返回 404，库不会自动尝试本机登录凭据。已缓存的完整组件无需网络和 `gh`。默认超时时间为每个文件 30 秒，可用 `--timeout` 指定。
+
+在已检出的仓库中，Pixi 环境默认先找到仓库内的示例。要专门验证远端下载，可选一个空目录，并在运行时明确指定它。
+
+```bash
+pixi run --locked python -m flet_anim examples fetch actions --github-auth --dest .local/demo-check
+pixi run --locked python -m flet_anim examples list --root .local/demo-check
+pixi run --locked python -m flet_anim examples run --root .local/demo-check actions
 ```
 
 `fetch` 只从固定提交获取缺少的文件，文本统一换成 LF 后校验大小和 SHA-256，二进制按原始字节校验。通过后才写入本地。不会执行下载的代码。已有文件若与发行版本不一致会停止，不覆盖修改。换用空的 `--dest` 目录可以保留自己的副本。缺少组件时，`run` 会提示先导入。运行前再次检查内容，只在临时目录中准备该示例需要的文件。需要改代码时请直接在副本上开发，并自行检查改动。

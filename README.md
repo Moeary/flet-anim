@@ -8,7 +8,7 @@ FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps a
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.8.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
+Use a new CPython 3.11–3.14 environment. This is the **0.8.0 development preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
 
 ```sh
 python -m pip install . "flet[desktop]==1.1.4"
@@ -57,11 +57,11 @@ The portable package contains no example apps or character assets. The API for i
 
 ```sh
 python -m flet_anim examples list
-python -m flet_anim examples fetch actions --source .
+python -m flet_anim examples fetch actions --github-auth
 python -m flet_anim examples run actions
 ```
 
-Pass the repository root or the matching examples ZIP to `--source`. Once the pinned commit is available on GitHub, omit `--source` to download just that selection. Files are checked against a packaged SHA-256 manifest. Importing the library, looking up samples and probing backends never fetch examples. See [components, local paths and migration](docs/examples.md).
+For this private repository, `--github-auth` uses a signed-in GitHub CLI (`gh`) with read access. If you already have the source tree or the matching examples ZIP, use `--source PATH` instead. With neither option, the request is anonymous and requires a public revision. Files are checked against a packaged SHA-256 manifest. Importing the library, looking up samples and probing backends never fetch examples. See [components, local paths and migration](docs/examples.md).
 
 ## Summon a desktop pet
 

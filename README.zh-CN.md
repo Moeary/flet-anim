@@ -1,6 +1,6 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.8.0 本地预览版**，尚未发布到 PyPI。
+一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.8.0 开发预览版**，尚未发布到 PyPI。
 
 [安装与迁移](docs/installation.md) · [动作表](docs/actions.md) · [按需示例](docs/examples.md) · [透明桌宠](docs/pets.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
@@ -57,11 +57,11 @@ JSON 清单只需基础安装，贴图缺失时仍能查看。Spine 二进制骨
 
 ```bash
 python -m flet_anim examples list
-python -m flet_anim examples fetch actions --source .
+python -m flet_anim examples fetch actions --github-auth
 python -m flet_anim examples run actions
 ```
 
-`--source` 可指定仓库根目录或对应版本的示例 ZIP。固定提交在 GitHub 可访问后，省略该参数即可仅下载所选组件。导入前校验 SHA-256，运行示例需要单独调用。普通导入、查询示例路径和后端诊断都不会下载示例。见[示例清单与迁移](docs/examples.md)。
+当前仓库为私有，`--github-auth` 使用已登录且有仓库读取权限的 GitHub CLI（`gh`）。已有本地源码或示例 ZIP 时，可改用 `--source 路径`。省略两个选项时使用匿名请求，仅适用于公开的固定提交。导入前校验 SHA-256，运行示例需要单独调用。普通导入、查询示例路径和后端诊断都不会下载示例。见[示例清单与迁移](docs/examples.md)。
 
 ## 召唤透明桌宠
 

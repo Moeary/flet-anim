@@ -208,8 +208,12 @@ def main():
     index = parts.add_parser("list", help="Show local components and source revision")
     fetch = parts.add_parser("fetch", help="Get selected examples without executing any code")
     fetch.add_argument("components", nargs="*", help="Names from examples list. Default: all.")
-    fetch.add_argument(
-        "--source", type=Path, help="Import a matching local checkout instead of GitHub"
+    sources = fetch.add_mutually_exclusive_group()
+    sources.add_argument("--source", type=Path, help="Import a matching checkout or examples ZIP")
+    sources.add_argument(
+        "--github-auth",
+        action="store_true",
+        help="Use a signed-in GitHub CLI (gh) for private access",
     )
     fetch.add_argument("--dest", type=Path, help="Use a separate destination directory")
     fetch.add_argument("--timeout", type=float, default=30)
@@ -313,6 +317,7 @@ def main():
                     *args.components,
                     source=args.source,
                     destination=args.dest,
+                    github_auth=args.github_auth,
                     timeout=args.timeout,
                 )
                 print(directory)

@@ -104,5 +104,5 @@ pixi run --locked doctor --strict
 
 - `doctor` 只查包和原生库路径。`doctor --probe` 实际初始化 SDK、验证帧缓冲读回，适用时用临时生成的测试图检查像素变化，无需下载示例。`--strict` 会在任一探测目标缺失或失败时以非零状态退出。
 - Live2D 的 `initialized` 和 `model_tested: false` 表示尚未载入用户模型。Rive 由 gallery-test 在真实 Flet 客户端检查。
-- 本地工作流先构建通用包和独立 Spine 运行时，随后清空 `FLET_SPINE_HOME` 进行安装后验证。0.8 的工作流文件仅在本地修改，尚未触发远端运行。此前 GitHub 产物属于 0.3 系列，请勿将其与新包混装。
+- [桌面工作流](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml)先构建通用包和独立 Spine 运行时，随后清空 `FLET_SPINE_HOME` 进行安装后验证。上游仓库的推送和手动运行还会验证已安装 wheel 能否从 GitHub 按需获取示例，下载步骤仅使用仓库读取权限。此前 GitHub 产物属于 0.3 系列，请勿将其与新包混装。
 - `FLET_ANIM_TEST_TIMEOUT` 可调整较慢虚拟机的桌面等待上限，单位为秒。它不会降低像素判定阈值。

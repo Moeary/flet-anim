@@ -143,8 +143,55 @@ def _download(name: str, timeout: float) -> bytes:
     except (HTTPException, OSError) as exc:
         raise OSError(
             f"Could not fetch {name} from GitHub at {meta['revision'][:12]}. "
-            f"Use --source with the matching local checkout if it is private or not published. {exc}"
+            f"For private access, use --github-auth or --source with a matching checkout. {exc}"
         ) from exc
+
+
+def _github_file(name: str, timeout: float) -> bytes:
+    """Get one pinned file through gh without putting credentials in command arguments."""
+    import base64
+    import shutil
+    import subprocess
+
+    cli = shutil.which("gh")
+    if not cli:
+        raise OSError(
+            "Install and sign in to GitHub CLI (gh), or use --source with a local checkout."
+        )
+    rev = _manifest()["revision"]
+    path = f"examples/{name}"
+    endpoint = f"repos/Moeary/flet-anim/contents/{path}?ref={rev}"
+    try:
+        result = subprocess.run(
+            [cli, "api", "--hostname", "github.com", "--method", "GET", endpoint],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            env=dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1"),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(
+            f"GitHub CLI timed out fetching {name}. Check access or use --source."
+        ) from None
+    if result.returncode:
+        raise OSError(
+            f"GitHub CLI could not read {name} at {rev[:12]}. Check gh auth status and repository "
+            "read access, or use --source."
+        )
+    # Raw gh output can transcode binary bytes on Windows. The Contents
+    # endpoint returns base64 inside JSON, then the normal manifest check runs.
+    try:
+        data = json.loads(result.stdout)
+        if data["type"] != "file" or data["path"] != path or data["encoding"] != "base64":
+            raise ValueError
+        content = base64.b64decode("".join(data["content"].split()), validate=True)
+        if len(content) != data["size"] or len(content) >= _read_limit(name):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ValueError(f"Invalid GitHub file response for {name}") from None
+    return content
 
 
 def _selection(components: tuple[str, ...]) -> tuple[str, ...]:
@@ -167,13 +214,19 @@ def fetch_examples(
     *components: str,
     source: str | Path | None = None,
     destination: str | Path | None = None,
+    github_auth: bool = False,
     timeout: float = 30,
 ) -> Path:
     """Fetch named components from a pinned GitHub commit, or import a local checkout.
 
     Downloads only explicitly requested examples. An empty selection means all
     examples. No scripts are imported or executed. Existing edits are preserved.
+    Use github_auth=True to request private files through a signed-in GitHub CLI.
     """
+    if not isinstance(github_auth, bool):
+        raise TypeError("github_auth must be a boolean")
+    if github_auth and source is not None:
+        raise ValueError("Choose github_auth or a local source")
     if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive")
     names = _selection(components)
@@ -202,8 +255,9 @@ def fetch_examples(
     if base and base.is_file():
         pending = _archive(base, missing)
     else:
+        download = _github_file if github_auth else _download
         pending = {
-            name: (_read(base, name) if base else _checked(name, _download(name, timeout)))
+            name: (_read(base, name) if base else _checked(name, download(name, timeout)))
             for name in missing
         }
     for name, content in pending.items():
@@ -267,7 +321,8 @@ def _run(name: str, args: list[str], root: Path) -> int:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
         env = dict(os.environ, FLET_ANIM_EXAMPLES=str(stage))
-        env.pop("PYTHONPATH", None)
+        for key in ("PYTHONPATH", "GH_TOKEN", "GITHUB_TOKEN"):
+            env.pop(key, None)
         return subprocess.run(
             [sys.executable, str(stage / names[0]), *args], env=env, check=False
         ).returncode

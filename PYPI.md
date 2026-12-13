@@ -34,7 +34,7 @@ The same interface works for Spine JSON and binary skeletons. Use `anim.list_act
 
 ## Optional examples
 
-`python -m flet_anim examples list` shows the available components. Only an explicit `examples fetch` request downloads example files from the [project repository](https://github.com/Moeary/flet-anim), pinned to a commit with SHA-256 checks. You can also import from a matching local checkout with `--source`. Run a fetched example separately with `python -m flet_anim examples run actions`. For a local preview, use the checkout or examples ZIP as the source until the pinned revision is available on GitHub.
+`python -m flet_anim examples list` shows the available components. Only an explicit `examples fetch` request downloads example files from the [project repository](https://github.com/Moeary/flet-anim), pinned to a commit with SHA-256 checks. You can also import from a matching local checkout with `--source`. Run a fetched example separately with `python -m flet_anim examples run actions`. For a private repository, pass `--github-auth` to use a signed-in GitHub CLI (`gh`) with repository read access. Omit both flags only when the pinned revision is public. The example below works offline with a matching ZIP.
 
 ```shell
 python -m flet_anim examples fetch actions --source ./FletAnim-Examples-0.8.0.zip

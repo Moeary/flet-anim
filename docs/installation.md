@@ -1,6 +1,6 @@
 # 把 FletAnim 0.8 放进其他 Python 项目
 
-以下命令针对本地源码和构建产物。0.8.0 尚未发布到 PyPI，也未推送到远端。建议使用标准 64 位 CPython 3.11 至 3.14，为应用建独立环境。使用 `python -m pip` 确保安装、诊断和运行指向同一解释器。
+以下命令针对本地源码和构建产物。0.8.0 的开发代码已经推送至私有仓库，尚未发布到 PyPI。建议使用标准 64 位 CPython 3.11 至 3.14，为应用建独立环境。使用 `python -m pip` 确保安装、诊断和运行指向同一解释器。
 
 浏览器应用按[网页指南](web.md)选择动态服务器或静态 Pyodide。动态网页安装 `flet[web]==1.1.4`，无需桌面客户端，原生模型仍需要服务器上的图形上下文和对应运行时。
 
@@ -97,7 +97,7 @@ python -m flet_anim doctor --backend gif --strict
 
 ## 从 0.7 升级
 
-先在新环境中安装并检查应用。公开导入仍为 `import flet_anim as anim`。应用持有自己的文件时，可以直接传入路径。以前调用 `anim.sample()`、`--sample` 或保存了示例名称的桌宠布局，需要从对应版本的示例目录或 ZIP 获取相关组件。使用 Pixi 开发环境时，源码中的 `examples/` 已可用。普通 wheel 安装、`pip install .` 以及 `[all]` 均不附带示例。详见[按需获取与离线使用](examples.md)。
+先在新环境中安装并检查应用。公开导入仍为 `import flet_anim as anim`。应用持有自己的文件时，可以直接传入路径。以前调用 `anim.sample()`、`--sample` 或保存了示例名称的桌宠布局，需要用 `examples fetch 组件名 --github-auth` 或从对应版本的示例目录或 ZIP 获取相关组件。使用 Pixi 开发环境时，源码中的 `examples/` 已可用。普通 wheel 安装、`pip install .` 以及 `[all]` 均不附带示例。详见[按需获取与离线使用](examples.md)。
 
 调用 `python -m flet_anim actions PATH --format dict` 或 `anim.list_actions(path)` 可查看[动作表](actions.md)。原有的按名称播放仍然可用。安装或卸载主包不会修改独立的示例缓存。每个发行版本用单独的缓存子目录。
 

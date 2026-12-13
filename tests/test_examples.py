@@ -1,5 +1,6 @@
 """Optional source imports are isolated from normal installation and playback."""
 
+import base64
 import io
 import json
 import os
@@ -192,6 +193,8 @@ def test_run_stages_only_verified_files(monkeypatch, tmp_path):
     root = offline_env(tmp_path, monkeypatch)
     anim.fetch_examples("live2d", source=SOURCE)
     assert not (root / "lumi").exists()
+    monkeypatch.setenv("GH_TOKEN", "test-only")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-only")
     (root / "flet.py").write_text("raise AssertionError()", encoding="utf8")
 
     invocations = []
@@ -200,7 +203,7 @@ def test_run_stages_only_verified_files(monkeypatch, tmp_path):
         invocations.append(args[2:])
         stage = Path(args[1]).parent
         assert stage != root and sorted(p.name for p in stage.iterdir()) == ["actions.py"]
-        assert "PYTHONPATH" not in kwargs["env"]
+        assert not {"PYTHONPATH", "GH_TOKEN", "GITHUB_TOKEN"} & kwargs["env"].keys()
         assert kwargs["env"]["FLET_ANIM_EXAMPLES"] == str(stage)
         return subprocess.CompletedProcess(args, 0)
 
@@ -208,3 +211,86 @@ def test_run_stages_only_verified_files(monkeypatch, tmp_path):
     assert examples._run("actions", ["user model.model3.json"], root) == 0
     assert examples._run("actions", [], root) == 0
     assert invocations == [["user model.model3.json"], []]
+
+
+def test_private_files_use_pinned_gh_requests_and_share_the_local_cache(tmp_path, monkeypatch):
+    root = offline_env(tmp_path, monkeypatch)
+    monkeypatch.setattr("shutil.which", lambda name: "/bin/gh" if name == "gh" else None)
+    monkeypatch.setenv("GH_TOKEN", "not-a-real-secret")
+    revision = anim.example_status()["revision"]
+    requested = []
+
+    def serve(args, **kwargs):
+        assert args[:-1] == ["/bin/gh", "api", "--hostname", "github.com", "--method", "GET"]
+        assert kwargs["stdin"] == kwargs["stderr"] == subprocess.DEVNULL
+        assert kwargs["timeout"] == 6
+        assert kwargs["env"]["GH_PROMPT_DISABLED"] == "1"
+        prefix = "repos/Moeary/flet-anim/contents/examples/"
+        assert args[-1].startswith(prefix) and args[-1].endswith("?ref=" + revision)
+        name = args[-1].removeprefix(prefix).split("?")[0]
+        requested.append(name)
+        data = (SOURCE / name).read_bytes()
+        body = {
+            "type": "file",
+            "path": f"examples/{name}",
+            "size": len(data),
+            "encoding": "base64",
+            "content": base64.encodebytes(data).decode("ascii"),
+        }
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(body).encode())
+
+    monkeypatch.setattr(subprocess, "run", serve)
+    assert anim.fetch_examples("actions", github_auth=True, timeout=6) == root
+    assert requested == ["actions.py", "lumi/lumi.json", "lumi/lumi.atlas", "lumi/lumi.png"]
+    assert (root / "lumi/lumi.png").read_bytes() == (SOURCE / "lumi/lumi.png").read_bytes()
+    monkeypatch.setattr("shutil.which", Mock(side_effect=AssertionError("no CLI on cache hit")))
+    anim.fetch_examples("spine", github_auth=True)
+    anim.fetch_examples("actions")
+    examples._download.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure", ["absent", "access", "timeout", "response", "wrong-path", "binary", "corrupt"]
+)
+def test_gh_failure_never_falls_back_or_writes_files(failure, tmp_path, monkeypatch):
+    root = offline_env(tmp_path, monkeypatch)
+    monkeypatch.setattr("shutil.which", lambda cmd: None if failure == "absent" else "gh")
+
+    def fail(args, **kwargs):
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(args, 2, stderr=b"private text")
+        if failure == "access":
+            return subprocess.CompletedProcess(args, 1, stderr=b"private text")
+        data = {
+            "type": "file",
+            "path": "examples/minimal.py",
+            "size": 3,
+            "encoding": "base64",
+            "content": "YWJj",
+        }
+        if failure == "wrong-path":
+            data["path"] = "examples/other.py"
+        if failure == "binary":
+            data["content"] = "!!!"
+        body = b"private text" if failure == "response" else json.dumps(data).encode()
+        return subprocess.CompletedProcess(args, 0, stdout=body)
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises((OSError, ValueError)) as exc:
+        anim.fetch_examples("minimal", github_auth=True)
+    assert "private text" not in str(exc.value)
+    assert "GitHub" in str(exc.value) or "checksum" in str(exc.value)
+    assert not root.exists()
+    examples._download.assert_not_called()
+
+
+def test_gh_requires_explicit_opt_in_and_cannot_mix_sources(tmp_path, monkeypatch):
+    root = offline_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("GH_TOKEN", "test-only")
+    monkeypatch.setattr("shutil.which", Mock(side_effect=AssertionError("unexpected CLI")))
+    with pytest.raises(TypeError, match="boolean"):
+        anim.fetch_examples("minimal", github_auth="yes")
+    with pytest.raises(ValueError, match="source"):
+        anim.fetch_examples("minimal", github_auth=True, source=SOURCE)
+    assert anim.fetch_examples("minimal", source=SOURCE) == root
+    examples._download.assert_not_called()
