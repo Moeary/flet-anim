@@ -1,4 +1,6 @@
-# FletAnim 0.4 API
+# FletAnim 0.5 API
+
+[模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md)
 
 `import flet_anim as anim` 是所有控件的公共入口。以下接口均在本地桌面环境使用，不支持 URL。传入文件路径时应选择可信素材。界面层按需启动后台渲染，只有调用构造函数不会启动渲染进程。
 
@@ -63,6 +65,10 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 - `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。
 - 除 Live2D 和 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 动作、物理和表情有累积状态，未提供任意时间跳转。
 - `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
+
+## 查询模型
+
+`inspect_model(path)` 离线读取模型结构，无需挂载 Flet 组件。Spine 和 Live2D 还提供 `inspect()`、`list_bones()`、`list_parts()` 和 `list_layers()`，未挂载时会同步读取文件，挂载后复用本次加载的数据。由 `ModelInspector` 负责图形化浏览。完整的代码、CLI、数据边界与坐标说明见[模型结构](inspection.md)。
 
 ## 模型专属操作
 

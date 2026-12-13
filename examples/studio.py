@@ -1,6 +1,7 @@
 """Explore FletAnim controls in a desktop app."""
 
 import argparse
+import asyncio
 import time
 from pathlib import Path
 
@@ -202,6 +203,23 @@ class Studio:
             visible=False,
         )
         self.hidden = set()
+        self.inspector = anim.ModelInspector(language="zh", visible=False, expand=True)
+        self.switch_panel = ft.TextButton(
+            "模型结构",
+            icon=ft.Icons.ACCOUNT_TREE_ROUNDED,
+            visible=False,
+            on_click=lambda _: self.open_inspector(not self.inspector.visible),
+        )
+        self.panel_title = text(
+            "播放设置", 14, MUTED, True, expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS
+        )
+        self._read_generation = 0
+        self._can_inspect = False
+        self.structure_file = ft.IconButton(
+            icon=ft.Icons.ACCOUNT_TREE_OUTLINED,
+            tooltip="只读模型结构 · 无需贴图",
+            on_click=self.browse_structure,
+        )
         self.root = self.build()
 
     def make_slider(self, low, high, steps, handler):
@@ -234,6 +252,7 @@ class Studio:
                 text("  /  动画预览", 14, MUTED),
                 ft.Container(expand=True),
                 ft.Container(ft.Row([self.samples]), width=229),
+                self.structure_file,
                 ft.IconButton(
                     icon=ft.Icons.PHOTO_LIBRARY_OUTLINED,
                     tooltip="打开图片序列目录",
@@ -294,36 +313,39 @@ class Studio:
             clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
             expand=True,
         )
-        right = ft.Container(
+        self.settings = ft.Column(
+            [
+                self.file,
+                line(),
+                self.motion_field,
+                self.appearance_field,
+                self.detail_field,
+                line(),
+                ft.Row(
+                    [text("播放速度", 14), self.speed],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+                self.speed_slider,
+                ft.Row(
+                    [text("模型缩放", 14), self.zoom],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+                self.zoom_slider,
+                line(),
+                self.note,
+            ],
+            spacing=14,
+            scroll=ft.ScrollMode.AUTO,
+            expand=True,
+        )
+        self.right = ft.Container(
             ft.Column(
                 [
-                    ft.Row(
-                        [
-                            ft.Icon(ft.Icons.TUNE_ROUNDED, color=MINT, size=19),
-                            text("播放设置", 14, MUTED, True),
-                        ]
-                    ),
-                    self.file,
-                    line(),
-                    self.motion_field,
-                    self.appearance_field,
-                    self.detail_field,
-                    line(),
-                    ft.Row(
-                        [text("播放速度", 14), self.speed],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    ),
-                    self.speed_slider,
-                    ft.Row(
-                        [text("模型缩放", 14), self.zoom],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    ),
-                    self.zoom_slider,
-                    line(),
-                    self.note,
+                    ft.Row([self.panel_title, self.switch_panel], height=36, spacing=4),
+                    self.settings,
+                    self.inspector,
                 ],
-                spacing=14,
-                scroll=ft.ScrollMode.AUTO,
+                spacing=12,
             ),
             width=296,
             bgcolor=PANEL,
@@ -336,7 +358,7 @@ class Studio:
                 [
                     header,
                     ft.Row(
-                        [left, right],
+                        [left, self.right],
                         spacing=18,
                         expand=True,
                         vertical_alignment=ft.CrossAxisAlignment.STRETCH,
@@ -348,6 +370,58 @@ class Studio:
             padding=24,
             bgcolor=BG,
         )
+
+    def open_inspector(
+        self, visible: bool, *, inventory: anim.ModelStructure | None = None, filename: str = ""
+    ) -> None:
+        if visible and inventory is None and not self._can_inspect:
+            return
+        player = self.current
+        if visible:
+            self.inspector.bind(inventory if inventory is not None else player)
+        else:
+            self.inspector.bind(None)
+            if isinstance(player, anim.Spine):
+                self.hidden = set(player.state.get("direct_hidden_slots", ()))
+                self.detail_toggle.value = self.details.value not in self.hidden
+        self.switch_panel.visible = visible or self._can_inspect
+        self.panel_title.value = (
+            f"只读 · {filename}" if inventory is not None else "模型结构" if visible else "播放设置"
+        )
+        self.panel_title.tooltip = self.panel_title.value
+        self.switch_panel.content = "播放设置" if visible else "模型结构"
+        self.switch_panel.icon = ft.Icons.TUNE_ROUNDED if visible else ft.Icons.ACCOUNT_TREE_ROUNDED
+        self.settings.visible = not visible
+        self.inspector.visible = visible
+        self.right.width = 336 if visible else 296
+        self.page.update()
+
+    async def browse_structure(self, event):
+        files = await ft.FilePicker().pick_files(
+            dialog_title="只读查看 Live2D 或 Spine 结构",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["json", "moc3", "skel", "bytes"],
+        )
+        if files and files[0].path:
+            await self.inspect_file(Path(files[0].path))
+
+    async def inspect_file(self, path: Path):
+        # Browsing a detached file leaves the playing actor and timeline intact.
+        self._read_generation += 1
+        generation = self._read_generation
+        self.structure_file.disabled = True
+        self.structure_file.update()
+        try:
+            result = await asyncio.to_thread(anim.inspect_model, path)
+            if generation == self._read_generation:
+                self.open_inspector(True, inventory=result, filename=path.name)
+        except (OSError, RuntimeError, ValueError, KeyError) as exc:
+            if generation == self._read_generation:
+                self.page.show_dialog(ft.SnackBar(ft.Text(f"无法读取模型结构 · {exc}")))
+        finally:
+            if generation == self._read_generation:
+                self.structure_file.disabled = False
+                self.structure_file.update()
 
     async def browse(self, event):
         files = await ft.FilePicker().pick_files(
@@ -394,6 +468,12 @@ class Studio:
         except Exception as exc:
             self.show_error(str(exc))
             return
+        self._read_generation += 1
+        self.structure_file.disabled = False
+        self._can_inspect = False
+        if self.inspector.visible:
+            self.open_inspector(False)
+        self.switch_panel.visible = False
         self.hidden.clear()
         self.current = new
         self.samples.value = next((k for k, v in LIBRARY.items() if v == path), None)
@@ -426,6 +506,8 @@ class Studio:
         if event.control is not self.current:
             return
         model, info = self.current, event.data
+        self._can_inspect = isinstance(model, anim.ModelView) and "structure" in info
+        self.switch_panel.visible = self._can_inspect or self.inspector.visible
         if isinstance(model, anim.Live2D):
             self.kind.value = f"LIVE2D   V{info['version']}"
             motions = [(group, i) for group, n in info["motions"].items() for i in range(n)]
@@ -444,10 +526,11 @@ class Studio:
             self.status.value = f"{len(motions)} 个动作   ·   {len(info['parameters'])} 个参数"
             self.note.value = "移动指针控制视线，点击模型查看命中的 ArtMesh。"
             names = list(info["parameters"])
+            labels = {p.id: p.name for p in model.structure.parameters}
             self.detail_label.value = "实时参数"
             set_options(
                 self.details,
-                [(k, k) for k in names],
+                [(k, labels.get(k, k)) for k in names],
                 next((k for k in names if "anglex" in k.casefold()), names[0] if names else None),
             )
             self.detail_field.visible = bool(names)
@@ -494,7 +577,6 @@ class Studio:
         self.page.run_task(self.measure, model)
 
     async def measure(self, model):
-        import asyncio
 
         start = time.monotonic()
         count = model.frames_rendered
@@ -526,6 +608,8 @@ class Studio:
     def hit(self, event):
         if event.control is self.current:
             payload = event.data
+            if self.inspector.visible:
+                self.inspector.on_hit(event)
             name = payload.get("slot") or next(iter(payload.get("drawables", [])), None)
             if payload.get("slot"):
                 self.details.value = name

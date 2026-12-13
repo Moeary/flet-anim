@@ -2,13 +2,13 @@
 
 FletAnim plays local 2D animations in Flet desktop apps. It exposes Live2D, Spine, image and vector controls through one Python import. Choose the dependencies your app needs.
 
-[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
+[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Model inspection](docs/inspection.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
 
-![FletAnim Studio showing the original Lumi skeleton](docs/studio.png)
+![FletAnim Studio inspecting the original Lumi skeleton](docs/inspector.png)
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.4.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
+Use a new CPython 3.11–3.14 environment. This is the **0.5.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
 
 ```sh
 python -m pip install . "flet[desktop]==1.1.4"
@@ -49,6 +49,12 @@ Use the guarded entry point on all platforms. Native players launch isolated wor
 
 The base wheel contains the Python API, sample data and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/installation.md) before upgrading an existing environment.
 
+## Explore a rig
+
+Run `python -m flet_anim inspect --sample spine --tree` or use `anim.inspect_model(path)`. Spine JSON and Cubism display-info files require only the base package. A matching runtime can inspect a standalone Spine binary without an atlas, textures or OpenGL. Live2D lists parts and ArtMeshes separately, and a trusted Cubism Core library can add setup order, parent links and masks.
+
+Add `anim.ModelInspector` to a Flet page or open the structure panel in Studio. The tree icon in the Studio toolbar opens a detached file without replacing the player. Select a joint or mesh to highlight it, hide a bone subtree, or use `await player.get_pose()` to locate a bone on the current frame. The [inspection guide](docs/inspection.md) includes executable examples. Existing ABI 2 runtime builds still play, but the new queries need a refreshed 0.5 bridge.
+
 ## A Spine app
 
 From the checkout, install the graphics dependencies and compile only the runtime matching your model. This sample needs 4.2. The initial build downloads hash-checked source and needs a C++17 compiler and CMake 3.20+.
@@ -59,7 +65,7 @@ python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
 ```
 
-For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.4.0" "flet-anim-spine-runtime==0.4.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
+For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.5.0" "flet-anim-spine-runtime==0.5.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
 
 ```python
 import flet as ft

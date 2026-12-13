@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 · Local preview, unreleased
+
+- Add `inspect_model`, typed model inventories, searchable CLI lists and a reusable Flet `ModelInspector` panel.
+- Read Spine JSON with the base package. Query bones, slots, per-skin attachments and current geometry from 3.8, 4.0, 4.1 and 4.2 bridges, including binary skeletons.
+- List Live2D ArtMeshes independently of Parts, read display labels and optionally load setup hierarchy, render order and masks through a user-supplied Cubism Core library.
+- Add pose and mesh queries, preview overlays and reversible subtree or part visibility. Existing ABI 2 runtimes continue to play. Rebuild or install the 0.5 runtime for inspection.
+
 ## 0.4.0 · Local preview, unreleased
 
 - Move platform-specific Spine libraries into the independently installable `flet-anim-spine-runtime` wheel. Only the portable wheel uses the `flet-anim` name. Existing source builds and ABI 2 caches remain supported.

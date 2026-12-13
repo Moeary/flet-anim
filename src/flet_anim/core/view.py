@@ -101,6 +101,7 @@ class AnimationView(ft.Container):
         # A cancelled spawn can still be reaping its worker. Serialize generations
         # of one control without preventing two distinct models from running.
         self._lifecycle = asyncio.Lock()
+        self._active_session: Session | None = None
         self._commands: list[Command] = []
         self._coalesced: dict[object, Command] = {}
         self._waiters: list[Future[Frame]] = []
@@ -407,6 +408,7 @@ class AnimationView(ft.Container):
     def _stop(self):
         self._generation += 1
         self._pid = None
+        self._active_session = None
         self._latest = None
         self._signal = None
         with self._guard:
@@ -468,6 +470,7 @@ class AnimationView(ft.Container):
             async with self.session() as session:
                 if generation != self._generation:
                     return
+                self._active_session = session
                 self._pid = session.pid
                 self._info = session.info
                 last = None
@@ -572,6 +575,7 @@ class AnimationView(ft.Container):
             if self._render_task is asyncio.current_task():
                 self._render_task = None
             if generation == self._generation:
+                self._active_session = None
                 self._signal = self._pid = None
                 with self._guard:
                     pending.extend(self._waiters)

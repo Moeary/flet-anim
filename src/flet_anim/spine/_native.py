@@ -3,6 +3,7 @@
 import ctypes as c
 from pathlib import Path
 
+from ..structure import Attachment, Bone, Layer, ModelStructure
 from .runtime import ABI, LIBRARY, runtime_dir
 from .source import Source
 
@@ -19,6 +20,57 @@ class Geometry(c.Structure):
         ("batches", c.POINTER(Batch)),
         ("vertex_count", Int),
         ("batch_count", Int),
+    ]
+
+
+class _BoneInfo(c.Structure):
+    _fields_ = [
+        ("name", S),
+        ("parent", Int),
+        ("length", F),
+        ("x", F),
+        ("y", F),
+        ("rotation", F),
+        ("scale_x", F),
+        ("scale_y", F),
+        ("shear_x", F),
+        ("shear_y", F),
+    ]
+
+
+class _SlotInfo(c.Structure):
+    _fields_ = [("name", S), ("attachment", S), ("bone", Int), ("blend", Int)]
+
+
+class _AttachmentInfo(c.Structure):
+    _fields_ = [("name", S), ("kind", S), ("path", S), ("slot", Int), ("skin", Int)]
+
+
+class _Setup(c.Structure):
+    _fields_ = [
+        ("bones", c.POINTER(_BoneInfo)),
+        ("slots", c.POINTER(_SlotInfo)),
+        ("attachments", c.POINTER(_AttachmentInfo)),
+        ("bone_count", Int),
+        ("slot_count", Int),
+        ("attachment_count", Int),
+    ]
+
+
+class _BonePose(c.Structure):
+    _fields_ = [("x", F), ("y", F), ("a", F), ("b", F), ("c", F), ("d", F), ("active", Int)]
+
+
+class _SlotPose(c.Structure):
+    _fields_ = [("attachment", S), ("index", Int), ("hidden", Int), ("first", Int), ("count", Int)]
+
+
+class PoseInfo(c.Structure):
+    _fields_ = [
+        ("bones", c.POINTER(_BonePose)),
+        ("order", c.POINTER(_SlotPose)),
+        ("bone_count", Int),
+        ("slot_count", Int),
     ]
 
 
@@ -59,6 +111,19 @@ def bind(path: Path, family: str):
         "clear_overlay": (Int, P, Int, F),
         "seek": (Int, P, F),
     }
+    # The inspection functions are additive. Keep playback working with the
+    # older ABI 2 binaries, including existing 0.4 source build caches.
+    if hasattr(lib, "fs_inspect_version"):
+        lib.fs_inspect_version.argtypes = []
+        lib.fs_inspect_version.restype = Int
+        if lib.fs_inspect_version() == 1:
+            signatures.update(
+                {
+                    "inspect_source": (Int, P, S, Int, Int),
+                    "inspect_setup": (Int, P, c.POINTER(_Setup)),
+                    "inspect_pose": (Int, P, c.POINTER(PoseInfo)),
+                }
+            )
     for name, (restype, *types) in signatures.items():
         function = getattr(lib, "fs_" + name)
         function.restype = restype
@@ -66,9 +131,94 @@ def bind(path: Path, family: str):
     return lib
 
 
+def inspect_source(data: bytes, family: str, *, binary: bool = True) -> ModelStructure:
+    """Read only SkeletonData. This function runs in a disposable child."""
+    lib = bind(runtime_dir(family) / LIBRARY, family)
+    if not hasattr(lib, "fs_inspect_source"):
+        raise RuntimeError(
+            f"Spine {family} bridge lacks inspection support. Rebuild with "
+            f"python -m flet_anim build-spine {family}."
+        )
+    handle = lib.fs_create()
+    if not handle:
+        raise MemoryError("Could not allocate Spine reader")
+    try:
+        result = _Setup()
+        if not lib.fs_inspect_source(handle, data, len(data), binary) or not lib.fs_inspect_setup(
+            handle, c.byref(result)
+        ):
+            raise ValueError(lib.fs_error(handle).decode(errors="replace") or "Invalid skeleton")
+        skins = [lib.fs_skin(handle, i).decode() for i in range(lib.fs_skins(handle))]
+        return _decode_setup(result, family, skins)
+    finally:
+        lib.fs_destroy(handle)
+
+
+def _decode_setup(result: _Setup, family: str, skins: list[str]) -> ModelStructure:
+    bones = []
+    for i in range(result.bone_count):
+        b = result.bones[i]
+        parent = result.bones[b.parent].name.decode() if b.parent >= 0 else None
+        bones.append(
+            Bone(
+                b.name.decode(),
+                parent,
+                i,
+                b.length,
+                b.x,
+                b.y,
+                b.rotation,
+                b.scale_x,
+                b.scale_y,
+                b.shear_x,
+                b.shear_y,
+            )
+        )
+    layers = []
+    for i in range(result.slot_count):
+        s = result.slots[i]
+        name = s.name.decode()
+        blend = ("normal", "additive", "multiply", "screen")[s.blend]
+        layers.append(
+            Layer(
+                name,
+                name,
+                i,
+                "slot",
+                order=i,
+                bone=bones[s.bone].name,
+                attachment=s.attachment.decode() or None,
+                blend=blend,
+            )
+        )
+    attachments = []
+    for i in range(result.attachment_count):
+        a = result.attachments[i]
+        attachments.append(
+            Attachment(
+                layers[a.slot].id,
+                skins[a.skin],
+                a.name.decode(),
+                a.kind.decode(),
+                a.path.decode() or None,
+            )
+        )
+    return ModelStructure(
+        "spine",
+        family,
+        "spine-runtime",
+        tuple(layers),
+        tuple(bones),
+        skins=tuple(skins),
+        attachments=tuple(attachments),
+    )
+
+
 class Skeleton:
-    def __init__(self, source: Source):
+    def __init__(self, source: Source, *, load_textures: bool = True):
         self.lib = lib = bind(runtime_dir(source.version) / LIBRARY, source.version)
+        self.family = source.version
+        self.can_inspect = hasattr(lib, "fs_inspect_version") and lib.fs_inspect_version() == 1
         self.handle = h = lib.fs_create()
         if not h:
             raise MemoryError("Could not allocate Spine skeleton")
@@ -86,6 +236,7 @@ class Skeleton:
             self.pages = [
                 (source.page(i, lib.fs_page(h, i).decode()), bool(lib.fs_pma(h, i)))
                 for i in range(lib.fs_pages(h))
+                if load_textures
             ]
             self.slots = [lib.fs_slot(h, i).decode() for i in range(lib.fs_slots(h))]
             self.skins = [lib.fs_skin(h, i).decode() for i in range(lib.fs_skins(h))]
@@ -102,6 +253,25 @@ class Skeleton:
             raise RuntimeError(
                 self.lib.fs_error(self.handle).decode(errors="replace") or "Spine runtime error"
             )
+
+    def _require_inspection(self):
+        if not self.can_inspect:
+            raise RuntimeError(
+                f"Spine {self.family} bridge lacks inspection support. Install the 0.5 runtime "
+                f"wheel or rebuild with python -m flet_anim build-spine {self.family}."
+            )
+
+    def structure(self) -> ModelStructure:
+        self._require_inspection()
+        result = _Setup()
+        self._check(self.lib.fs_inspect_setup(self.handle, c.byref(result)))
+        return _decode_setup(result, self.family, self.skins)
+
+    def pose(self) -> PoseInfo:
+        self._require_inspection()
+        result = PoseInfo()
+        self._check(self.lib.fs_inspect_pose(self.handle, c.byref(result)))
+        return result
 
     def play(self, name, loop):
         if name not in self.animations:

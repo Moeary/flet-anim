@@ -139,6 +139,10 @@ for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet
 """,
     )
     assert doctor("gif", success=True)["status"] == "rendered"
+    run(
+        "-c",
+        "import flet_anim as a; assert len(a.inspect_model(a.sample()).list_layers(bone='arm0')) == 3",
+    )
     assert doctor("rive", success=False)["code"] == "rive_extension_missing"
     print("Default resolver selected the portable wheel alone", flush=True)
 
@@ -156,7 +160,10 @@ for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet
     assert doctor("rive", success=True)["client_tested"] is False
     assert doctor("spine", success=False)["code"] == "spine_runtime_missing"
     install(runtime_wheel())
-    assert doctor("spine", success=True)["status"] == "rendered"
+    status = doctor("spine", success=True)
+    assert status["status"] == "rendered" and status["structure_queries"]
+    inventory = json.loads(run("-m", "flet_anim", "inspect", "--sample", "spine", "--structure"))
+    assert len(inventory["bones"]) == 19 and len(inventory["layers"]) == 18
     pip("uninstall", "-y", RUNTIME)
     run("-c", BASE + "assert not anim.available('spine')")
     assert doctor("spine", success=False)["code"] == "spine_runtime_missing"

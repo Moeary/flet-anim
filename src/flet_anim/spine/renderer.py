@@ -10,6 +10,7 @@ from OpenGL.GL.shaders import compileProgram, compileShader
 from OpenGL.raw.GL.VERSION.GL_1_5 import glBufferData
 from PIL import Image
 
+from ..structure import BonePose, LayerMesh, LayerPose, ModelPose
 from ._native import Skeleton
 from .source import resolve_source
 
@@ -107,6 +108,13 @@ class Renderer:
         self.view = (1, 0, 0)
         self.projection = None
         self.animation = None
+        self.highlight = None
+        self.bones_visible = False
+        self.selected_bone = None
+        self._geometry = None
+        self._slot_hides: set[str] = set()
+        self._bone_hides: dict[str, bool] = {}
+        self._hidden: set[str] = set()
         self.pending: deque[tuple[str, bool, float]] = deque()
         self.overlays = {}
         self.events = []
@@ -133,7 +141,7 @@ class Renderer:
                 self.bounds = _bounds(sk.frame(0))
             for path, flag in sk.pages:
                 self.textures.append((_upload(path), flag if pma is None else pma))
-            self.info = {
+            self.info: dict = {
                 "version": source.version,
                 "animations": sk.animations,
                 "skins": sk.skins,
@@ -141,6 +149,14 @@ class Renderer:
                 "pages": len(self.textures),
                 "binary": source.binary,
             }
+            self.structure = sk.structure() if sk.can_inspect else None
+            if self.structure is not None:
+                self.info["structure"] = self.structure.to_dict()
+                self.info["bones"] = [bone.name for bone in self.structure.bones]
+            else:
+                self.info["inspection_error"] = (
+                    f"Install an inspection-capable Spine runtime or rebuild {source.version}."
+                )
             self._setup()
         except BaseException:
             self.close()
@@ -226,13 +242,134 @@ class Renderer:
                 slot = self.skeleton.hit(
                     (x * 2 / self.width - 1 - tx) / sx, (1 - y * 2 / self.height - ty) / sy
                 )
-            return {"x": x, "y": y, "slot": slot}
+            hit = {"x": x, "y": y, "slot": slot}
+            if self.structure is not None and slot:
+                hit["bone"] = self.structure.layer(slot).bone
+            return hit
         elif name == "slot":
-            self.skeleton.slot_visible(*args)
+            slot, visible = args
+            if slot not in self.skeleton.slots:
+                raise ValueError(f"Unknown slot: {slot}")
+            (self._slot_hides.discard if visible else self._slot_hides.add)(slot)
+            self._sync_visibility()
+        elif name == "reset_visibility":
+            self._slot_hides.clear()
+            self._bone_hides.clear()
+            self._sync_visibility()
+        elif name in ("highlight", "bones", "bone_visible"):
+            if self.structure is None:
+                raise ValueError(self.info["inspection_error"])
+            if name == "highlight":
+                (slot,) = args
+                if slot is not None and slot not in self.skeleton.slots:
+                    raise ValueError(f"Unknown slot: {slot}")
+                self.highlight = slot
+            elif name == "bones":
+                visible, selected = args
+                if selected is not None and selected not in self.info["bones"]:
+                    raise ValueError(f"Unknown bone: {selected}")
+                self.bones_visible = bool(visible)
+                self.selected_bone = selected if visible else None
+            else:
+                bone, visible, recursive = args
+                if bone not in self.info["bones"]:
+                    raise ValueError(f"Unknown bone: {bone}")
+                if visible:
+                    self._bone_hides.pop(bone, None)
+                else:
+                    self._bone_hides[bone] = bool(recursive)
+                self._sync_visibility()
         elif name == "refit":
             self.bounds = None
         else:
             raise ValueError(f"Unknown Spine command: {name}")
+
+    def _sync_visibility(self):
+        hidden = self._slot_hides.copy()
+        if self.structure:
+            for bone, recursive in self._bone_hides.items():
+                hidden.update(
+                    layer.id for layer in self.structure.list_layers(bone=bone, recursive=recursive)
+                )
+        for name in hidden ^ self._hidden:
+            self.skeleton.slot_visible(name, name not in hidden)
+        self._hidden = hidden
+
+    def _project(self, x, y):
+        if not self.projection:
+            raise ValueError("The skeleton has no visible bounds to project")
+        sx, sy, tx, ty = self.projection
+        return ((1 + tx + x * sx) * self.width / 2, (1 - ty - y * sy) * self.height / 2)
+
+    def _bones(self, pose):
+        if self.structure is None:
+            raise ValueError(self.info["inspection_error"])
+        return tuple(
+            BonePose(
+                bone.name,
+                self._project(p.x, p.y),
+                self._project(p.x + bone.length * p.a, p.y + bone.length * p.c),
+                bool(p.active),
+            )
+            for bone, p in zip(self.structure.bones, pose.bones[: pose.bone_count], strict=True)
+        )
+
+    def _points(self, slot):
+        if not slot.count or not self.projection:
+            return ()
+        geometry = self._geometry
+        if geometry is None:
+            raise ValueError("Render a frame before reading geometry")
+        if slot.first < 0 or slot.first + slot.count > geometry.vertex_count or slot.count % 3:
+            raise ValueError("Invalid Spine mesh range")
+        data = (ctypes.c_float * (slot.count * 11)).from_address(
+            geometry.vertices + slot.first * 44
+        )
+        return tuple(self._project(data[i], data[i + 1]) for i in range(0, len(data), 11))
+
+    def get_mesh(self, identifier):
+        pose = self.skeleton.pose()
+        for slot in pose.order[: pose.slot_count]:
+            if self.skeleton.slots[slot.index] == identifier:
+                points = self._points(slot)
+                return LayerMesh(
+                    identifier, points, tuple((i, i + 1, i + 2) for i in range(0, len(points), 3))
+                )
+        raise ValueError(f"Unknown slot: {identifier}")
+
+    def get_pose(self):
+        pose = self.skeleton.pose()
+        layers = []
+        for order, slot in enumerate(pose.order[: pose.slot_count]):
+            name = self.skeleton.slots[slot.index]
+            points = self._points(slot)
+            bounds = LayerMesh(name, points, ()).bounds
+            layers.append(
+                LayerPose(
+                    name,
+                    order,
+                    slot.attachment.decode() or None,
+                    bool(points) and not slot.hidden,
+                    bounds,
+                )
+            )
+        return ModelPose(self.time, self.width, self.height, tuple(layers), self._bones(pose))
+
+    def paint_overlay(self, buffer):
+        from ..core.overlay import paint
+
+        if not self.projection:
+            return
+        bones = self._bones(self.skeleton.pose()) if self.bones_visible else ()
+        paint(
+            buffer,
+            self.width,
+            self.height,
+            structure=self.structure,
+            mesh=self.get_mesh(self.highlight) if self.highlight is not None else None,
+            bones=bones,
+            selected=self.selected_bone,
+        )
 
     def _track_time(self, value):
         duration = self.skeleton.animations.get(self.animation, 0.0)
@@ -253,18 +390,20 @@ class Renderer:
                 delta = max(0.0, delta - before)
             self._switch(name, loop, min(remaining, mix))
         frame = self.skeleton.frame(delta)
+        self._geometry = frame
         duration = self.skeleton.animations.get(self.animation, 0.0)
         crossed = int((self.time + delta) / duration) if self.loop and duration else 0
         self.iterations += crossed
         self.time = self._track_time(self.time + delta)
         if not self.bounds:
             self.bounds = _bounds(frame)
-        if self.bounds and frame.vertex_count:
+        if self.bounds:
             cx, cy, w, h = self.bounds
             zoom, x, y = self.view
             scale = self.fit * zoom * 2 * min(self.width / w, self.height / h)
             sx, sy = scale / self.width, scale / self.height
             self.projection = (sx, sy, x - cx * sx, y - cy * sy)
+        if self.projection and frame.vertex_count:
             GL.glUniform4f(self.transform, *self.projection)
             glBufferData(
                 GL.GL_ARRAY_BUFFER,
@@ -283,6 +422,12 @@ class Renderer:
         return {
             "_events": events,
             "queue": [v[0] for v in self.pending],
+            "bones_visible": self.bones_visible,
+            "selected_bone": self.selected_bone,
+            "highlight": self.highlight,
+            "hidden_slots": sorted(self._hidden),
+            "direct_hidden_slots": sorted(self._slot_hides),
+            "hidden_bones": dict(self._bone_hides),
             "overlays": {str(index): name for index, name in self.overlays.items()},
             "time": self.time,
             "iterations": self.iterations,

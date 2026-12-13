@@ -9,7 +9,7 @@ from typing import Any, Self
 
 from PIL import Image
 
-from .session import Command, Frame, RenderError, frame_size, validate_frame
+from .session import Command, Frame, RenderError, finish_cleanup, frame_size, validate_frame
 from .view import AnimationView
 
 
@@ -241,7 +241,7 @@ class RasterSession:
             self._closing = asyncio.get_running_loop().run_in_executor(executor, self._release)
             executor.shutdown(wait=False)
         if self._closing is not None:
-            await asyncio.shield(self._closing)
+            await finish_cleanup(self._closing)
 
     async def __aexit__(self, *exc: object) -> None:
         await self.close()

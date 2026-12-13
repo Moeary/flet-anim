@@ -1,6 +1,6 @@
-# 把 FletAnim 0.4 放进其他 Python 项目
+# 把 FletAnim 0.5 放进其他 Python 项目
 
-以下命令针对本地源码和构建产物。0.4.0 尚未发布到 PyPI，也未推送到远端。建议使用标准 64 位 CPython 3.11 至 3.14，为应用建独立环境。使用 `python -m pip` 确保安装、诊断和运行指向同一解释器。
+以下命令针对本地源码和构建产物。0.5.0 尚未发布到 PyPI，也未推送到远端。建议使用标准 64 位 CPython 3.11 至 3.14，为应用建独立环境。使用 `python -m pip` 确保安装、诊断和运行指向同一解释器。
 
 ## 先选安装方式
 
@@ -13,7 +13,7 @@
 | Live2D | 主包的 `[live2d]` | 受支持的平台安装绑定。Mac 另需本地兼容构建 |
 | 所有 Python 依赖 | 主包的 `[all]` | 同样需要准备 Spine 桥接库和适合当前系统的 Live2D 绑定 |
 
-主包只生成 `flet_anim-0.4.0-py3-none-any.whl`，Spine 动态库由 `flet_anim_spine_runtime-0.4.0-py3-none-<平台>.whl` 单独提供。两者都通过 `import flet_anim as anim` 使用。单独安装运行时不会安装播放器。pip 的 [extras](https://packaging.python.org/en/latest/specifications/dependency-specifiers/) 只追加依赖，无法控制同名项目的 [wheel 平台匹配](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/)，所以两个 wheel 使用不同的发行名称和互不重叠的文件目录。
+主包只生成 `flet_anim-0.5.0-py3-none-any.whl`，Spine 动态库由 `flet_anim_spine_runtime-0.5.0-py3-none-<平台>.whl` 单独提供。两者都通过 `import flet_anim as anim` 使用。单独安装运行时不会安装播放器。pip 的 [extras](https://packaging.python.org/en/latest/specifications/dependency-specifiers/) 只追加依赖，无法控制同名项目的 [wheel 平台匹配](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/)，所以两个 wheel 使用不同的发行名称和互不重叠的文件目录。
 
 ### 从本地源码安装
 
@@ -32,7 +32,7 @@ python -m flet_anim play --sample gif
 用 `pixi run --locked build` 生成主包和源码包。准备四套运行时后执行 `pixi run --locked native-wheel` 会额外生成本机运行时 wheel。以下示例在 Windows x64 上运行。在其他系统上将第二个文件换成同一台机器上生成的实际文件名。
 
 ```powershell
-python -m pip install "./dist/flet_anim-0.4.0-py3-none-any.whl[all]" "./dist/flet_anim_spine_runtime-0.4.0-py3-none-win_amd64.whl" "flet[desktop]==1.1.4"
+python -m pip install "./dist/flet_anim-0.5.0-py3-none-any.whl[all]" "./dist/flet_anim_spine_runtime-0.5.0-py3-none-win_amd64.whl" "flet[desktop]==1.1.4"
 python -m pip check
 python -m flet_anim doctor --backend spine --backend live2d --strict
 ```
@@ -41,7 +41,7 @@ python -m flet_anim doctor --backend spine --backend live2d --strict
 
 ### 在 Mac 上使用 Live2D
 
-在 Mac 上 `[live2d]` 使用系统的 CGL 上下文，跳过不兼容的 stock 1.1.1 绑定。开发者可从带 0.4 改动的目录执行 `bash scripts/verify_mac.sh`。使用其他项目的 venv 时，应在那个 venv 中独立构建。需要 CMake 3.26+ 和 Xcode Command Line Tools。
+在 Mac 上 `[live2d]` 使用系统的 CGL 上下文，跳过不兼容的 stock 1.1.1 绑定。开发者可从带 0.5 改动的目录执行 `bash scripts/verify_mac.sh`。使用其他项目的 venv 时，应在那个 venv 中独立构建。需要 CMake 3.26+ 和 Xcode Command Line Tools。
 
 ```bash
 python -m flet_anim build-live2d
@@ -54,6 +54,10 @@ python -m flet_anim inspect "/path/to/character.model3.json"
 ### 离线开发包
 
 Windows 本地产物解压后保留目录结构，在干净 venv 中运行 `python install.py`。安装器校验文件，使用本地 wheel 和 Flet 客户端归档。该目录包含第三方二进制，外发前请核对[分发检查](distribution.md)。
+
+## 从 0.4 升级
+
+`flet-anim` 与 `flet-anim-spine-runtime` 请一起升级到 0.5.0，或使用 `python -m flet_anim build-spine all` 更新本机桥接库。旧 ABI 2 运行时仍可播放，新增的二进制骨架读取和实时查询需要扩展接口。运行 `python -m flet_anim doctor --backend spine --strict`，查看 `structure_queries`。自定义 `FLET_SPINE_HOME` 时请在同一路径下编译。无需运行时即可查看 Spine JSON 和 Cubism 显示信息文件。
 
 ## 0.3.0 迁移
 

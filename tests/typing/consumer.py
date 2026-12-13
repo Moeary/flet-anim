@@ -23,9 +23,15 @@ async def example(path: Path) -> None:
     assert_type(actor, anim.Spine)
     actor.set_animation("wave")
     actor.set_skin("peach")
+    assert_type(actor.inspect(), anim.ModelStructure)
+    assert_type(actor.list_layers(), tuple[anim.Layer, ...])
+    assert_type(actor.list_bones(), tuple[anim.Bone, ...])
     async with actor.session() as session:
         assert_type(await session.frame(), anim.Frame)
         assert_type(session.pid, int | None)
+        assert_type(session.structure, anim.ModelStructure)
+        assert_type(await session.get_pose(), anim.ModelPose)
+        assert_type(await session.get_mesh("slot-body"), anim.LayerMesh)
     assert_type(await actor.flush(), anim.Frame)
     auto = anim.Player(path)
     if isinstance(auto, anim.Spine):

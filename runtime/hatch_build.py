@@ -25,6 +25,20 @@ class CustomBuildHook(BuildHookInterface):
                     raise FileNotFoundError(f"Build all Spine bridges first. Missing {path}")
                 if file == runtime["LIBRARY"]:
                     platform["check_wheel_library"](path, tag)
+                    exports = path.read_bytes()
+                    if not all(
+                        symbol in exports
+                        for symbol in (
+                            b"fs_inspect_version",
+                            b"fs_inspect_source",
+                            b"fs_inspect_setup",
+                            b"fs_inspect_pose",
+                        )
+                    ):
+                        raise RuntimeError(
+                            f"Outdated Spine {family} bridge. Rebuild with "
+                            f"python -m flet_anim build-spine {family}."
+                        )
                 build_data["force_include"][str(path)] = (
                     f"flet_anim_spine_runtime/{abi}/{family}/{file}"
                 )

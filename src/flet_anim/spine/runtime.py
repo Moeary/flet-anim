@@ -2,6 +2,7 @@
 
 import os
 import sys
+from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -49,5 +50,13 @@ def runtime_dir(family: str) -> Path:
     if spec and spec.origin:
         runtime = Path(spec.origin).resolve().parent / f"abi{ABI}" / family
         if (runtime / LIBRARY).is_file():
+            # A local rebuild must be able to supersede a 0.4 companion wheel
+            # that predates the optional inventory entry points.
+            if (location / LIBRARY).is_file():
+                try:
+                    if version("flet-anim-spine-runtime").startswith("0.4."):
+                        return location
+                except PackageNotFoundError:
+                    pass
             return runtime
     return location

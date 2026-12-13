@@ -5,10 +5,11 @@ import json
 import os
 import sys
 from contextlib import ExitStack, closing
+from dataclasses import asdict
 from multiprocessing.shared_memory import SharedMemory
 
 
-def serve(connection, name: str, module: str, options: dict, width: int, height: int):
+def redirect_native_logs() -> None:
     # Only a spawned renderer may redirect these descriptors. Python-level
     # redirect_stdout alone misses C/C++ diagnostics (including SDK startup).
     if sys.stdout is not None and sys.stderr is not None:
@@ -18,6 +19,10 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
         except (AttributeError, OSError, ValueError):
             pass
         sys.stdout = sys.stderr
+
+
+def serve(connection, name: str, module: str, options: dict, width: int, height: int):
+    redirect_native_logs()
 
     # The renderer protocol uses its own connection, never stdout.
     def reply(**data):
@@ -79,8 +84,12 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         from ..spine.runtime import LIBRARY, runtime_dir
 
                         family = options.get("family", "4.2")
-                        bind(runtime_dir(family) / LIBRARY, family)
+                        library = bind(runtime_dir(family) / LIBRARY, family)
                         info["family"] = family
+                        info["structure_queries"] = (
+                            hasattr(library, "fs_inspect_version")
+                            and library.fs_inspect_version() == 1
+                        )
                     reply(info=info)
                     return
                 backend = importlib.import_module(module)
@@ -90,6 +99,23 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         message = json.loads(connection.recv_bytes())
                         if message is None:
                             break
+                        if "query" in message:
+                            try:
+                                value = (
+                                    renderer.get_pose()
+                                    if message["query"] == "pose"
+                                    else renderer.get_mesh(message["layer"])
+                                )
+                                reply(value=asdict(value))
+                            except (
+                                ValueError,
+                                TypeError,
+                                KeyError,
+                                IndexError,
+                                RuntimeError,
+                            ) as exc:
+                                reply(invalid=str(exc))
+                            continue
                         events = []
                         for command, *args in message["commands"]:
                             try:
@@ -104,6 +130,10 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         if memory.buf is None:
                             raise RuntimeError("The shared frame buffer was closed")
                         target.read(memory.buf[: width * height * 4])
+                        if renderer.highlight is not None or getattr(
+                            renderer, "bones_visible", False
+                        ):
+                            renderer.paint_overlay(memory.buf[: width * height * 4])
                         events.extend(state.pop("_events", ()))
                         reply(state=state, events=events)
         except (EOFError, BrokenPipeError):

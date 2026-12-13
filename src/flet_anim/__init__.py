@@ -3,29 +3,58 @@
 from .aseprite import Aseprite
 from .capabilities import BackendCheck, available, check_backend
 from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession, Session
+from .core.model import ModelSession, ModelView
 from .diagnostics import probe
 from .dragonbones import DragonBones
 from .export import export_animation
 from .images import AnimatedImage, Gif, ImageSequence, SpriteSheet
+from .inspection import inspect_model
+from .inspector import ModelInspector
 from .live2d import Live2D
 from .lottie import Lottie
 from .player import Player, detect
 from .rive import Rive
 from .samples import sample
 from .spine import Spine
+from .structure import (
+    Attachment,
+    Bone,
+    BonePose,
+    Layer,
+    LayerMesh,
+    LayerPose,
+    ModelPose,
+    ModelStructure,
+    Parameter,
+    Part,
+    TreeRow,
+)
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 __all__ = [
     "AnimatedImage",
     "AnimationEvent",
     "AnimationView",
     "Aseprite",
+    "Attachment",
+    "Bone",
+    "BonePose",
     "BackendCheck",
     "DragonBones",
     "Frame",
     "Gif",
     "ImageSequence",
+    "Layer",
+    "LayerMesh",
+    "LayerPose",
     "Live2D",
+    "ModelInspector",
+    "ModelPose",
+    "ModelSession",
+    "ModelStructure",
+    "ModelView",
+    "Parameter",
+    "Part",
     "Lottie",
     "Player",
     "RenderError",
@@ -34,10 +63,12 @@ __all__ = [
     "Session",
     "Spine",
     "SpriteSheet",
+    "TreeRow",
     "available",
     "check_backend",
     "probe",
     "detect",
     "sample",
     "export_animation",
+    "inspect_model",
 ]

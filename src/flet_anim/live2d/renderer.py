@@ -4,6 +4,9 @@ import json
 import math
 from pathlib import Path
 
+from ..structure import LayerMesh, LayerPose, ModelPose
+from .inspection import core_path, from_sdk, labels, read_live
+
 
 def validate_source(src: str) -> Path:
     path = Path(src).resolve(strict=True)
@@ -56,17 +59,21 @@ class Renderer:
         *,
         src,
         sdk,
+        core=None,
         auto_blink=True,
         auto_breath=True,
         lip_sync_ids=None,
         motion=None,
         loop=False,
     ):
+        self.width, self.height = width, height
+        self.highlight = None
         self.model = sdk.Model()
         self.parameters = {}
         self.lip_sync = None
         self.iterations = 0
         self.opacities = {}
+        self._hidden: set[int] = set()
         self.events = []
         self.playing = False
         self.repeat = None
@@ -98,6 +105,15 @@ class Renderer:
             }
             settings = json.loads(Path(src).read_text(encoding="utf-8-sig"))
             self.info.update(_interaction_info(settings, self.info["parameters"]))
+            library = core_path(core)
+            if library and m.Version() == 3:
+                self.structure = read_live(Path(src), library)
+                if [layer.id for layer in self.structure.layers] != list(m.GetDrawableIds()):
+                    raise ValueError("The Core and renderer disagree about the ArtMesh IDs")
+            else:
+                self.structure = labels(from_sdk(m, self.info["parameters"]), Path(src), settings)
+            self._drawables = {layer.id: layer.index for layer in self.structure.layers}
+            self.info.update(drawables=list(self._drawables), structure=self.structure.to_dict())
             if lip_sync_ids:
                 for name in lip_sync_ids:
                     if name not in self.info["parameters"]:
@@ -129,14 +145,25 @@ class Renderer:
             self.elapsed = 0.0
             if self.motion:
                 self.command("motion", *self.motion)
-        elif name == "part":
+        elif name == "reset_visibility":
+            for index in self._hidden:
+                self._restore_part(index)
+            self._hidden.clear()
+        elif name in ("part", "part_visible"):
             part, value = args
             if part not in self.info["parts"]:
                 raise ValueError(f"Unknown part: {part}")
             index = self.info["parts"].index(part)
-            if value is None:
+            if name == "part_visible":
+                if value:
+                    if index in self._hidden:
+                        self._hidden.remove(index)
+                        self._restore_part(index)
+                else:
+                    self._hidden.add(index)
+            elif value is None:
                 self.opacities.pop(index, None)
-                m.SetPartOpacity(index, 1.0)
+                self._restore_part(index)
             elif 0 <= value <= 1:
                 self.opacities[index] = float(value)
             else:
@@ -179,6 +206,11 @@ class Renderer:
                 if not math.isfinite(value):
                     raise ValueError("Parameter must be finite")
                 self.parameters[param] = max(lo, min(hi, value))
+        elif name == "highlight":
+            (identifier,) = args
+            if identifier is not None and identifier not in self._drawables:
+                raise ValueError(f"Unknown ArtMesh: {identifier}")
+            self.highlight = identifier
         elif name == "drag":
             m.Drag(*args)
         elif name == "hit":
@@ -200,6 +232,55 @@ class Renderer:
             m.SetAutoBreath(bool(args[0]))
         else:
             raise ValueError(f"Unknown Live2D command: {name}")
+
+    def _restore_part(self, index):
+        default = self.structure.part(self.info["parts"][index]).opacity
+        self.model.SetPartOpacity(
+            index, self.opacities.get(index, 1.0 if default is None else default)
+        )
+
+    def _vertices(self, index, matrix):
+        values = self.model.GetDrawableVertices(index)
+        result = []
+        # Cubism exposes the GL column-major model-view-projection matrix.
+        for x, y in zip(values[::2], values[1::2], strict=True):
+            w = matrix[3] * x + matrix[7] * y + matrix[15]
+            if not w:
+                raise ValueError("Invalid Cubism projection")
+            u = (matrix[0] * x + matrix[4] * y + matrix[12]) / w
+            v = (matrix[1] * x + matrix[5] * y + matrix[13]) / w
+            result.append(((u + 1) * self.width / 2, (1 - v) * self.height / 2))
+        return tuple(result)
+
+    def get_mesh(self, identifier):
+        if identifier not in self._drawables:
+            raise ValueError(f"Unknown ArtMesh: {identifier}")
+        index = self._drawables[identifier]
+        vertices = self._vertices(index, self.model.GetMvp())
+        indices = self.model.GetDrawableIndices(index)
+        if any(i < 0 or i >= len(vertices) for i in indices):
+            raise ValueError("Invalid ArtMesh triangle index")
+        return LayerMesh(
+            identifier,
+            vertices,
+            tuple(zip(indices[::3], indices[1::3], indices[2::3], strict=True)),
+        )
+
+    def get_pose(self):
+        matrix = self.model.GetMvp()
+        layers = []
+        for identifier, index in self._drawables.items():
+            points = self._vertices(index, matrix)
+            # Vertices alone cannot establish opacity, clipping or draw order.
+            layers.append(
+                LayerPose(identifier, None, None, None, LayerMesh(identifier, points, ()).bounds)
+            )
+        return ModelPose(self.elapsed, self.width, self.height, tuple(layers))
+
+    def paint_overlay(self, buffer):
+        from ..core.overlay import paint
+
+        paint(buffer, self.width, self.height, mesh=self.get_mesh(self.highlight))
 
     def _end_motion(self, reason):
         if self.playing and self.motion:
@@ -227,6 +308,8 @@ class Renderer:
             m.SetParamById(param, value, 1.0)
         for index, value in self.opacities.items():
             m.SetPartOpacity(index, value)
+        for index in self._hidden:
+            m.SetPartOpacity(index, 0.0)
         m.Draw()
         finished = m.IsMotionFinished()
         crossed = int(bool(finished and self.playing and self.repeat))
@@ -241,6 +324,8 @@ class Renderer:
             "loops_crossed": crossed,
             "parameters": pose,
             "lip_sync": self.lip_sync,
+            "highlight": self.highlight,
+            "hidden_parts": [self.info["parts"][i] for i in sorted(self._hidden)],
             "loop": self.repeat is not None,
             "motion": self.motion[:2] if self.motion else None,
             "_events": events,

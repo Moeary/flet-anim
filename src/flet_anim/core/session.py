@@ -90,6 +90,19 @@ class Session(Protocol):
     async def close(self) -> None: ...
 
 
+async def finish_cleanup(future: asyncio.Future[None]) -> None:
+    """Do not let cancellation release the view lifecycle lock before cleanup."""
+    cancellation = None
+    while not future.done():
+        try:
+            await asyncio.shield(future)
+        except asyncio.CancelledError as exc:
+            cancellation = exc
+    future.result()
+    if cancellation is not None:
+        raise cancellation
+
+
 class RenderSession:
     """One isolated process and one in-flight frame per renderer."""
 
@@ -207,7 +220,7 @@ class RenderSession:
         """Wait for the same cleanup on repeated, concurrent or cancelled closes."""
         if self._closing is None:
             self._closing = asyncio.create_task(self._release())
-        await asyncio.shield(self._closing)
+        await finish_cleanup(self._closing)
 
     async def _release(self) -> None:
         proc, self._process = self._process, None

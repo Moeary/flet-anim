@@ -30,7 +30,7 @@ def check(work: Path):
     annotations = Path(shutil.copy2(ROOT / "tests/typing/consumer.py", work))
 
     snippets = []
-    for document in ("api", "installation"):
+    for document in ("api", "installation", "inspection"):
         text = (ROOT / "docs" / f"{document}.md").read_text(encoding="utf8")
         for idx, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)):
             path = work / f"doc_{document}_{idx}.py"
@@ -76,7 +76,10 @@ def check(work: Path):
         *snippets,
     )
     for script in snippets:
-        run(python, script)
+        if "ft.run(main)" in script.read_text("utf8"):
+            run(python, runner, script, "inspector")
+        else:
+            run(python, script)
         print("Documentation example OK", script.name, flush=True)
     for name in ("pose.png", "idle.webp"):
         if not (work / name).is_file() or (work / name).stat().st_size < 100:

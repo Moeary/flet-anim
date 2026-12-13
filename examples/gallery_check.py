@@ -47,6 +47,37 @@ async def _motion(view, first):
     return changed
 
 
+async def _check_inspector(app, control, path):
+    """Run the same checks in Studio's embedded interpreter and source builds."""
+    app.open_inspector(True)
+    panel = app.inspector
+    structure = control.structure
+    if not panel.visible or not panel.rows:
+        raise AssertionError("Missing structure panel")
+    identifier = structure.layers[0].id
+    panel.select_layer(identifier)
+    marked = await control.flush()
+    if marked.state.get("highlight") != identifier:
+        raise AssertionError("Layer selection was not acknowledged")
+    await panel.refresh_pose()
+    if panel.selection is None or panel.selection.id != identifier:
+        raise AssertionError("Lost the selected layer while reading the pose")
+    app.open_inspector(False)
+    cleared = await control.flush()
+    if cleared.state.get("highlight") is not None:
+        raise AssertionError("Highlight survived closing the panel")
+    pid = control.renderer_pid
+    await app.inspect_file(path)
+    if (
+        not panel.visible
+        or not panel.rows
+        or app.current is not control
+        or pid != control.renderer_pid
+    ):
+        raise AssertionError("Detached file inspection failed or replaced the player")
+    app.open_inspector(False)
+
+
 async def main(page):
     global success
     report = {}
@@ -103,6 +134,8 @@ async def main(page):
                     raise AssertionError(f"Empty buffer: {name}")
             if not (await control.capture()).getbbox():
                 raise AssertionError(f"Control capture failed: {name}")
+            if isinstance(control, anim.ModelView):
+                await _check_inspector(app, control, path)
             report[name] = changed
             if changed < 100:
                 raise AssertionError(f"No visible motion in {name}: {changed} pixels")

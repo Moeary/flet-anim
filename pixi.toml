@@ -1,6 +1,6 @@
 [workspace]
 name = "flet-anim"
-version = "0.4.0"
+version = "0.5.0"
 channels = ["conda-forge"]
 platforms = [
     "win-64",
@@ -88,6 +88,7 @@ gallery-test = "python examples/gallery_check.py"
 preview = "python examples/export_preview.py"
 lint = { cmd = "ruff format --check src tests examples scripts runtime", depends-on = ["check"] }
 doctor = "python -m flet_anim doctor"
+inspect = "python -m flet_anim inspect"
 offline = { cmd = "python scripts/offline.py", depends-on = ["native-wheel"] }
 offline-test = "python scripts/check_offline.py"
 windows = { cmd = "python scripts/windows.py", depends-on = ["native-wheel"] }

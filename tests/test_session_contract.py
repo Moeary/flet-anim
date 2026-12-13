@@ -129,3 +129,28 @@ async def test_metadata_survives_clip_selection():
         assert pose.state["animation"] == name
         assert s.info["format"] == metadata["format"]
         assert s.info["size"] == metadata["size"]
+
+
+async def test_cancellation_during_exit_waits_for_teardown(monkeypatch):
+    session = anim.RenderSession("flet_anim.spine.renderer", {}, 16, 16)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def delayed_release():
+        entered.set()
+        await release.wait()
+        finished.set()
+
+    monkeypatch.setattr(session, "_release", delayed_release)
+    task = asyncio.create_task(session.__aexit__(None, None, None))
+    await asyncio.wait_for(entered.wait(), 2)
+    for _ in range(2):
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert finished.is_set()
+    await session.close()

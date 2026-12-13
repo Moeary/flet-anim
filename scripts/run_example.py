@@ -26,7 +26,10 @@ async def main(page: ft.Page):
         assert Path(anim.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
         demo = runpy.run_path(str(path))
         demo["main"](page)
-        view, first, second = page.controls
+        if kind == "inspector":
+            view, panel = page.controls[0].controls
+        else:
+            view, first, second = page.controls
         page.window.visible = True
         page.update()
         async with asyncio.timeout(45):
@@ -35,6 +38,27 @@ async def main(page: ft.Page):
                     raise RuntimeError(view.last_error)
                 await asyncio.sleep(0.03)
         assert (await view.capture()).getbbox()
+        if kind == "inspector":
+            assert len(panel.rows) == 37
+            panel.select_bone("arm0")
+            assert (await view.flush()).state["selected_bone"] == "arm0"
+            panel.search("arm0c")
+            assert any(row.id == "slot-arm0c" for row in panel.rows)
+            panel.select_layer("slot-body")
+            assert (await view.flush()).state["highlight"] == "slot-body"
+            await panel.refresh_pose()
+            assert panel.selection.id == "slot-body"
+            # Use a hit from the live model to move selection back to the body.
+            panel.select_layer("slot-arm0")
+            view._send("hit", 180, 125)
+            await view.flush()
+            async with asyncio.timeout(4):
+                while not panel.selection or panel.selection.id != "slot-body":
+                    await asyncio.sleep(0.02)
+            assert view.last_error is None
+            passed = True
+            print("ModelInspector example OK", path.name, flush=True)
+            return
         first.on_click(None)
         pose = await view.flush()
         if kind == "gif":

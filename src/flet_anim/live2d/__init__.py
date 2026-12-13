@@ -4,14 +4,15 @@ import math
 from collections.abc import Mapping
 from pathlib import Path
 
-from flet_anim.core import AnimationEvent, AnimationView
+from flet_anim.core import AnimationEvent
+from flet_anim.core.model import ModelView
 
 from ..core.view import Callback, _emit
 
 __all__ = ["Live2D", "AnimationEvent"]
 
 
-class Live2D(AnimationView):
+class Live2D(ModelView):
     """Display a Cubism model in a Flet desktop page. No Qt or WebView."""
 
     def __init__(
@@ -24,6 +25,7 @@ class Live2D(AnimationView):
         auto_breath: bool = True,
         lip_sync_ids: list[str] | tuple[str, ...] | None = None,
         mouse_tracking: bool = True,
+        core: str | Path | None = None,
         on_motion_start: Callback | None = None,
         on_motion_end: Callback | None = None,
         **kwargs,
@@ -40,6 +42,7 @@ class Live2D(AnimationView):
             "flet_anim.live2d.renderer",
             src,
             options={
+                "core": str(Path(core).expanduser().resolve()) if core else None,
                 "auto_blink": auto_blink,
                 "auto_breath": auto_breath,
                 "lip_sync_ids": list(dict.fromkeys(lip_sync_ids)) if lip_sync_ids else None,
@@ -66,6 +69,19 @@ class Live2D(AnimationView):
         if value is not None and not 0 <= value <= 1:
             raise ValueError("Expected opacity between 0 and 1")
         self._send("part", name, value, key=("part", name))
+
+    def set_part_visible(self, name: str, visible: bool) -> None:
+        """Temporarily hide a Part without losing its configured opacity."""
+        self._send("part_visible", name, bool(visible), key=("part_visible", name))
+
+    def reset_visibility(self) -> None:
+        """Restore hidden parts while preserving explicit opacity overrides."""
+        with self._guard:
+            for key in list(self._coalesced):
+                if isinstance(key, tuple) and key[0] == "part_visible":
+                    del self._coalesced[key]
+            self._commands.append(("reset_visibility",))
+        self._wake()
 
     def reset_parameters(self) -> None:
         """Release all held parameters and reset the model."""

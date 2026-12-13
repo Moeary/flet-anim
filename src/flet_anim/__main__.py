@@ -58,6 +58,54 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
     }
 
 
+def _inventory(args, source: Path) -> None:
+    from .inspection import inspect_model
+
+    model = inspect_model(
+        source, kind=args.kind, atlas=args.atlas, family=args.family, core=args.core
+    )
+    query = (args.search or "").strip()
+    if args.tree:
+        for row in model.tree(query):
+            label = f"  {row.name}" if row.id != row.name else ""
+            print(f"{'  ' * row.depth}{row.kind}  {row.id}{label}")
+        return
+    selected = any((args.bones, args.layers, args.parts, args.attachments, args.parameters))
+    if not selected and not query and not args.bone and not args.part and not args.top_first:
+        result = model.to_dict()
+    else:
+        result = {
+            "kind": model.kind,
+            "source": model.source,
+            "version": model.version,
+            "notes": model.notes,
+        }
+        layers = model.list_layers(query, bone=args.bone, part=args.part, top_first=args.top_first)
+        if args.layers or not selected:
+            result["layers"] = [asdict(layer) for layer in layers]
+        if args.bones or (not selected and query and model.bones):
+            result["bones"] = [asdict(b) for b in model.list_bones(query, root=args.bone)]
+        if args.parts or (not selected and query and model.parts):
+            result["parts"] = [asdict(p) for p in model.list_parts(query)]
+        if args.attachments:
+            slots = {item.id for item in model.list_layers(bone=args.bone)}
+            result["attachments"] = [
+                asdict(a)
+                for a in model.attachments
+                if a.slot in slots
+                and any(
+                    query.casefold() in s.casefold() for s in (a.slot, a.skin, a.name, a.path or "")
+                )
+            ]
+        if args.parameters:
+            result["parameters"] = [
+                asdict(p)
+                for p in model.parameters
+                if any(query.casefold() in s.casefold() for s in (p.name, p.id, p.group or ""))
+            ]
+    print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(prog="flet-anim", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -90,9 +138,25 @@ def main():
     for name in ("play", "inspect"):
         cmd = commands.add_parser(name)
         cmd.add_argument("src", type=Path, nargs="?")
-        cmd.add_argument("--sample", choices=list(SAMPLES), default="aseprite")
+        cmd.add_argument("--sample", choices=list(SAMPLES))
         cmd.add_argument("--atlas", type=Path)
         cmd.add_argument("--kind", default="auto")
+        if name == "inspect":
+            cmd.add_argument(
+                "--structure", action="store_true", help="Read setup data without OpenGL"
+            )
+            cmd.add_argument(
+                "--tree", action="store_true", help="Print the parent hierarchy as text"
+            )
+            for field in ("bones", "layers", "parts", "attachments", "parameters"):
+                cmd.add_argument("--" + field, action="store_true", help=f"List {field} as JSON")
+            cmd.add_argument("--search", help="Case-insensitive name, ID or attachment search")
+            relation = cmd.add_mutually_exclusive_group()
+            relation.add_argument("--bone", help="Filter layers by Spine bone subtree")
+            relation.add_argument("--part", help="Filter ArtMeshes by Cubism part subtree")
+            cmd.add_argument("--top-first", action="store_true", help="List front layers first")
+            cmd.add_argument("--family", choices=tuple(PINS))
+            cmd.add_argument("--core", type=Path, help="Trusted local Cubism Core library")
     if sys.argv[1:2] == ["build-spine"]:
         from .spine.build import main as build
 
@@ -125,11 +189,47 @@ def main():
             print(k, sample(k))
         return
 
+    if args.cmd == "inspect" and any(
+        (
+            args.structure,
+            args.tree,
+            args.bones,
+            args.layers,
+            args.parts,
+            args.parameters,
+            args.attachments,
+            args.search is not None,
+            args.bone,
+            args.part,
+            args.top_first,
+            args.family,
+            args.core,
+        )
+    ):
+        if args.tree and any(
+            (
+                args.layers,
+                args.bones,
+                args.parts,
+                args.parameters,
+                args.attachments,
+                args.bone,
+                args.part,
+                args.top_first,
+            )
+        ):
+            parser.error("Use --tree with --search, or select JSON lists instead")
+        try:
+            _inventory(args, args.src or sample(args.sample or "spine"))
+        except (ValueError, RuntimeError, OSError, KeyError) as exc:
+            parser.exit(1, f"Could not inspect model: {exc}\n")
+        return
+
     import flet as ft
 
     from . import Player, Rive, detect
 
-    source = args.src or sample(args.sample)
+    source = args.src or sample(args.sample or "aseprite")
     kind = detect(source) if args.kind == "auto" else args.kind
     options = {"atlas": args.atlas} if args.atlas else {}
     if args.cmd == "inspect":

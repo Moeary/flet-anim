@@ -29,12 +29,49 @@ struct Loader final : TextureLoader {
     void unload(void *) override {}
 };
 
+// A metadata reader only needs the exported attachment names and types.
+// Never resolve or upload regions here. Older spine-cpp versions compute UVs
+// while reading and require nonzero dimensions even for a detached attachment.
+struct InventoryLoader final : AtlasAttachmentLoader {
+    InventoryLoader() : AtlasAttachmentLoader(nullptr) {}
+#if FAMILY >= 41
+    RegionAttachment *newRegionAttachment(Skin &, const String &name,
+                                           const String &, Sequence *) override {
+        return new RegionAttachment(name);
+    }
+    MeshAttachment *newMeshAttachment(Skin &, const String &name,
+                                       const String &, Sequence *) override {
+        return new MeshAttachment(name);
+    }
+#else
+    template<class T> T *make(const String &name) {
+        auto *item = new T(name);
+        item->setRegionWidth(1);
+        item->setRegionHeight(1);
+        item->setRegionOriginalWidth(1);
+        item->setRegionOriginalHeight(1);
+        return item;
+    }
+    RegionAttachment *newRegionAttachment(Skin &, const String &name,
+                                           const String &) override {
+        return make<RegionAttachment>(name);
+    }
+    MeshAttachment *newMeshAttachment(Skin &, const String &name,
+                                       const String &) override {
+        auto *item = make<MeshAttachment>(name);
+        item->setRegionU2(1);
+        item->setRegionV2(1);
+        return item;
+    }
+#endif
+};
+
 struct Vertex {
     float x, y, u, v;
     float r, g, b, a;
     float darkR, darkG, darkB;
 };
-struct SlotRange { const char *name; size_t first, end; };
+struct SlotRange { const char *name; size_t first, end; int slot; };
 struct Batch { int page, blend, first, count; };
 struct Frame {
     const Vertex *vertices;
@@ -43,8 +80,36 @@ struct Frame {
 };
 const char *text(const String &s) { return s.buffer() ? s.buffer() : ""; }
 
+// Optional inspect API, independent of the ABI 2 playback entry points.
+// Strings belong to the loaded skeleton. The caller copies the arrays before
+// the next inspection. No pointer crosses the rendering process boundary.
+struct BoneInfo {
+    const char *name;
+    int parent;
+    float length, x, y, rotation, scaleX, scaleY, shearX, shearY;
+};
+struct SlotInfo { const char *name, *attachment; int bone, blend; };
+struct AttachmentInfo { const char *name, *type, *path; int slot, skin; };
+struct SetupInfo {
+    const BoneInfo *bones;
+    const SlotInfo *slots;
+    const AttachmentInfo *attachments;
+    int boneCount, slotCount, attachmentCount;
+};
+struct BonePose { float x, y, a, b, c, d; int active; };
+struct SlotPose {
+    const char *attachment;
+    int index, hidden, first, count;
+};
+struct PoseInfo {
+    const BonePose *bones;
+    const SlotPose *order;
+    int boneCount, slotCount;
+};
+
 struct Player {
     Loader loader;
+    InventoryLoader inventoryLoader;
     std::unique_ptr<Atlas> atlas;
     std::unique_ptr<SkeletonData> data;
     std::unique_ptr<Skeleton> skeleton;
@@ -54,6 +119,11 @@ struct Player {
     std::vector<Vertex> vertices;
     std::vector<Batch> batches;
     std::vector<SlotRange> ranges;
+    std::vector<BoneInfo> boneInfo;
+    std::vector<SlotInfo> slotInfo;
+    std::vector<AttachmentInfo> attachmentInfo;
+    std::vector<BonePose> bonePose;
+    std::vector<SlotPose> slotPose;
     std::unordered_set<std::string> hidden;
     SkeletonClipping clip;
     Vector<float> world;
@@ -169,7 +239,7 @@ struct Player {
                     append(slot, *mesh, world.buffer(), n, indices.buffer(), indices.size());
                 }
             }
-            if (first != vertices.size()) ranges.push_back({name,first,vertices.size()});
+            if (first != vertices.size()) ranges.push_back({name, first, vertices.size(), slot.getData().getIndex()});
             clip.clipEnd(slot);
         }
         clip.clipEnd();
@@ -196,6 +266,102 @@ API int fs_load(Player *p, const char *src, int length, int binary, const char *
 API int fs_frame(Player *p, float dt, Frame *out) {
     return attempt(p, [&] { p->pose(dt); p->mesh(*out); });
 }
+API int fs_inspect_version() { return 1; }
+
+// Use only on a fresh Player. No atlas, textures, Skeleton or animation
+// state are created. Reading and playback have separate lifetimes.
+API int fs_inspect_source(Player *p, const char *src, int length, int binary) {
+    return attempt(p, [&] {
+        if (p->data || !src || length <= 0) throw std::runtime_error("Invalid inventory request");
+        if (binary) {
+            SkeletonBinary reader(&p->inventoryLoader);
+            p->data.reset(reader.readSkeletonData(reinterpret_cast<const unsigned char *>(src), length));
+            if (!p->data) throw std::runtime_error(text(reader.getError()));
+        } else {
+            SkeletonJson reader(&p->inventoryLoader);
+            p->data.reset(reader.readSkeletonData(src));
+            if (!p->data) throw std::runtime_error(text(reader.getError()));
+        }
+    });
+}
+
+API int fs_inspect_setup(Player *p, SetupInfo *out) {
+    return attempt(p, [&] {
+        auto &bones = p->data->getBones();
+        auto &slots = p->data->getSlots();
+        auto &skins = p->data->getSkins();
+        p->boneInfo.clear();
+        p->slotInfo.clear();
+        p->attachmentInfo.clear();
+        for (size_t i = 0; i < bones.size(); ++i) {
+            auto &b = *bones[i];
+            auto *parent = b.getParent();
+            p->boneInfo.push_back({text(b.getName()), parent ? parent->getIndex() : -1,
+                                   b.getLength(), b.getX(), b.getY(), b.getRotation(),
+                                   b.getScaleX(), b.getScaleY(), b.getShearX(), b.getShearY()});
+        }
+        for (size_t i = 0; i < slots.size(); ++i) {
+            auto &s = *slots[i];
+            p->slotInfo.push_back({text(s.getName()), text(s.getAttachmentName()),
+                                   s.getBoneData().getIndex(), static_cast<int>(s.getBlendMode())});
+        }
+        for (size_t i = 0; i < skins.size(); ++i) {
+            auto entries = skins[i]->getAttachments();
+            while (entries.hasNext()) {
+                auto &e = entries.next();
+                auto *a = e._attachment;
+                const char *type = "other", *path = "";
+                if (auto *region = dynamic_cast<RegionAttachment *>(a)) {
+                    type = "region";
+                    path = text(region->getPath());
+                } else if (auto *mesh = dynamic_cast<MeshAttachment *>(a)) {
+                    type = "mesh";
+                    path = text(mesh->getPath());
+                } else if (dynamic_cast<ClippingAttachment *>(a)) type = "clipping";
+                else if (dynamic_cast<BoundingBoxAttachment *>(a)) type = "boundingbox";
+                else if (dynamic_cast<PathAttachment *>(a)) type = "path";
+                else if (dynamic_cast<PointAttachment *>(a)) type = "point";
+                p->attachmentInfo.push_back({text(e._name), type, path,
+                                            static_cast<int>(e._slotIndex), static_cast<int>(i)});
+            }
+        }
+        *out = {p->boneInfo.data(), p->slotInfo.data(), p->attachmentInfo.data(),
+                static_cast<int>(p->boneInfo.size()), static_cast<int>(p->slotInfo.size()),
+                static_cast<int>(p->attachmentInfo.size())};
+    });
+}
+
+API int fs_inspect_pose(Player *p, PoseInfo *out) {
+    return attempt(p, [&] {
+        auto &bones = p->skeleton->getBones();
+        auto &order = p->skeleton->getDrawOrder();
+        p->bonePose.clear();
+        p->slotPose.clear();
+        for (size_t i = 0; i < bones.size(); ++i) {
+            auto &b = *bones[i];
+            p->bonePose.push_back({b.getWorldX(), b.getWorldY(), b.getA(), b.getB(),
+                                   b.getC(), b.getD(), b.isActive() ? 1 : 0});
+        }
+        // The ranges produced by mesh() are a subsequence of draw order.
+        size_t next = 0;
+        for (size_t i = 0; i < order.size(); ++i) {
+            auto &s = *order[i];
+            auto *a = s.getAttachment();
+            int index = s.getData().getIndex();
+            int first = 0, count = 0;
+            if (next < p->ranges.size() && p->ranges[next].slot == index) {
+                const auto &r = p->ranges[next++];
+                first = static_cast<int>(r.first);
+                count = static_cast<int>(r.end - r.first);
+            }
+            p->slotPose.push_back({a ? text(a->getName()) : "", index,
+                                   p->hidden.count(text(s.getData().getName())) ? 1 : 0, first, count});
+        }
+        *out = {p->bonePose.data(), p->slotPose.data(),
+                static_cast<int>(p->bonePose.size()), static_cast<int>(p->slotPose.size())};
+    });
+}
+
 API int fs_slots(Player *p) { return static_cast<int>(p->skeleton->getSlots().size()); }
 API const char *fs_slot(Player *p, int i) { return text(p->skeleton->getSlots()[i]->getData().getName()); }
 API int fs_slot_visible(Player *p, const char *name, int visible) {

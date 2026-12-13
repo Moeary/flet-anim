@@ -19,7 +19,7 @@ success = False
 
 
 async def wait_for(studio, check):
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(float(os.getenv("FLET_ANIM_TEST_TIMEOUT", "20"))):
         while not check():
             if studio.error_box.visible:
                 raise RuntimeError(studio.error.value)
@@ -61,6 +61,42 @@ async def main(page):
         print("Captured", frame.size, flush=True)
         if os.environ.get("STUDIO_SHOT"):
             Path(os.environ["STUDIO_SHOT"]).write_bytes(first)
+        studio.open_inspector(True)
+        panel = studio.inspector
+        assert model.list_layers() == model.structure.layers
+        assert len(model.list_bones()) == 19 and len(panel.rows) == 37
+        panel.select_bone("arm1b")
+        joints = await model.flush()
+        assert joints.state["bones_visible"] and joints.state["selected_bone"] == "arm1b"
+        await panel.refresh_pose()
+        assert panel.selection.id == "arm1b"
+        if os.environ.get("STUDIO_STRUCTURE_SHOT"):
+            await asyncio.sleep(0.65)
+            Path(os.environ["STUDIO_STRUCTURE_SHOT"]).write_bytes(
+                await screenshot.capture(pixel_ratio=1)
+            )
+        await panel._toggle_visibility(None)
+        assert set(model.state["hidden_slots"]) == {"slot-arm1b", "slot-arm1c"}
+        await panel._restore(None)
+        panel.set_mode("groups")
+        assert len(panel.rows) == 19
+        panel.set_mode("layers")
+        panel.search("arm0")
+        assert len(panel.rows) == 3
+        panel.select_layer("slot-body")
+        assert (await model.flush()).state["highlight"] == "slot-body"
+        assert len((await model.get_mesh("slot-body")).triangles) == 2
+        studio.open_inspector(False)
+        clean = await model.flush()
+        assert not clean.state["bones_visible"] and clean.state["highlight"] is None
+        print("Studio model inspection and visibility controls OK", flush=True)
+        await studio.inspect_file(SAMPLE)
+        assert "只读" in studio.panel_title.value
+        panel.select_bone("arm0")
+        assert len(panel.rows) == 37 and studio.current is model
+        assert not (await model.flush()).state["bones_visible"]
+        studio.open_inspector(False)
+        print("Detached file browsing leaves playback intact", flush=True)
         studio.appearance.value = "peach"
         model.set_skin("peach")
         await wait_for(studio, lambda: model.state["skin"] == "peach")
@@ -73,7 +109,16 @@ async def main(page):
         if os.environ.get("LIVE2D_MODEL"):
             studio.load(Path(os.environ["LIVE2D_MODEL"]))
             await wait_for(studio, lambda: studio.current.frames_rendered >= 6)
+            studio.open_inspector(True)
+            mesh = studio.current.structure.layers[-1]
+            panel.select_layer(mesh.id)
+            assert (await studio.current.flush()).state["highlight"] == mesh.id
+            assert len((await studio.current.get_mesh(mesh.id)).vertices) == mesh.vertices
+            print("Live2D ArtMesh inspection OK", flush=True)
+            await studio.inspect_file(Path(os.environ["LIVE2D_MODEL"]))
+            assert "只读" in studio.panel_title.value and panel.rows
             studio.load(SAMPLE)
+            assert not panel.visible and not panel.rows
             await wait_for(studio, lambda: studio.current.frames_rendered >= 6)
         # Exercise restoring the example while another Spine instance is mounted.
         old = studio.current

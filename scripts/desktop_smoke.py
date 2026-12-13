@@ -74,7 +74,25 @@ async def main(page: ft.Page):
         pose = await model.flush()
         assert pose.state["skin"] == "peach"
         assert model.state["animation"] == "wave" and abs(model.state["time"] - 0.3) < 0.001
+        # Exercise the inspection feature of the installed bridges on the
+        # actual desktop transport, including the packaged Studio executable.
+        assert len(model.list_bones()) == 19 and len(model.list_layers()) == 18
+        model.show_bones(selected="body")
+        model.highlight_layer("slot-body")
+        marked = await model.flush()
+        assert marked.state["selected_bone"] == "body" and marked.pixels != pose.pixels
+        assert (await model.get_pose()).layer("slot-body").visible
+        assert len((await model.get_mesh("slot-body")).triangles) == 2
+        model.show_bones(False)
+        model.highlight_layer(None)
+        model.set_bone_visible("arm0", False)
+        assert len((await model.flush()).state["hidden_slots"]) == 3
+        model.reset_visibility()
+        assert not (await model.flush()).state["hidden_slots"]
         for item in models:
+            if isinstance(item, Live2D):
+                mesh = item.list_layers()[0]
+                assert len((await item.get_mesh(mesh.id)).vertices) == mesh.vertices
             item.resume()
         await wait_for(lambda: model.frames_rendered >= count + 5, model)
         old_pid = model.renderer_pid

@@ -1,10 +1,10 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面项目中播放 Live2D、Spine 和常用二维动画。统一使用 `import flet_anim as anim`。当前为 **0.4.0 本地预览版**，尚未发布到 PyPI。
+一个 Python 包，在 Flet 桌面项目中播放 Live2D、Spine 和常用二维动画。统一使用 `import flet_anim as anim`。当前为 **0.5.0 本地预览版**，尚未发布到 PyPI。
 
-[安装与迁移](docs/installation.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
+[安装与迁移](docs/installation.md) · [模型结构](docs/inspection.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
-![FletAnim Studio 内置水母 Lumi](docs/studio.png)
+![在 Studio 中选中 Lumi 的骨骼](docs/inspector.png)
 
 ## 先跑一个轻量示例
 
@@ -36,6 +36,17 @@ if __name__ == "__main__":
 ```
 
 基础包同时提供 APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。轻量控件无需安装 NumPy、OpenGL 或模型 SDK。所有平台都请保留主模块保护，原生播放器使用独立进程。只打开可信的本地素材。
+
+## 列出图层和骨骼
+
+```bash
+python -m flet_anim inspect --sample spine --tree
+python -m flet_anim inspect --sample spine --layers --bone arm0
+```
+
+在 Python 中使用 `model = anim.inspect_model(path)`，再查 `model.layers`、`model.bones`、`model.parts`。基础包即可读取 Spine JSON 和 Cubism 显示信息。单独的 `.skel` 需要新版 Spine 桥接库，不用准备图集。单独的 `.moc3` 可通过 live2d-py 或受信任的 Core 读取，无需贴图。旧 ABI 2 库可以继续播放，使用新查询前请更新运行时。
+
+Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结构」可搜索 ID、按骨骼查看下属插槽、点选高亮、切换显隐和复制 ID。也可把 `anim.ModelInspector` 单独放进自己的 Flet 页面。Live2D 分别列出部件与网格，显式提供受信任的 Cubism Core 后还可读取父子关系、遮罩和初始绘制顺序。详见[模型结构与实时坐标](docs/inspection.md)。
 
 ## 使用 Spine
 

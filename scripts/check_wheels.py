@@ -91,8 +91,8 @@ import sys
 for k in PINS:
     path=runtime_dir(k)/LIBRARY
     assert path.is_relative_to(sys.prefix) and path.is_file()
-    bind(path,k)
-print("All four native bridges loaded from the wheel.")""",
+    assert bind(path,k).fs_inspect_version() == 1
+print("All four inspection-capable bridges loaded from the wheel.")""",
             )
         shutil.copytree(
             ROOT / "examples", work / "examples", ignore=shutil.ignore_patterns("__pycache__")

@@ -1,4 +1,4 @@
-# Distribution notes for FletAnim 0.4
+# Distribution notes for FletAnim 0.5
 
 This is a local engineering preview. The author has not selected a license for FletAnim's own code, examples or original assets. Build success and metadata validation do not grant permission to publish. These notes describe the tested packages and flag checks for the distributor. They are not legal advice.
 
@@ -20,6 +20,8 @@ See the [Spine Runtimes License Agreement](https://esotericsoftware.com/spine-ru
 ## Live2D
 
 The [live2d-py 1.1.1 wrapper](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/LICENSE) carries MIT terms. [Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) is proprietary. Review the [proprietary software agreement](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html), [open software agreement](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html) and [SDK release rules](https://www.live2d.com/en/sdk/license/). Check the applicable SDK version and `RedistributableFiles.txt`, downstream terms and notices. Because Studio can open user-selected models, confirm whether the [expandable application rules](https://www.live2d.com/en/sdk/license/expandable/) apply to the intended product. A wrapper license alone does not settle that classification.
+
+The optional inventory reader uses the public C API of a trusted Cubism Core library supplied by the application. It does not search model folders for executable libraries, and no such library is packaged with FletAnim.
 
 The local compatibility command disables the wrapper's optional OpenGL debug calls and adapts the GL loader's EXT entry points on macOS. It does not modify Cubism Core. Its download cache, local binding, shaders and SDK files are excluded from both distribution wheels.
 

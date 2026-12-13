@@ -3,13 +3,14 @@
 import math
 from pathlib import Path
 
-from flet_anim.core import AnimationEvent, AnimationView
+from flet_anim.core import AnimationEvent
+from flet_anim.core.model import ModelView
 from flet_anim.core.view import Callback, _emit
 
 __all__ = ["Spine", "AnimationEvent"]
 
 
-class Spine(AnimationView):
+class Spine(ModelView):
     """Display a JSON or binary skeleton with its atlas and texture pages."""
 
     def __init__(
@@ -99,6 +100,23 @@ class Spine(AnimationView):
     def set_slot_visible(self, name: str, visible: bool) -> None:
         """Toggle a slot without changing the underlying animation."""
         self._send("slot", name, visible, key=("slot", name))
+
+    def show_bones(self, visible: bool = True, *, selected: str | None = None) -> None:
+        """Draw joint positions and bone links. An optional selection is emphasized."""
+        self._send("bones", bool(visible), selected, key="bones")
+
+    def set_bone_visible(self, name: str, visible: bool, *, recursive: bool = True) -> None:
+        """Hide slots bound to a bone and, by default, to its descendants."""
+        self._send("bone_visible", name, bool(visible), bool(recursive), key=("bone_visible", name))
+
+    def reset_visibility(self) -> None:
+        """Clear per-slot and per-bone visibility overrides together."""
+        with self._guard:
+            for key in list(self._coalesced):
+                if isinstance(key, tuple) and key[0] in ("slot", "bone_visible"):
+                    del self._coalesced[key]
+            self._commands.append(("reset_visibility",))
+        self._wake()
 
     def refit(self) -> None:
         """Fit to the next pose, then keep those bounds during playback."""

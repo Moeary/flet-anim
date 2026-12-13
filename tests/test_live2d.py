@@ -53,6 +53,8 @@ def test_pose_commands_coalesce_and_validate_before_queueing():
 
 def make_sdk():
     model = Mock()
+    model.GetDrawableIds.return_value = []
+    model.Version.return_value = 3
     model.GetParamIds.return_value = ["Jaw"]
     model.GetParamMinByIndex.return_value = -1
     model.GetParamMaxByIndex.return_value = 1
