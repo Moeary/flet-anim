@@ -1,8 +1,8 @@
 # FletAnim
 
-FletAnim plays local 2D animations in Flet desktop apps. It exposes Live2D, Spine, image and vector controls through one Python import. Choose the dependencies your app needs.
+FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps and Python-backed websites. Static Pyodide pages can play lightweight formats and pre-rendered previews.
 
-[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Model inspection](docs/inspection.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
+[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Model inspection](docs/inspection.md) · [Web](docs/web.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
 
 ![FletAnim Studio inspecting the original Lumi skeleton](docs/inspector.png)
 
@@ -36,6 +36,17 @@ if __name__ == "__main__":
 ```
 
 Use the guarded entry point on all platforms. Native players launch isolated worker processes and transfer premultiplied RGBA frames through shared memory to Flet's RawImage. Only load trusted local files. Worker processes do not sandbox file access.
+
+## Try it in a browser
+
+Install `flet[web]==1.1.4` and use `anim.run_web(main)` for a local server or `anim.web_app(main)` in an ASGI application. The dynamic example binds to loopback, uses one player per page and serves PNG frames over WebSocket. Pass `--web-format webp` for smaller frames with lossy color and preserved alpha. Install a matching Spine runtime or build 4.2 to play Lumi.
+
+```sh
+pixi run --locked python -m flet_anim build-spine 4.2
+pixi run --locked -e web web
+```
+
+For a static site, run `pixi run --locked web-build` with Flutter available, then `pixi run --locked web-preview`. The demo uses Pyodide, an animated WebP and a read-only model inventory. Live2D and Spine need a native host for interactive rendering. See the [web guide](docs/web.md) and [dynamic](examples/web.py) and [static](examples/static_web.py) examples for browser setup and tests.
 
 ## Choose a backend
 
@@ -91,7 +102,7 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 
 On macOS install the Live2D extra and run `python -m flet_anim build-live2d` in the same environment. The stock 1.1.1 binary uses an unavailable OpenGL debug entry point. Linux on older OpenGL also needs the compatibility build. Use `python -m flet_anim doctor --backend live2d --strict` to verify SDK startup, then `python -m flet_anim inspect "/path/to/model.model3.json"` to load a model. The first check uses no model.
 
-Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted capture. The other controls also support standalone sessions and file export. See [platform notes](docs/platforms.md) for client, SDK and compiler requirements.
+Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/platforms.md) for client, SDK and compiler requirements.
 
 ## Development
 
@@ -107,6 +118,6 @@ pixi run --locked install-test
 pixi run --locked -e quality release-check
 ```
 
-The matrix also checks two lightweight environments. The `minimum` environment runs the built-in fixtures with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client.
+The matrix also checks two lightweight environments. The `minimum` environment runs the built-in fixtures with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client. Browser dependencies are isolated in the `web` Pixi environment.
 
 The project is independent of Flet, Live2D and Esoteric Software. No license has been selected for the project's own code. Check [distribution boundaries](THIRD_PARTY.md) before sharing the library, optional runtimes or Studio.

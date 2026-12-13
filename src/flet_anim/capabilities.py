@@ -151,6 +151,15 @@ def check_backend(kind: str, *, family: str | None = None) -> BackendCheck:
 
         if kind != "spine" or family not in PINS:
             raise ValueError(f"Unsupported family {family!r} for {kind}")
+    if sys.platform == "emscripten" and kind in DEPENDENCIES:
+        return BackendCheck(
+            kind,
+            "incompatible",
+            "requires_native_host",
+            f"The {kind} renderer requires native Python and cannot run in Pyodide.",
+            "Use a dynamic Flet web app or export an animation on a native host first.",
+            family=family,
+        )
     if kind == "rive":
         return _rive_check()
     missing = missing_dependencies(kind)

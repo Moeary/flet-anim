@@ -29,6 +29,7 @@ from .structure import (
     Part,
     TreeRow,
 )
+from .web import run_web, web_app
 
 __version__ = "0.5.0"
 __all__ = [
@@ -68,7 +69,9 @@ __all__ = [
     "check_backend",
     "probe",
     "detect",
+    "run_web",
     "sample",
+    "web_app",
     "export_animation",
     "inspect_model",
 ]

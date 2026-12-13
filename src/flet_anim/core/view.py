@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+import io
 import logging
 import math
 import sys
@@ -12,7 +13,7 @@ from concurrent.futures import Future
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, TypeAlias, TypeVar
+from typing import Any, Generic, Literal, TypeAlias, TypeVar
 
 import flet as ft
 from PIL import Image
@@ -20,6 +21,19 @@ from PIL import Image
 from .session import Command, Frame, RenderSession, Session, frame_size
 
 log = logging.getLogger(__name__)
+
+
+def _encode_web_frame(frame: Frame, codec: Literal["png", "webp"]) -> bytes:
+    """Encoded frames need straight alpha, including at antialiased edges."""
+    stream = io.BytesIO()
+    if codec == "webp":
+        try:
+            frame.image().save(stream, format="WEBP", quality=85, method=1)
+        except KeyError as exc:
+            raise RuntimeError("Pillow is missing WebP support. Use web_format='png'.") from exc
+    else:
+        frame.image().save(stream, format="PNG", compress_level=3)
+    return stream.getvalue()
 
 
 Data = TypeVar("Data")
@@ -53,6 +67,28 @@ async def _emit(
             await control._report(f"on_{name}: {type(exc).__name__}: {exc}")
 
 
+class _FrameImage(ft.RawImage):
+    """Release Flet's cached channel and its bound image callback on detach."""
+
+    _bound: ft.DataChannel | None = None
+
+    def get_data_channel(self, channel_id: int) -> ft.DataChannel:
+        current = super().get_data_channel(channel_id)
+        if current is not self._bound:
+            self.release_channel()
+            self._bound = current
+        return current
+
+    def release_channel(self) -> None:
+        channel, self._bound = self._bound, None
+        if channel is not None:
+            channel.close()
+
+    def will_unmount(self) -> None:
+        self.release_channel()
+        super().will_unmount()
+
+
 class AnimationView(ft.Container):
     """Fixed-resolution RawImage. Native resources are acquired only while mounted."""
 
@@ -69,6 +105,7 @@ class AnimationView(ft.Container):
         speed: float = 1,
         pixel_ratio: float = 1,
         transparent: bool = True,
+        web_format: Literal["png", "webp"] = "png",
         on_ready: Callback[dict[str, Any]] | None = None,
         on_error: Callback[str] | None = None,
         on_hit: Callback[dict[str, Any]] | None = None,
@@ -81,6 +118,9 @@ class AnimationView(ft.Container):
         if not math.isfinite(pixel_ratio) or pixel_ratio <= 0:
             raise ValueError("pixel_ratio must be positive")
         self._size = frame_size(round(width * pixel_ratio), round(height * pixel_ratio))
+        if web_format not in ("png", "webp"):
+            raise ValueError("web_format must be 'png' or 'webp'")
+        self._web_format = web_format
         self._logical = width, height
         self._module = module
         self._options = dict(options, src=str(Path(src).expanduser().resolve()))
@@ -96,6 +136,9 @@ class AnimationView(ft.Container):
         self._task: Future[Any] | None = None
         self._generation = 0
         self._mounted = False
+        self._remote = False
+        self._web_connection: object | None = None
+        self._suspended = False
         self._signal: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
         self._guard = threading.Lock()
         # A cancelled spawn can still be reaping its worker. Serialize generations
@@ -116,7 +159,7 @@ class AnimationView(ft.Container):
         self._view_transform: tuple[float, float, float] | None = None
         self.fps = fps
         self.speed = speed
-        self._image = ft.RawImage(
+        self._image = _FrameImage(
             width=width, height=height, fit=ft.BoxFit.CONTAIN, ready_timeout=20
         )
         # The Flet desktop client doesn't build the gesture child if there
@@ -139,6 +182,11 @@ class AnimationView(ft.Container):
     @property
     def mounted(self) -> bool:
         return self._mounted
+
+    @property
+    def web_format(self) -> Literal["png", "webp"]:
+        """Remote frame codec. Desktop and Pyodide use the local RGBA transport."""
+        return self._web_format
 
     @property
     def src(self) -> str:
@@ -368,10 +416,74 @@ class AnimationView(ft.Container):
     def did_mount(self) -> None:
         super().did_mount()
         self._mounted = True
+        self._remote = self.page.web and not getattr(
+            self.page.session.connection, "local_data_transport", False
+        )
+        if self._remote:
+            self._web_connection = self.page.session.connection
+            self._listen_for_reconnect()
         self._start()
+
+    def _listen_for_reconnect(self) -> None:
+        # Flet may retain the page for an hour after a WebSocket disconnect.
+        # A fresh data channel signals that this particular image can render
+        # again. Leave the application's page event handlers untouched.
+        image = self._image
+        capture: Callable[..., Any] | None = image.on_data_channel_open
+
+        async def opened(event):
+            if not self._mounted or self._image is not image:
+                return
+            page = self.page
+            connection = page.session.connection
+            if connection is None:
+                return
+            if connection is not self._web_connection and not page.app_visible:
+                # Flet 1.1.4 can retain HIDE from the old document when a
+                # browser reloads. Complete that client's DETACH only on an
+                # actual new connection, never on a hidden tab's own channel.
+                detach: ft.Event[Any] = ft.AppLifecycleStateChangeEvent(
+                    "app_lifecycle_state_change", page, ft.AppLifecycleState.DETACH
+                )
+                page.before_event(detach)
+            self._web_connection = connection
+            if capture is not None:
+                result = capture(event)
+                if inspect.isawaitable(result):
+                    await result
+            if self._suspended and self.page.session.connection is not None:
+                self._start()
+
+        image.on_data_channel_open = opened
+
+    async def _watch_connection(self, generation: int) -> None:
+        # Paused players and hidden tabs can wait forever without another
+        # render or ACK. Poll only while a renderer is actually in use.
+        while generation == self._generation:
+            try:
+                connection = self.page.session.connection
+            except RuntimeError:  # Flet already expired the disconnected session.
+                self._release_view()
+                return
+            if connection is not self._web_connection:
+                self._suspended = True
+                self._release_view()
+                # A reconnect without navigation can reuse the old Flutter
+                # widget. A fresh key forces it to open a new data channel.
+                self._image.key = f"frame-{self._generation}"
+                self._listen_for_reconnect()
+                self.update()
+                return
+            await asyncio.sleep(0.5)
 
     def will_unmount(self) -> None:
         self._mounted = False
+        self._remote = self._suspended = False
+        self._release_view()
+        super().will_unmount()
+
+    def _release_view(self) -> None:
+        self._web_connection = None
         self._stop()
         self._take_commands()
         self._state = {}
@@ -380,7 +492,8 @@ class AnimationView(ft.Container):
         # RawImage retains the last uploaded packet for channel reconnects.
         # A detached player no longer needs that buffer or its old channel.
         previous = self._image
-        self._image = ft.RawImage(
+        previous.release_channel()
+        self._image = _FrameImage(
             width=previous.width,
             height=previous.height,
             fit=previous.fit,
@@ -391,7 +504,6 @@ class AnimationView(ft.Container):
             self.content = self._image
         elif isinstance(self.content, ft.GestureDetector) and self.content.content is previous:
             self.content.content = self._image
-        super().will_unmount()
 
     async def wait_closed(self, *, timeout: float = 30) -> None:
         """After removal from a page, await the release of this view's renderer."""
@@ -419,6 +531,9 @@ class AnimationView(ft.Container):
             self._task = None
 
     def _start(self):
+        self._suspended = self._remote and self.page.session.connection is None
+        if self._suspended:
+            return
         self._generation += 1
         self._reset_clock = True
         self._count = 0
@@ -456,7 +571,25 @@ class AnimationView(ft.Container):
 
     async def _run(self, generation: int) -> None:
         async with self._lifecycle:
-            await self._playback(generation)
+            if not self._remote:
+                await self._playback(generation)
+                return
+            watcher = asyncio.create_task(self._watch_connection(generation))
+            try:
+                await self._playback(generation)
+            finally:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
+
+    async def _present(self, frame: Frame) -> None:
+        image = self._image
+        if self._remote:
+            # Flet sends premultiplied translucent RGBA uncompressed over
+            # WebSocket. Keep one encoded packet in flight and await its ACK.
+            packet = await asyncio.to_thread(_encode_web_frame, frame, self._web_format)
+            await image.render_encoded(packet)
+        else:
+            await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
 
     async def _playback(self, generation: int) -> None:
         if generation != self._generation:
@@ -511,7 +644,7 @@ class AnimationView(ft.Container):
                         or frame.pixels is not self._latest.pixels
                     )
                     if changed:
-                        await self._image.render_rgba(*self._size, frame.pixels, premultiplied=True)
+                        await self._present(frame)
                     if generation != self._generation:
                         break
                     self._latest = frame

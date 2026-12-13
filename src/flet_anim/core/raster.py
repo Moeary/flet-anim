@@ -3,6 +3,7 @@
 import asyncio
 import bisect
 import math
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Self
@@ -95,7 +96,7 @@ def _place(image, width, height, view, filtering):
 
 
 class RasterSession:
-    """Sequential access on a private thread keeps file I/O out of the UI loop."""
+    """Use a private thread on native hosts and the Flet web worker in Pyodide."""
 
     pid = None
 
@@ -110,6 +111,7 @@ class RasterSession:
         self.filter = self.options.pop("filtering")
         self.info = {}
         self._source = None
+        self._inline = sys.platform == "emscripten"
         self._executor: ThreadPoolExecutor | None = None
         self._closing: asyncio.Future[None] | None = None
         self._used = False
@@ -126,7 +128,8 @@ class RasterSession:
         if self._used or self._closing is not None:
             raise RuntimeError("Create a new session for each mount")
         self._used = True
-        self._executor = ThreadPoolExecutor(1, thread_name_prefix="FletAnim")
+        if not self._inline:
+            self._executor = ThreadPoolExecutor(1, thread_name_prefix="FletAnim")
         try:
             await self._submit(self._open)
             return self
@@ -135,9 +138,14 @@ class RasterSession:
             raise
 
     async def _submit(self, fn, *args):
-        if self._executor is None:
-            raise RenderError("No open renderer")
         try:
+            if self._inline:
+                # Pyodide runs in a browser worker without native Python threads.
+                # Yield between frames so local input and cancellation still run.
+                await asyncio.sleep(0)
+                return fn(*args)
+            if self._executor is None:
+                raise RenderError("No open renderer")
             async with asyncio.timeout(self.timeout):
                 return await asyncio.get_running_loop().run_in_executor(self._executor, fn, *args)
         except TimeoutError as exc:
@@ -221,7 +229,7 @@ class RasterSession:
 
     async def frame(self, delta: float = 0, *commands: Command) -> Frame:
         validate_frame(delta, commands)
-        if self._executor is None:
+        if self._source is None or self._closing is not None:
             raise RenderError("No open renderer")
         try:
             return await self._submit(self._draw, delta, commands)
@@ -236,6 +244,9 @@ class RasterSession:
             self._cached = None
 
     async def close(self) -> None:
+        if self._inline:
+            self._release()
+            return
         executor, self._executor = self._executor, None
         if executor is not None:
             self._closing = asyncio.get_running_loop().run_in_executor(executor, self._release)

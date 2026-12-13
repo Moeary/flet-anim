@@ -1,8 +1,10 @@
 # FletAnim 0.5 API
 
-[模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md)
+[模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md) · [网页适配](web.md)
 
-`import flet_anim as anim` 是所有控件的公共入口。以下接口均在本地桌面环境使用，不支持 URL。传入文件路径时应选择可信素材。界面层按需启动后台渲染，只有调用构造函数不会启动渲染进程。
+`import flet_anim as anim` 是所有控件的公共入口。桌面和动态网页由 Python 所在的主机读取文件。Pyodide 使用构建时放入应用的文件。播放器不接受任意 URL。传入文件路径时应选择可信素材。界面层按需启动后台渲染，只有调用构造函数不会启动渲染进程。
+
+网页项目可用 `anim.run_web(main)` 启动本机服务，或通过 `anim.web_app(main)` 返回可挂载的 ASGI 应用。两者按需加载 `flet[web]`，详见[网页指南](web.md)。
 
 ## 选择播放器
 
@@ -46,6 +48,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | `fps` | 30 | 目标刷新率 1–120。和源动画的时间轴独立 |
 | `speed` | 1 | 播放倍率，范围 (0, 16] |
 | `autoplay` | True | False 时仍显示首帧 |
+| `web_format` | `"png"` | 动态网页的帧编码。可选 `"webp"`，颜色有损，保留透明度。桌面与 Pyodide 使用本地像素通道 |
 | `transparent` | True | False 时给控件添加不透明底色，离屏输出保留透明通道 |
 | `loop` | True，Live2D 默认 False | 显式动作或帧序列循环。单次播放的 Spine 和帧序列到末尾自动暂停 |
 | `on_ready` | None | 首帧经客户端确认后触发，数据是模型信息 |
@@ -111,7 +114,7 @@ actor.set_parameter("ParamAngleX", None)
 - `frame_rate` 设置图片、序列帧或网格的源帧率。`filtering="nearest"` 保留像素边缘。图集和 Aseprite 可用 `tag` 选择起始标签。
 - Aseprite 支持图层组和常用混合模式。Tilemap、部分高级混合模式需要先栅格化。不会写回编辑工程。
 - Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。以 rlottie 的渲染能力为限，暂不支持 dotLottie 高级状态机或主题。
-- Rive 的 `artboard`、`animation`、`animations`、`state_machines` 指定画板和轨道，`set_animation(name)`、`set_state_machine(name)` 可在运行时切换。循环由文件定义。Rive 使用 Flutter 原生渲染，没有 Python 离屏 session、逐帧 seek 或离屏导出。
+- Rive 的 `artboard`、`animation`、`animations`、`state_machines` 指定画板和轨道，`set_animation(name)`、`set_state_machine(name)` 可在运行时切换。循环由文件定义。网页使用 `web_asset` 指定站点公开资源的相对路径，默认取本地文件名。Rive 使用 Flutter 原生渲染，没有 Python 离屏 session、逐帧 seek 或离屏导出。
 
 ## 独立渲染与导出
 
@@ -138,4 +141,4 @@ if __name__ == "__main__":
 
 ## 平台
 
-详见[平台说明](platforms.md)。目标是 Flet 桌面，Web 和移动端尚未验证。Rive 依赖客户端的原生支持。请保留主模块保护，仅加载可信的本地文件。
+详见[平台说明](platforms.md)。网页的进程管理、断线行为和静态预览见[网页指南](web.md)。移动端尚未验证。Rive 依赖客户端的原生支持。请保留主模块保护，仅加载可信的本地文件。

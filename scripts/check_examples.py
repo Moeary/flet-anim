@@ -30,12 +30,17 @@ def check(work: Path):
     annotations = Path(shutil.copy2(ROOT / "tests/typing/consumer.py", work))
 
     snippets = []
-    for document in ("api", "installation", "inspection"):
+    # Web entry points run in browser tests. Check their annotations against
+    # the same clean consumer installation without starting a web server here.
+    web = [
+        Path(shutil.copy2(ROOT / "examples" / name, work)) for name in ("web.py", "static_web.py")
+    ]
+    for document in ("api", "installation", "inspection", "web"):
         text = (ROOT / "docs" / f"{document}.md").read_text(encoding="utf8")
         for idx, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)):
             path = work / f"doc_{document}_{idx}.py"
             path.write_text(block, encoding="utf8")
-            snippets.append(path)
+            (web if document == "web" else snippets).append(path)
 
     def run(program, *args):
         subprocess.run([program, "-I", *args], check=True, env=env, cwd=work, timeout=240)
@@ -74,6 +79,7 @@ def check(work: Path):
         "--check-untyped-defs",
         "--follow-imports=silent",
         *snippets,
+        *web,
     )
     for script in snippets:
         if "ft.run(main)" in script.read_text("utf8"):

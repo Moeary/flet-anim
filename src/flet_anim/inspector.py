@@ -423,7 +423,9 @@ class ModelInspector(ft.Container):
             lines.extend(
                 [
                     self._t("父骨骼", "Parent") + "  " + (bone.parent or "—"),
-                    f"X {bone.x:g}   Y {bone.y:g}   ∠ {bone.rotation:g}°",
+                    f"X {bone.x:g}   Y {bone.y:g}   "
+                    + self._t("旋转", "Rotation")
+                    + f" {bone.rotation:g}°",
                     self._t("长度", "Length")
                     + f" {bone.length:g}  ·  "
                     + self._t("下属插槽", "Slots")

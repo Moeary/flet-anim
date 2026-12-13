@@ -12,7 +12,7 @@ FletAnim 0.5 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 | Linux x86_64 | Pixi 或 pip、X11 或 Xvfb、Mesa | 锁文件以 glibc 2.28 为下限，桌面客户端与本地编译产物另有系统依赖 |
 | Linux aarch64 | Pixi 和源码构建 | 锁文件以 glibc 2.31 为下限，尚未在 ARM Linux 上运行 |
 
-上表列出安装路径。测试结果见[验证记录](verification.md)和 [0.3 历史 CI](https://github.com/Moeary/flet-anim/actions/runs/48991460252)。没有覆盖 Web、手机、无显示服务器的 EGL 直连和所有 Wayland 合成器。Linux 平台 wheel 用本机编译器构建，不具有 manylinux 可移植性保证。
+上表列出安装路径。测试结果见[验证记录](verification.md)和 [0.3 历史 CI](https://github.com/Moeary/flet-anim/actions/runs/48991460252)。[网页运行方式和浏览器实测](web.md)单独记录。没有覆盖手机真机、无显示服务器的 EGL 直连和所有 Wayland 合成器。Linux 平台 wheel 用本机编译器构建，不具有 manylinux 可移植性保证。
 
 ## macOS
 

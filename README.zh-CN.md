@@ -1,8 +1,8 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面项目中播放 Live2D、Spine 和常用二维动画。统一使用 `import flet_anim as anim`。当前为 **0.5.0 本地预览版**，尚未发布到 PyPI。
+一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.5.0 本地预览版**，尚未发布到 PyPI。
 
-[安装与迁移](docs/installation.md) · [模型结构](docs/inspection.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
+[安装与迁移](docs/installation.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
 ![在 Studio 中选中 Lumi 的骨骼](docs/inspector.png)
 
@@ -36,6 +36,17 @@ if __name__ == "__main__":
 ```
 
 基础包同时提供 APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。轻量控件无需安装 NumPy、OpenGL 或模型 SDK。所有平台都请保留主模块保护，原生播放器使用独立进程。只打开可信的本地素材。
+
+## 在浏览器里试用
+
+交互式 Live2D 和 Spine 可复用桌面的 Python 控件。安装 `flet[web]==1.1.4` 后用 `anim.run_web(main)` 启动本机服务，已有 ASGI 服务可挂载 `anim.web_app(main)`。运行下面的命令启动本机动态网页。已安装 4.2 运行时可以跳过第一条，无原生运行时也能先播放 GIF 等轻量动画。
+
+```bash
+pixi run --locked python -m flet_anim build-spine 4.2
+pixi run --locked -e web web
+```
+
+网页默认使用无损 PNG。带宽有限时可附加 `--web-format webp`。已准备好 Flutter 的机器可以运行 `pixi run --locked web-build`，再用 `pixi run --locked web-preview` 预览静态站点。静态版使用 Pyodide 播放预渲染画面并展示只读结构树。详见[动态和静态网页适配](docs/web.md)。
 
 ## 列出图层和骨骼
 
@@ -100,6 +111,6 @@ pixi run --locked install-test
 pixi run --locked -e quality release-check
 ```
 
-默认 Python 3.13，另有 py311、py312、py314、lite、minimum 和 quality。lite 检查缺少可选后端时的行为，minimum 只用随包素材验证 Python 3.11 和 Pillow 11.0.0 下限。quality 用于类型、文档和分发文件检查，完整验收需要支持 Rive 的桌面客户端。Windows 另可执行 `pixi run windows`、`pixi run offline`、`pixi run bundle --verify` 生成和验证本地便携程序与离线开发包。
+默认 Python 3.13，另有 py311、py312、py314、lite、minimum、quality 和 web。lite 检查缺少可选后端时的行为，minimum 只用随包素材验证 Python 3.11 和 Pillow 11.0.0 下限。quality 用于类型、文档和分发文件检查，完整验收需要支持 Rive 的桌面客户端。Windows 另可执行 `pixi run windows`、`pixi run offline`、`pixi run bundle --verify` 生成和验证本地便携程序与离线开发包。
 
 自有代码的许可证尚未决定。第三方库、运行时和模型的分发条件见[第三方说明](THIRD_PARTY.md)。

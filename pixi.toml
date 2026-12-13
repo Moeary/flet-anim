@@ -43,6 +43,16 @@ cmake = ">=3.26,<4"
 [feature.desktop.target.mac-intel.pypi-dependencies]
 cmake = ">=3.26,<4"
 
+# Development server and real-browser checks stay out of desktop installations.
+[feature.web.pypi-dependencies]
+flet-web = "==1.1.4"
+playwright = ">=1.51,<2"
+
+[feature.web.tasks]
+web = "python examples/web.py"
+web-test = "python scripts/check_web.py"
+static-test = "python scripts/check_static.py"
+
 [feature.quality.pypi-dependencies]
 mypy = "==2.4.1"
 twine = "==7.0.0"
@@ -69,6 +79,7 @@ py314 = ["py314", "models"]
 lite = ["py313", "lite"]
 minimum = ["py311", "lite", "minimum"]
 quality = ["py313", "models", "quality"]
+web = ["py313", "models", "web"]
 
 [tasks]
 test = "python -m pytest -q"
@@ -77,6 +88,8 @@ format = "ruff format src tests examples scripts runtime"
 build = "python scripts/build.py"
 native = "python -m flet_anim.spine.build all"
 demo = "python examples/studio.py"
+web-build = "python scripts/build_static.py"
+web-preview = "python scripts/build_static.py --serve"
 verify = "python scripts/verify.py"
 matrix = "python scripts/matrix.py"
 desktop-test = "python scripts/desktop_smoke.py"

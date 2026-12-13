@@ -13,7 +13,7 @@ __all__ = ["Live2D", "AnimationEvent"]
 
 
 class Live2D(ModelView):
-    """Display a Cubism model in a Flet desktop page. No Qt or WebView."""
+    """Display a Cubism model from a native Python host in a Flet page."""
 
     def __init__(
         self,

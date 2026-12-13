@@ -3,6 +3,7 @@
 import asyncio
 import math
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -128,5 +129,8 @@ async def export_animation(
     ends = [round(i * length * 1000 / count / unit) * unit for i in range(count + 1)]
     timings = [max(unit, b - a) for a, b in zip(ends[:-1], ends[1:], strict=True)]
     repeat = first.state.get("loop", player.loop) if loop is None else bool(loop)
-    await asyncio.to_thread(_save, output, frames, timings, overwrite, repeat)
+    if sys.platform == "emscripten":
+        _save(output, frames, timings, overwrite, repeat)
+    else:
+        await asyncio.to_thread(_save, output, frames, timings, overwrite, repeat)
     return output

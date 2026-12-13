@@ -30,6 +30,7 @@ class Rive(ft.Container):
         src: str | Path,
         *,
         artboard: str | None = None,
+        web_asset: str | None = None,
         animation: str | None = None,
         animations: list[str] | None = None,
         state_machines: list[str] | None = None,
@@ -44,8 +45,10 @@ class Rive(ft.Container):
         if animation and animations:
             raise ValueError("Pass either animation or animations")
         self._paused = not autoplay
+        self._src = self._path(src)
+        self._web_asset = self._asset(web_asset, self._src)
         self._canvas = _Canvas(
-            src=self._path(src),
+            src=self._web_asset,
             art_board=artboard,
             animations=[animation] if animation else list(animations or []),
             state_machines=list(state_machines or []),
@@ -67,6 +70,24 @@ class Rive(ft.Container):
                 raise ValueError("Expected a Rive binary (.riv)")
         return str(path.resolve())
 
+    @staticmethod
+    def _asset(web_asset: str | None, src: str) -> str:
+        if web_asset is None:
+            return Path(src).name
+        if (
+            not isinstance(web_asset, str)
+            or any(c in web_asset for c in "\\:?#%")
+            or any(p in ("", ".", "..") for p in web_asset.split("/"))
+        ):
+            raise ValueError("web_asset must be a relative path in the Flet assets directory")
+        return web_asset
+
+    def before_update(self) -> None:
+        # The browser receives only a public asset name. Asset hosting remains
+        # the application's responsibility and no server files are copied.
+        self._canvas.src = self._web_asset if self.page.web else self._src
+        super().before_update()
+
     def did_mount(self) -> None:
         self._mounted = True
 
@@ -75,7 +96,12 @@ class Rive(ft.Container):
 
     @property
     def src(self) -> str:
-        return self._canvas.src
+        return self._src
+
+    @property
+    def web_asset(self) -> str:
+        """Relative to the Flet assets directory. Defaults to the local file name."""
+        return self._web_asset
 
     @property
     def paused(self) -> bool:
@@ -105,7 +131,13 @@ class Rive(ft.Container):
             raise RuntimeError("Mount the Rive control before capture")
         png = await self._capture.capture(pixel_ratio=1)
         with Image.open(io.BytesIO(png)) as image:
-            return image.convert("RGBA")
+            result = image.convert("RGBA")
+        if self.page.web and result.getbbox() is None:
+            raise RuntimeError(
+                "The Flet web client returned a fully transparent Rive capture. "
+                "Use a browser screenshot for a visible artboard."
+            )
+        return result
 
     def pause(self) -> None:
         self._paused = True
@@ -127,11 +159,15 @@ class Rive(ft.Container):
         self._canvas.state_machines = [name] if name else []
         self._refresh()
 
-    def reload(self, src: str | Path | None = None) -> None:
+    def reload(self, src: str | Path | None = None, *, web_asset: str | None = None) -> None:
         import dataclasses
 
+        source = self._path(src or self.src)
+        if src is not None or web_asset is not None:
+            self._web_asset = self._asset(web_asset, source)
+        self._src = source
         self._canvas = dataclasses.replace(
-            self._canvas, src=self._path(src or self.src), key=f"rive-{id(self._canvas)}"
+            self._canvas, src=self._web_asset, key=f"rive-{id(self._canvas)}"
         )
         self._capture.content = self._canvas
         if self._mounted:

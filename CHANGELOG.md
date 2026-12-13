@@ -6,6 +6,9 @@
 - Read Spine JSON with the base package. Query bones, slots, per-skin attachments and current geometry from 3.8, 4.0, 4.1 and 4.2 bridges, including binary skeletons.
 - List Live2D ArtMeshes independently of Parts, read display labels and optionally load setup hierarchy, render order and masks through a user-supplied Cubism Core library.
 - Add pose and mesh queries, preview overlays and reversible subtree or part visibility. Existing ABI 2 runtimes continue to play. Rebuild or install the 0.5 runtime for inspection.
+- Add `run_web` and `web_app` for interactive Flet Web sessions with per-page players, lossless PNG or optional WebP, reconnect handling and explicit image channel cleanup on every transport.
+- Support software animation and model inventories in Pyodide. Build a local static site with a pre-rendered Spine or Live2D loop and optional read-only metadata.
+- Add a browser-relative Rive asset path, dynamic and static demos, separate Pixi browser checks and a WebSocket lifecycle regression suite.
 
 ## 0.4.0 · Local preview, unreleased
 

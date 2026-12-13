@@ -1,23 +1,26 @@
 """Isolated native renderer and frame protocol."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import math
-import multiprocessing as mp
 import sys
 from dataclasses import dataclass
-from multiprocessing.process import BaseProcess
-from multiprocessing.shared_memory import SharedMemory
-from typing import Any, Protocol, Self, TypeAlias
+from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias
 
 from PIL import Image
 
 from ..capabilities import check_backend, missing_dependencies
 
-if sys.platform == "win32":
-    from multiprocessing.connection import PipeConnection as _Connection
-else:
-    from multiprocessing.connection import Connection as _Connection
+if TYPE_CHECKING:
+    from multiprocessing.process import BaseProcess
+    from multiprocessing.shared_memory import SharedMemory
+
+    if sys.platform == "win32":
+        from multiprocessing.connection import PipeConnection as _Connection
+    else:
+        from multiprocessing.connection import Connection as _Connection
 
 Command: TypeAlias = tuple[Any, ...] | list[Any]
 
@@ -131,9 +134,16 @@ class RenderSession:
         if self._started or self._closing is not None:
             raise RuntimeError("Create a new session for each mount")
         self._started = True
+        extra = self.module.split(".")[1]
+        if sys.platform == "emscripten":
+            check = check_backend(extra)
+            raise RenderError(f"{check.message} {check.hint}")
+
+        import multiprocessing as mp
+        from multiprocessing.shared_memory import SharedMemory
+
         from ._worker import serve
 
-        extra = self.module.split(".")[1]
         if extra == "live2d":
             check = check_backend(extra)
             if not check.ready:

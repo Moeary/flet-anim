@@ -2,7 +2,7 @@
 
 import json
 import math
-import multiprocessing as mp
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -40,6 +40,13 @@ def _serve_scan(pipe, *args):
 
 
 def _scan_native(timeout, *args) -> ModelStructure:
+    if sys.platform == "emscripten":
+        raise RenderError(
+            "Binary model inspection requires a native host. In Pyodide, open Spine JSON, "
+            "Cubism display info or a saved inventory with ModelStructure.from_dict()."
+        )
+    import multiprocessing as mp
+
     ctx = mp.get_context("spawn")
     read, write = ctx.Pipe(duplex=False)
     with read:
