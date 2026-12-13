@@ -81,6 +81,20 @@ python -m flet_anim inspect "/path/to/character.model3.json"
 
 Windows 本地产物解压后保留目录结构，在干净 venv 中运行 `python install.py`。安装器校验文件，使用本地 wheel 和 Flet 客户端归档。该目录包含第三方二进制，外发前请核对[分发检查](distribution.md)。
 
+## 在本地核对 PyPI 候选包
+
+在完整源码目录执行 `pixi run --locked -e quality pypi-check`。该任务构建并核对通用 wheel 和源码包，验证文件清单、RECORD 哈希、基础依赖、版本与介绍页，运行异常样本测试和 `twine check --strict`。通过后，`dist/pypi/0.8.0/` 中只有这两个文件。不会连接包索引发布或读取发布凭据。
+
+可用另一个干净环境实际安装候选包。
+
+```bash
+python -m pip install ./dist/pypi/0.8.0/flet_anim-0.8.0-py3-none-any.whl
+python -m pip check
+python -m flet_anim doctor --backend gif --strict
+```
+
+`dist/` 根目录还可能保存原生运行时、旧版本和应用归档。需要演示程序请另取[示例 ZIP](examples.md)。`pixi run --locked -e quality release-check` 额外检查本机运行时、Rive 共装和文档示例，需先构建本机运行时。实际对外发布前仍需决定项目授权，复核[第三方分发范围](distribution.md)，从没有仓库权限的环境确认示例固定提交可访问。
+
 ## 从 0.7 升级
 
 先在新环境中安装并检查应用。公开导入仍为 `import flet_anim as anim`。应用持有自己的文件时，可以直接传入路径。以前调用 `anim.sample()`、`--sample` 或保存了示例名称的桌宠布局，需要从对应版本的示例目录或 ZIP 获取相关组件。使用 Pixi 开发环境时，源码中的 `examples/` 已可用。普通 wheel 安装、`pip install .` 以及 `[all]` 均不附带示例。详见[按需获取与离线使用](examples.md)。

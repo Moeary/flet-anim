@@ -150,19 +150,21 @@ async def main(page: ft.Page):
             passed = True
             print("Desktop pet example OK", path.name, flush=True)
             return
-        first.on_click(None)
-        pose = await view.flush()
         if kind == "gif":
+            first.on_click(None)
+            await view.flush()
             assert isinstance(view, anim.Gif) and view.paused and view.renderer_pid is None
             assert not any(find_spec(m) for m in ("glfw", "live2d", "numpy", "flet_rive", "OpenGL"))
-        else:
-            assert isinstance(view, anim.Spine) and pose.state["animation"] == "wave"
-        second.on_click(None)
-        pose = await view.flush()
-        if kind == "gif":
+            second.on_click(None)
+            await view.flush()
             assert not view.paused
         else:
-            assert pose.state["skin"] == "peach"
+            assert isinstance(view, anim.Spine)
+            assert isinstance(first, anim.MotionPlayer) and isinstance(second, anim.SkinSelector)
+            first.select(1)
+            assert (await view.flush()).state["animation"] == "wave"
+            second.select(view.skins[1])
+            assert (await view.flush()).state["skin"] == "peach"
         assert view.last_error is None
         passed = True
         print("README desktop OK", path.name, flush=True)

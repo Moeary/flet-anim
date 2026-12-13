@@ -61,6 +61,7 @@ twine = "==7.0.0"
 typecheck = "python -m mypy src/flet_anim"
 examples-test = "python scripts/check_examples.py"
 release-check = "python scripts/check_release.py"
+pypi-check = { cmd = "python scripts/check_pypi.py", depends-on = ["build"] }
 
 [feature.py311.dependencies]
 python = "3.11.*"

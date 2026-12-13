@@ -234,6 +234,8 @@ assert actor.renderer_pid is None and not anim.examples_dir().exists()
     assert doctor("spine", success=False)["code"] == "spine_runtime_missing"
     install(runtime_wheel())
     preflight(installed=True)
+    if desktop:
+        print(run(ROOT / "scripts/check_action_runtime.py").strip(), flush=True)
     status = doctor("spine", success=True)
     assert status["status"] == "rendered" and status["structure_queries"]
     inventory = json.loads(run("-m", "flet_anim", "inspect", "--sample", "spine", "--structure"))

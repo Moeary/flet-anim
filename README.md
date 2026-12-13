@@ -127,7 +127,7 @@ python -m flet_anim doctor --backend spine --strict
 python -m flet_anim examples fetch spine --source .
 ```
 
-For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.8.0" "flet-anim-spine-runtime==0.8.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact. The following buttons use the second animation and second skin from the optional Lumi example. For arbitrary models, use the selector above or check the list lengths first.
+For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.8.0" "flet-anim-spine-runtime==0.8.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact. The action and skin selectors below populate when the model is ready. Replace `anim.sample("spine")` with the path to your own Spine file.
 
 ```python
 import flet as ft
@@ -135,14 +135,11 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    source = anim.sample("spine")
-    actions = anim.list_actions(source)
-    player = anim.Spine(source, action=0, fit=0.73, fps=60)
-    page.add(
-        player,
-        ft.Button(actions[1].label, on_click=lambda e: player.play_action(1)),
-        ft.Button("Next skin", on_click=lambda e: player.set_skin(player.skins[1])),
-    )
+    model = anim.Model.load(anim.sample("spine"))
+    actions = model.actions
+    print(actions.pairs(), actions.as_dict())
+    player = model.player(action=0 if actions else None, loop=True, fit=0.73, fps=60)
+    page.add(player, anim.MotionPlayer(player), anim.SkinSelector(player))
 
 
 if __name__ == "__main__":
@@ -168,8 +165,11 @@ pixi run --locked demo
 pixi run --locked matrix --desktop
 pixi run --locked native-wheel
 pixi run --locked install-test
+pixi run --locked -e quality pypi-check
 pixi run --locked -e quality release-check
 ```
+
+The local `pypi-check` task verifies the package contents, wheel hashes and metadata. It stages only the portable wheel and sdist under `dist/pypi/0.8.0/`. It never uploads files. The full release checks also exercise the separate native runtime and example programs.
 
 The matrix also checks two lightweight environments. The `minimum` environment runs the built-in fixtures with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client. Browser dependencies are isolated in the `web` Pixi environment.
 

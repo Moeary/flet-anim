@@ -111,7 +111,7 @@ Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结�
 
 ## 使用 Spine
 
-`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0 和 4.1。下面的按钮使用 Lumi 的第二个动作与第二套皮肤，其他模型请先检查列表长度，或直接使用选择器。
+`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0 和 4.1。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
 
 ```bash
 python -m pip install ".[spine]" "flet[desktop]==1.1.4"
@@ -126,14 +126,11 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    source = anim.sample("spine")
-    actions = anim.list_actions(source)
-    player = anim.Spine(source, action=0, fit=0.73, fps=60)
-    page.add(
-        player,
-        ft.Button(actions[1].label, on_click=lambda e: player.play_action(1)),
-        ft.Button("换肤", on_click=lambda e: player.set_skin(player.skins[1])),
-    )
+    model = anim.Model.load(anim.sample("spine"))
+    actions = model.actions
+    print(actions.pairs(), actions.as_dict())
+    player = model.player(action=0 if actions else None, loop=True, fit=0.73, fps=60)
+    page.add(player, anim.MotionPlayer(player), anim.SkinSelector(player))
 
 
 if __name__ == "__main__":
@@ -161,6 +158,7 @@ pixi run --locked lint
 pixi run --locked matrix --desktop
 pixi run --locked native-wheel
 pixi run --locked install-test
+pixi run --locked -e quality pypi-check
 pixi run --locked -e quality release-check
 ```
 

@@ -3,7 +3,7 @@
 import subprocess
 import sys
 
-from release_files import MAIN_WHEEL, ROOT, SDIST, runtime_wheel
+from release_files import ROOT, runtime_wheel
 
 
 def main():
@@ -12,7 +12,8 @@ def main():
 
     run("-m", "mypy", "src/flet_anim")
     run("scripts/build.py", "--native")
-    run("-m", "twine", "check", "--strict", MAIN_WHEEL, SDIST, runtime_wheel())
+    run("scripts/check_pypi.py")
+    run("-m", "twine", "check", "--strict", runtime_wheel())
     run("scripts/check_installation.py", "--desktop", *sys.argv[1:])
     run("scripts/check_examples.py")
 

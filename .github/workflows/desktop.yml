@@ -91,7 +91,8 @@ jobs:
       - name: Validate metadata, independent installs and README examples
         shell: bash
         run: |
-          python -m twine check --strict dist/*.whl dist/*.tar.gz
+          python scripts/check_pypi.py
+          python -m twine check --strict dist/flet_anim_spine_runtime-*.whl
           python scripts/check_installation.py --desktop
           python scripts/check_examples.py
       - name: Install portable and runtime wheels outside editable mode
