@@ -31,6 +31,10 @@ if report.ok:
 - `validate_model(path)` 也可以直接检查损坏的入口。`missing` 含缺失的可选文件，声音和显示标签缺失属于警告。默认校验贴图文件头和 Pillow 支持的完整性信息，`check_images=False` 可以跳过。路径可以跨目录，只对可信的本地模型使用。Flet 事件里用 `await asyncio.to_thread(anim.validate_model, path)`。
 - `python -m flet_anim validate --sample spine --runtime` 仅向标准输出写 JSON。传入文件路径可替换 `--sample spine`，多图集可重复指定 `--atlas`。检查失败退出码为 1，`--strict` 还会对警告返回 1，命令行参数错误返回 2。
 
+### 在页面中浏览目录
+
+`anim.ModelBrowser(samples={"Lumi": anim.sample()})` 是 Flet 下拉框，可以通过 `on_select` 读取 `event.control.selected_path`。异步调用 `await picker.scan(folder)` 替换扫描结果，保留内置条目，重名自动编号。多次扫描仅应用最后一次请求。选中外部模型后，`picker.selected_model` 提供 `ModelFile`，`await picker.validate_selected(check_runtime=True)` 可用来显示安装提示和资源清单。在 Studio 中，点播放设置下模型名旁的清单图标即可检查当前模型。
+
 ## 不开窗口查看模型
 
 在源码目录可以直接运行 `pixi run --locked inspect --tree` 查看内置骨架。下面的示例只需要基础包。Spine JSON 读取不需要图集、贴图、编译器或图形驱动。

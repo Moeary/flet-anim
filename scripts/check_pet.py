@@ -6,6 +6,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import flet as ft
@@ -139,8 +140,27 @@ async def exercise(studio, shot):
         print("Switched to", type(two.player).__name__, flush=True)
         await panel.remove()
         assert two.closed and panel.current is one and not one.closed
+    assert isinstance(panel.dock, anim.PetController)
+    panel.show_actions(True)
+    await panel.area_changed(SimpleNamespace(control=SimpleNamespace(value="slot-body")))
+    await panel.response_changed(SimpleNamespace(control=SimpleNamespace(value="auto")))
+    await panel.random_changed(SimpleNamespace(control=SimpleNamespace(value=True)))
+    assert view.behavior.interval == (15, 60) and len(view.behavior.taps) == 2
+    with TemporaryDirectory() as folder:
+        dest = await panel.items.save(Path(folder) / "room.json")
+        await panel.restore(dest)
+        new = panel.current
+        assert one.closed and new and new is not one and new.visible
+        assert new.player.state["skin"] == "peach" and new.settings.mirror
+        assert len(new.player.behavior.taps) == 2 and new.player.behavior.interval == (15, 60)
+        assert new.player.on_hit is not None and new.player.renderer_pid != pid
+        await panel.dock.toggle_visibility()
+        assert not new.visible
+        await panel.dock.toggle_visibility()
+        await wait_for(lambda: new.player.frames_rendered >= 3, studio)
+        print("Dock, rule bindings and layout replacement OK", flush=True)
     await panel.close_all()
-    assert not panel.items and one.closed and not view.mounted
+    assert not panel.items and new.closed and one.closed and not view.mounted
     studio.pets.show(False)
     assert studio.current.mounted and studio.right.visible and not panel.panel.visible
     await panel.shutdown()

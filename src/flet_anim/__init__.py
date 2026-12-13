@@ -2,6 +2,7 @@
 
 from .aseprite import Aseprite
 from .behavior import ModelBehavior, Motion, TapAction
+from .browser import ModelBrowser
 from .capabilities import BackendCheck, available, check_backend
 from .catalog import ModelFile, find_models
 from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession, Session
@@ -16,6 +17,7 @@ from .live2d import Live2D
 from .lottie import Lottie
 from .model import Model, ModelIssue, ModelResource, ModelValidation, validate_model
 from .pet import DesktopPet, PetCloseError, PetMode, PetSettings, summon
+from .pet.controller import PetController
 from .pet.manager import PetManager
 from .player import Player, detect
 from .rive import Rive
@@ -62,6 +64,7 @@ __all__ = [
     "ModelIssue",
     "ModelResource",
     "ModelValidation",
+    "ModelBrowser",
     "ModelFile",
     "ModelInspector",
     "ModelPose",
@@ -72,6 +75,7 @@ __all__ = [
     "Part",
     "Lottie",
     "PetCloseError",
+    "PetController",
     "PetManager",
     "PetMode",
     "PetSettings",

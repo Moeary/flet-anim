@@ -62,6 +62,13 @@ async def main(page):
         print("Captured", frame.size, flush=True)
         if os.environ.get("STUDIO_SHOT"):
             Path(os.environ["STUDIO_SHOT"]).write_bytes(first)
+        report = await studio.check_assets()
+        assert report.ok and {r.role for r in report.resources} == {"entry", "atlas", "texture"}
+        assert (await studio.samples.validate_selected()).valid
+        page.pop_dialog()
+        await asyncio.sleep(0.3)
+        assert model.paused and model.current_time == 0.5
+        print("Static asset checks leave playback intact", flush=True)
         studio.open_inspector(True)
         panel = studio.inspector
         assert model.list_layers() == model.structure.layers

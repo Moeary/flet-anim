@@ -51,21 +51,38 @@ def icon(symbol, hint, fn, color=DIM):
     return ft.IconButton(icon=symbol, tooltip=hint, icon_color=color, on_click=fn, icon_size=20)
 
 
+def response(player, choice):
+    """Turn a dropdown selection into a portable tap rule."""
+    if choice == "off":
+        return {}
+    if isinstance(player, anim.Spine) and player.animations:
+        names = player.animations
+        action = next((key for key in names if key.lower() in ("wave", "tap", "hello")), None)
+        if action is None:
+            action = next((key for key in names if key != player.state.get("animation")), names[0])
+        return {"motion": names[int(choice)] if choice != "auto" else action}
+    if isinstance(player, anim.Live2D):
+        if choice.startswith("expr:"):
+            return {"expression": choice[5:], "duration": 1.2}
+        if player.motions:
+            motion = next((m for m in player.motions if "tap" in m[0].lower()), player.motions[0])
+            return {"motion": player.motions[int(choice)] if choice != "auto" else motion}
+        if player.expressions:
+            return {"expression": player.expressions[0], "duration": 1.2}
+    return {}
+
+
 def reaction(player, choice):
     if choice == "off":
         return
-    if isinstance(player, anim.Spine) and player.animations:
-        names = player.animations
-        action = next((k for k in names if k.lower() in ("wave", "tap", "hello")), None)
-        if action is None:
-            action = next((k for k in names if k != player.state.get("animation")), names[0])
-        player.play_once(names[int(choice)] if choice != "auto" else action)
-    elif isinstance(player, anim.Live2D):
-        if player.motions:
-            motion = next((m for m in player.motions if "tap" in m[0].lower()), player.motions[0])
-            player.play_once(*(player.motions[int(choice)] if choice != "auto" else motion))
-        elif player.expressions:
-            player.set_expression(player.expressions[0], duration=1.2)
+    action = response(player, choice)
+    if "motion" in action:
+        if isinstance(player, anim.Spine):
+            player.play_once(action["motion"])
+        else:
+            player.play_once(*action["motion"])
+    elif "expression" in action:
+        player.set_expression(action["expression"], duration=action["duration"])
         player.play()
     else:
         player.restart()
@@ -75,7 +92,7 @@ class PetPanel:
     def __init__(self, studio):
         self.studio = studio
         self.page = studio.page
-        self.items = {}
+        self.items = anim.PetManager(self.page, on_close=self.closed)
         self.serial = 0
         self.mode = "floating"
         self._busy = False
@@ -86,33 +103,19 @@ class PetPanel:
         self._destroying = False
         self._hidden = asyncio.Event()
         self._pending = None
-        self.select = field(self.select_pet)
-        self.toggle = icon(ft.Icons.PAUSE_ROUNDED, "暂停桌宠", self.play)
-        self.eye = icon(ft.Icons.VISIBILITY_OUTLINED, "暂时隐藏", self.visibility)
-        self.home = icon(
-            ft.Icons.FILTER_CENTER_FOCUS_ROUNDED, "找回桌宠并恢复鼠标操作", self.recover
-        )
-        self.dismiss = icon(ft.Icons.CLOSE_ROUNDED, "收回选中的桌宠", self.remove, "#FFB9B2")
-        self.counter = label("桌面上", 14, INK, True)
-        self.dock = ft.Container(
-            ft.Row(
-                [
-                    ft.Icon(ft.Icons.PETS_ROUNDED, color=MINT, size=20),
-                    self.counter,
-                    self.select,
-                    self.toggle,
-                    self.eye,
-                    self.home,
-                    self.dismiss,
-                    ft.TextButton("全部收回", on_click=self.close_all),
-                ],
-                spacing=5,
-            ),
+        self.dock = anim.PetController(
+            self.items,
+            language="zh",
+            on_select=self.select_pet,
+            auto_refresh=False,
             bgcolor=CARD,
             border=ft.Border.all(1, EDGE),
             padding=ft.Padding.symmetric(horizontal=16, vertical=8),
             border_radius=14,
-            visible=False,
+        )
+        self.save_button = icon(ft.Icons.SAVE_OUTLINED, "保存桌宠布局", self.save_dialog)
+        self.restore_button = icon(
+            ft.Icons.RESTORE_ROUNDED, "恢复布局，替换同名桌宠", self.restore_dialog
         )
         self.scale = self._slider(50, 200, 30, 100)
         self.opacity = self._slider(10, 100, 18, 100)
@@ -164,10 +167,17 @@ class PetPanel:
             spacing=8,
         )
         self.reaction = field(self.response_changed)
+        self.area = field(self.area_changed)
+        self.area_row = ft.Row([label("区域"), self.area], visible=False)
+        self.follow = ft.Switch(label="跟随光标", value=True, on_change=self.follow_changed)
+        self.random = ft.Switch(label="随机动作", value=False, on_change=self.random_changed)
+        self.behavior = ft.Row(
+            [self.follow, self.random], alignment=ft.MainAxisAlignment.SPACE_BETWEEN
+        )
         self.result = label(
             "点按桌宠，查看命中的图层。", 12, max_lines=3, overflow=ft.TextOverflow.ELLIPSIS
         )
-        self.test_reaction = ft.OutlinedButton(
+        self.test_reaction = ft.TextButton(
             "试播互动", icon=ft.Icons.WAVING_HAND_ROUNDED, on_click=self.react
         )
         self.blink = ft.Switch(label="眨眼", value=True, on_change=self.auto_changed)
@@ -179,13 +189,16 @@ class PetPanel:
                 self.action_row,
                 self.outfit_row,
                 self.auto,
+                self.behavior,
                 ft.Divider(height=1, color=EDGE),
-                label("点击桌宠时", 14, INK, True),
+                ft.Row(
+                    [label("点击桌宠时", 14, INK, True, expand=True), self.test_reaction], height=34
+                ),
+                self.area_row,
                 ft.Row([self.reaction]),
-                self.test_reaction,
                 self.result,
             ],
-            spacing=12,
+            spacing=8,
             visible=False,
         )
         self.switch = ft.TextButton(
@@ -200,6 +213,8 @@ class PetPanel:
                     ft.Row(
                         [
                             self.note,
+                            self.save_button,
+                            self.restore_button,
                             icon(
                                 ft.Icons.CREATE_NEW_FOLDER_OUTLINED,
                                 "从目录添加模型",
@@ -236,7 +251,7 @@ class PetPanel:
 
     @property
     def current(self):
-        return self.items.get(self.select.value, (None, None))[1]
+        return self.dock.current
 
     def _slider(self, low, high, steps, value):
         return ft.Slider(
@@ -310,20 +325,13 @@ class PetPanel:
         if isinstance(self.studio.current, anim.Rive):
             self.call.content = "Rive 仅支持页面播放"
         self.call.tooltip = self.studio.file.value
+        self.save_button.disabled = self._busy or self._closing or not self.items
+        self.restore_button.disabled = self._busy or self._closing
         if not self.current:
             self.target.value = f"待召唤 · {self.studio.file.value}"
 
     def refresh(self):
-        selected = self.select.value
-        if selected not in self.items:
-            selected = next(reversed(self.items), None)
-        options(
-            self.select,
-            [(k, f"{heading}   ·   {k}") for k, (heading, _) in self.items.items()],
-            selected,
-        )
-        self.dock.visible = bool(self.items)
-        self.counter.value = f"桌面上  {len(self.items)}"
+        self.dock.refresh()
         self._previous = None
         self.sync()
         self.preview_changed()
@@ -335,8 +343,32 @@ class PetPanel:
         if not pet:
             self.show_actions(False)
             return
+        if pet not in self.interactions:
+            self._attach(pet)
         prefs = self.interactions[pet]
-        items = [("auto", "自动互动"), ("off", "关闭互动")]
+        items = [
+            ("auto", "自动互动"),
+            ("off", "关闭互动" if prefs["area"] == "*" else "使用默认反应"),
+        ]
+        self.behavior.visible = self.area_row.visible = isinstance(actor, anim.ModelView)
+        self.follow.visible = isinstance(actor, anim.Live2D)
+        regions = [("*", "任意命中部位")]
+        if isinstance(actor, anim.ModelView):
+            self.random.value = actor.behavior.interval is not None
+            if isinstance(actor, anim.Live2D):
+                self.follow.value = actor.follows_cursor
+                regions.extend((k, f"点击区 · {k}") for k in actor.info.get("hit_areas", []))
+                regions.extend((k, f"部件 · {k}") for k in actor.info.get("parts", []))
+            elif actor.info.get("structure"):
+                regions.extend((k.id, f"插槽 · {k.id}") for k in actor.structure.layers)
+                regions.extend((k.name, f"骨骼 · {k.name}") for k in actor.structure.bones)
+            if prefs.get("last"):
+                regions.insert(1, (prefs["last"], f"上次命中 · {prefs['last']}"))
+            regions.extend((t.target, t.target) for t in actor.behavior.taps)
+            unique = {}
+            for k, title in regions:
+                unique.setdefault(k, title)
+            options(self.area, list(unique.items()), prefs["area"])
         if isinstance(actor, anim.Spine):
             items.extend((str(i), n) for i, n in enumerate(actor.animations))
             options(self.action, [(n, n) for n in actor.animations], actor.state.get("animation"))
@@ -350,6 +382,7 @@ class PetPanel:
             items.extend(
                 (str(i), f"{g or 'Motion'} / {j + 1}") for i, (g, j) in enumerate(actor.motions)
             )
+            items.extend((f"expr:{name}", f"表情 · {name}") for name in actor.expressions)
             options(
                 self.action,
                 [("none", "待机")]
@@ -385,21 +418,64 @@ class PetPanel:
                 data = event.data
                 key = data.get("slot") or next(iter(data.get("drawables", [])), None)
                 prefs["hit"] = f"上次命中 · {key}" if key else "已点按角色"
+                if key and key != prefs.get("last"):
+                    prefs["last"] = key
+                    if pet is self.current and self.actions.visible:
+                        self.refresh()
+                        self.page.update()
                 if pet is self.current:
                     self.result.value = prefs["hit"]
                     if self.actions.visible and self.panel.visible:
                         self.result.update()
-                reaction(pet.player, prefs["reaction"])
+                if not isinstance(pet.player, anim.ModelView):
+                    reaction(pet.player, prefs["reaction"])
                 break
 
     async def react(self, event):
         if pet := self.current:
             reaction(pet.player, self.interactions[pet]["reaction"])
 
+    @staticmethod
+    def _choice(actor, area):
+        rule = next((rule for rule in actor.behavior.taps if rule.target == area), None)
+        if not rule:
+            return "off"
+        if rule.expression:
+            return "expr:" + rule.expression
+        choices = actor.animations if isinstance(actor, anim.Spine) else actor.motions
+        return str(choices.index(rule.motion)) if rule.motion in choices else "off"
+
+    async def area_changed(self, event):
+        if pet := self.current:
+            prefs = self.interactions[pet]
+            prefs["area"] = event.control.value
+            prefs["reaction"] = self._choice(pet.player, prefs["area"])
+            self.refresh()
+            self.page.update()
+
     async def response_changed(self, event):
         if pet := self.current:
-            self.interactions[pet]["reaction"] = event.control.value
-            self.test_reaction.disabled = event.control.value == "off"
+            prefs = self.interactions[pet]
+            choice = event.control.value
+            prefs["reaction"] = choice
+            if isinstance(pet.player, anim.ModelView):
+                action = response(pet.player, choice)
+                if action:
+                    pet.player.on_tap(prefs["area"], **action)
+                else:
+                    pet.player.behavior.remove_tap(prefs["area"])
+            self.test_reaction.disabled = choice == "off"
+
+    async def follow_changed(self, event):
+        if (pet := self.current) and isinstance(pet.player, anim.Live2D):
+            pet.player.follow_cursor(event.control.value)
+
+    async def random_changed(self, event):
+        if (pet := self.current) and isinstance(pet.player, anim.ModelView):
+            if event.control.value:
+                pet.player.behavior.random_motion(interval=(15, 60))
+            else:
+                pet.player.behavior.stop_random()
 
     async def auto_changed(self, event):
         if (pet := self.current) and isinstance(pet.player, anim.Live2D):
@@ -413,7 +489,7 @@ class PetPanel:
         if not pet or self._changing:
             return False
         opts = pet.settings
-        stamp = (self.select.value, opts, pet.player.paused)
+        stamp = (self.dock.selected, opts, pet.player.paused)
         if self._previous == stamp:
             return False
         self._previous = stamp
@@ -427,16 +503,8 @@ class PetPanel:
         self.meter()
         self.scale_text.value = f"{opts.scale:.0%}"
         self._paint_modes()
-        name = self.items[self.select.value][0]
-        self.target.value = f"{name}  ·  {pet.size[0]} × {pet.size[1]}"
-        self.toggle.icon = (
-            ft.Icons.PLAY_ARROW_ROUNDED if pet.player.paused else ft.Icons.PAUSE_ROUNDED
-        )
-        self.toggle.tooltip = "播放桌宠" if pet.player.paused else "暂停桌宠"
-        self.eye.icon = (
-            ft.Icons.VISIBILITY_OUTLINED if pet.visible else ft.Icons.VISIBILITY_OFF_OUTLINED
-        )
-        self.eye.tooltip = "暂时隐藏" if pet.visible else "重新显示"
+        self.dock.refresh()
+        self.target.value = f"{self.dock.selected}  ·  {pet.size[0]} × {pet.size[1]}"
         self.guide.value = (
             "已穿透。用下方的定位按钮找回桌宠。"
             if opts.click_through
@@ -504,10 +572,14 @@ class PetPanel:
                 y = old.settings.y
                 if x < 0 and old.settings.x >= 0:
                     x = y = None
-            pet = await anim.summon(
+            self.serial += 1
+            key = f"{name.strip()} · {self.serial}"
+            while key in self.items:
+                self.serial += 1
+                key = f"{name.strip()} · {self.serial}"
+            pet = await self.items.summon(
+                key,
                 player,
-                page=self.page,
-                on_close=self.closed,
                 x=x,
                 y=y,
                 mode=self.mode,
@@ -521,20 +593,9 @@ class PetPanel:
             if self._closing or pet.closed:
                 await pet.close()
                 return
-            self.serial += 1
-            key = str(self.serial)
-            self.items[key] = (name, pet)
-            self.interactions[pet] = {
-                "reaction": "auto",
-                "hit": "点按桌宠，查看命中的图层。",
-                "blink": True,
-                "breath": True,
-                "expression": expression,
-                "motion": motion,
-            }
-            self.select.value = key
-            if not self._spinner or self._spinner.done():
-                self._spinner = self.page.run_task(self._monitor)
+            self._attach(pet, new=True, motion=motion, expression=expression)
+            self.dock.select(key)
+            self._watch()
         except (ValueError, RuntimeError, TypeError, OSError) as exc:
             if not self._closing:
                 self.page.show_dialog(
@@ -547,19 +608,100 @@ class PetPanel:
                 self.refresh()
                 self.page.update()
 
+    def _attach(self, pet, *, new=False, motion=None, expression="none"):
+        player = pet.player
+        player.on_hit = self.hit
+        choice = "auto"
+        if isinstance(player, anim.ModelView):
+            if new:
+                if action := response(player, choice):
+                    player.on_tap("*", **action)
+            else:
+                choice = self._choice(player, "*")
+            if isinstance(player, anim.Live2D) and motion is None:
+                active = tuple(player.state.get("motion") or ())
+                motion = str(player.motions.index(active)) if active in player.motions else "none"
+        self.interactions[pet] = {
+            "area": "*",
+            "reaction": choice,
+            "hit": "点按桌宠，查看命中的图层。",
+            "blink": player.state.get("auto_blink", True),
+            "breath": player.state.get("auto_breath", True),
+            "expression": player.state.get("expression") or expression,
+            "motion": motion or "none",
+        }
+
+    def _watch(self):
+        if not self._spinner or self._spinner.done():
+            self._spinner = self.page.run_task(self._monitor)
+
+    async def save_dialog(self, event=None):
+        if self._closing or self._busy:
+            return
+        path = await ft.FilePicker().save_file(
+            dialog_title="保存桌宠布局",
+            file_name="pets.json",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["json"],
+        )
+        if not path or self._closing:
+            return
+        try:
+            await self.items.save(Path(path))
+            message = f"已保存 {len(self.items)} 个桌宠"
+        except (ValueError, TypeError, OSError, RuntimeError) as exc:
+            message = f"未能保存布局 · {exc}"
+        self.page.show_dialog(ft.SnackBar(ft.Text(message)))
+
+    async def restore_dialog(self, event=None):
+        if self._closing or self._busy:
+            return
+        files = await ft.FilePicker().pick_files(
+            dialog_title="打开可信的布局文件，替换同名桌宠",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["json"],
+        )
+        if not files or not files[0].path or self._closing:
+            return
+        try:
+            keys = await self.restore(Path(files[0].path))
+            message = f"已恢复 {len(keys)} 个桌宠"
+        except (ValueError, TypeError, OSError, RuntimeError, ExceptionGroup) as exc:
+            message = f"恢复布局时出错 · {exc}"
+        self.page.show_dialog(ft.SnackBar(ft.Text(message)))
+
+    async def restore(self, path):
+        if self._closing or self._busy:
+            raise RuntimeError("请等待当前操作完成")
+        self._busy = True
+        self._pending = asyncio.current_task()
+        self.preview_changed()
+        self.page.update()
+        try:
+            keys = await self.items.restore(path, replace=True)
+            if keys and keys[-1] in self.items:
+                self.dock.select(keys[-1])
+            return keys
+        finally:
+            self._busy = False
+            self._pending = None
+            if not self._closing:
+                for pet in self.items.values():
+                    if pet not in self.interactions:
+                        self._attach(pet)
+                self._watch()
+                self.refresh()
+                self.page.update()
+
     async def _monitor(self):
         while self.items and not self._closing:
-            if self.sync():
+            if not self._busy and self.sync():
                 self.page.update()
             await asyncio.sleep(0.22)
 
     def closed(self, pet):
-        key = next((key for key, (_, v) in self.items.items() if v is pet), None)
-        if key is None:
-            return
-        del self.items[key]
         self.interactions.pop(pet, None)
-        if not self._closing:
+        if not self._closing and not self._busy:
             if pet.last_error:
                 self.page.show_dialog(ft.SnackBar(ft.Text(f"桌宠已关闭 · {pet.last_error}")))
             self.refresh()
@@ -623,29 +765,18 @@ class PetPanel:
                 player.set_expression(None if value == "none" else value)
 
     async def play(self, e=None):
-        if pet := self.current:
-            pet.play() if pet.player.paused else pet.pause()
-            self.sync()
+        await self.dock.toggle()
+        self.sync()
 
     async def visibility(self, e=None):
-        if pet := self.current:
-            if pet.visible:
-                await pet.hide()
-            else:
-                await pet.show()
-            self.sync()
-
-    async def recover(self, e=None):
-        if pet := self.current:
-            await pet.recover()
-            self.sync()
+        await self.dock.toggle_visibility()
+        self.sync()
 
     async def remove(self, e=None):
-        if pet := self.current:
-            await pet.close()
+        await self.dock.dismiss()
 
     async def close_all(self, event=None):
-        await asyncio.gather(*(pet.close() for _, pet in list(self.items.values())))
+        await self.dock.close_all()
 
     async def shutdown(self):
         if self._closing:
@@ -655,7 +786,11 @@ class PetPanel:
             task = self._pending
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        await self.close_all()
+        cleanup_error = None
+        try:
+            await self.items.close()
+        except ExceptionGroup as exc:
+            cleanup_error = exc
         model, self.studio.current = self.studio.current, None
         if model:
             model.pause()
@@ -678,6 +813,9 @@ class PetPanel:
                 await asyncio.wait_for(self._hidden.wait(), timeout=1)
             # GTK's hide signal precedes the compositor's release of the frame.
             await asyncio.sleep(0.2)
+
+        if cleanup_error is not None:
+            raise cleanup_error
 
     async def close_window(self):
         """Native close requests and automated runs share one shutdown path."""

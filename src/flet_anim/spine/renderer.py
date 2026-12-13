@@ -441,6 +441,9 @@ class Renderer:
         return {
             "_events": events,
             "queue": [v[0] for v in self.pending],
+            "return_to": next((name for name, loop, _ in self.pending if loop), None)
+            if not self.loop
+            else None,
             "bones_visible": self.bones_visible,
             "selected_bone": self.selected_bone,
             "highlight": self.highlight,

@@ -782,3 +782,39 @@ async def test_pet_region_response_and_restored_rules(displays, tmp_path):
         await pets.show_all()
         await wait_for(lambda: new.state["animation"] == "wave")
         assert new.state["queue"] == ["idle"] and not new.last_error
+
+
+@pytest.mark.parametrize("compact", [False, True])
+async def test_pet_controller_does_not_own_lifetime(displays, compact):
+    async with anim.PetManager() as pets:
+        dock = anim.PetController(pets, compact=compact)
+        assert not dock.visible and dock.current is None
+        one = await pets.summon("Lumi", anim.sample("gif"), click_through=True)
+        two = await pets.summon("Moon", anim.sample("apng"))
+        assert dock.refresh() and dock.current is two
+        dock.select("Lumi")
+        assert dock.current is one and not dock.refresh()
+        await dock.toggle()
+        assert one.player.paused and not two.player.paused
+        await dock.toggle_visibility()
+        assert not one.visible and two.visible
+        await dock.recover()
+        assert one.visible and not one.settings.click_through
+        await dock.dismiss()
+        assert one.closed and dock.current is two
+        with pytest.raises(KeyError):
+            dock.select("Missing")
+        await dock.close_all()
+        assert two.closed and not dock.visible and not dock.manager.closed
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_profile_during_one_shot_restores_idle(displays, tmp_path):
+    async with anim.PetManager() as pets:
+        pet = await pets.summon("Lumi", anim.Spine(anim.sample(), animation="idle", speed=0.25))
+        pet.player.play_once("wave")
+        frame = await pet.player.flush()
+        assert frame.state["return_to"] == "idle" and frame.state["animation"] == "wave"
+        dest = await pets.save(tmp_path / "pets.json")
+        await pets.restore(dest, replace=True)
+        assert pets["Lumi"].player.state["animation"] == "idle" and pets["Lumi"].player.loop

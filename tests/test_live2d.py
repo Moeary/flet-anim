@@ -146,3 +146,19 @@ def test_normalized_target_and_motion_names():
         view.look_at(float("nan"), 0.5)
     with pytest.raises(ValueError):
         view.play_once("Tap", 1, then=("Idle", -1))
+
+
+def test_persistent_expression_is_distinct_from_temporary_reactions(tmp_path):
+    src = tmp_path / "fixture.json"
+    src.write_text("{}")
+    sdk, m = make_sdk()
+    m.GetExpressions.return_value = ["Smile", "Wink"]
+    engine = Renderer(128, 128, src=src, sdk=sdk, expression="Smile")
+    try:
+        m.SetExpression.assert_called_with("Smile", -1.0)
+        engine.command("expression", "Wink", 0.35)
+        assert engine.draw(0.1)["expression"] == "Smile"
+        engine.command("expression", None)
+        assert engine.draw(0.1)["expression"] is None
+    finally:
+        engine.close()

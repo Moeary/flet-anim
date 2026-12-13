@@ -22,7 +22,15 @@ _VERSION = 1
 _COMMON = {"width", "height", "fps", "speed", "pixel_ratio", "autoplay", "loop"}
 _OPTIONS = {
     "spine": {"atlas", "animation", "skin", "family", "pma", "fit", "mouse_tracking", "behavior"},
-    "live2d": {"motion", "auto_blink", "auto_breath", "mouse_tracking", "lip_sync_ids", "behavior"},
+    "live2d": {
+        "motion",
+        "expression",
+        "auto_blink",
+        "auto_breath",
+        "mouse_tracking",
+        "lip_sync_ids",
+        "behavior",
+    },
     "dragonbones": {"armature", "atlas", "animation", "skin", "canvas_size", "filtering"},
     "lottie": {"animation"},
     "aseprite": {"tag", "filtering"},
@@ -79,8 +87,10 @@ def _export_options(player: AnimationView, kind: str, base: Path) -> dict[str, A
         for key in ("animation", "skin"):
             if key in state:
                 options[key] = state[key]
+    if kind == "spine" and state.get("return_to"):
+        options.update(animation=state["return_to"], loop=True)
     if kind == "live2d":
-        for key in ("motion", "auto_blink", "auto_breath"):
+        for key in ("motion", "auto_blink", "auto_breath", "expression"):
             if key in state:
                 options[key] = state[key]
         if state.get("return_to"):

@@ -21,6 +21,7 @@ class Live2D(ModelView):
         src: str | Path,
         *,
         motion: tuple[str, int] | None = None,
+        expression: str | None = None,
         loop: bool = False,
         auto_blink: bool = True,
         auto_breath: bool = True,
@@ -48,6 +49,7 @@ class Live2D(ModelView):
                 "auto_breath": auto_breath,
                 "lip_sync_ids": list(dict.fromkeys(lip_sync_ids)) if lip_sync_ids else None,
                 "motion": motion,
+                "expression": expression,
                 "loop": loop,
             },
             mouse_tracking=mouse_tracking,
@@ -64,6 +66,7 @@ class Live2D(ModelView):
                 motion = None
             options.update(
                 motion=tuple(motion) if motion else None,
+                expression=state.get("expression"),
                 loop=self.loop,
                 auto_blink=state["auto_blink"],
                 auto_breath=state["auto_breath"],

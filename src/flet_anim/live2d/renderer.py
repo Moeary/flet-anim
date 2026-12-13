@@ -64,6 +64,7 @@ class Renderer:
         auto_breath=True,
         lip_sync_ids=None,
         motion=None,
+        expression=None,
         loop=False,
     ):
         self.width, self.height = width, height
@@ -81,6 +82,7 @@ class Renderer:
         self.repeat = None
         self.return_to: tuple[str, int] | None = None
         self.motion = None
+        self.expression = None
         self.elapsed = 0.0
         try:
             m = self.model
@@ -124,6 +126,8 @@ class Renderer:
                 self.info["lip_sync_ids"] = lip_sync_ids
             if motion is not None:
                 self.command("motion", *motion, loop)
+            if expression is not None:
+                self.command("expression", expression)
         except BaseException:
             self.close()
             raise
@@ -211,6 +215,8 @@ class Renderer:
                 m.SetExpression(value, duration[0] * 1000 if duration else -1.0)
             else:
                 raise ValueError(f"Unknown expression: {value}")
+            if not duration:
+                self.expression = value
         elif name == "parameter":
             param, value = args
             if param not in self.info["parameters"]:
@@ -343,6 +349,7 @@ class Renderer:
             "auto_blink": self.auto_blink,
             "auto_breath": self.auto_breath,
             "return_to": self.return_to,
+            "expression": self.expression,
             "iterations": self.iterations,
             "loops_crossed": crossed,
             "parameters": pose,

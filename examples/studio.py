@@ -46,7 +46,7 @@ def line():
     return ft.Divider(color=EDGE, height=1, thickness=1)
 
 
-def field(handler):
+def field(handler, control=ft.Dropdown, **options):
     border = {
         ft.ControlState.DEFAULT: ft.OutlineInputBorder(
             border_radius=10, side=ft.BorderSide(color=EDGE)
@@ -55,9 +55,9 @@ def field(handler):
             border_radius=10, side=ft.BorderSide(color=MINT)
         ),
     }
-    return ft.Dropdown(
+    return control(
         on_select=handler,
-        options=[],
+        **options,
         border=border,
         filled=True,
         fill_color=BG,
@@ -172,10 +172,18 @@ class Studio:
             visible=False,
         )
         self.atlas = None
-        self.library = LIBRARY.copy()
-        self.samples = field(lambda e: self.load(self.library[e.control.value]))
-        set_options(self.samples, [(k, k) for k in self.library], None)
-        self.samples.hint_text = "选择示例"
+        self.samples = field(
+            self.choose_source, anim.ModelBrowser, samples=LIBRARY, hint_text="选择示例"
+        )
+        self.file.expand = True
+        self.check_files = ft.IconButton(
+            icon=ft.Icons.FACT_CHECK_OUTLINED,
+            icon_color=MINT,
+            icon_size=21,
+            tooltip="检查模型资源与运行时",
+            visible=False,
+            on_click=self.check_assets,
+        )
         self.motion_field = label_row("动作", self.animation)
         self.appearance_field = ft.Column(
             [self.appearance_label, ft.Row([self.appearance])], spacing=7
@@ -334,7 +342,7 @@ class Studio:
         )
         self.settings = ft.Column(
             [
-                self.file,
+                ft.Row([self.file, self.check_files], spacing=4),
                 line(),
                 self.motion_field,
                 self.appearance_field,
@@ -472,22 +480,99 @@ class Studio:
         if folder:
             self.load(Path(folder))
 
+    def choose_source(self, event):
+        if path := self.samples.selected_path:
+            self.load(path)
+
     async def add_models(self, folder: Path) -> int:
-        models = await asyncio.to_thread(anim.find_models, folder)
-        if not models:
-            return 0
-        self.library = LIBRARY.copy()
-        for entry in models:
-            title = f"{entry.name} · {'Spine' if entry.kind == 'spine' else 'Live2D'}"
-            key = title
-            i = 1
-            while key in self.library and self.library[key] != entry.path:
-                i += 1
-                key = f"{title} ({i})"
-            self.library[key] = entry.path
-        set_options(self.samples, [(k, k) for k in self.library], None)
-        self.load(models[0].path)
+        models = await self.samples.scan(folder)
+        if models:
+            self.load(models[0].path)
         return len(models)
+
+    async def check_assets(self, event=None):
+        model = self.current
+        if not isinstance(model, anim.ModelView):
+            return
+        self.check_files.disabled = True
+        self.check_files.update()
+        try:
+            report = await asyncio.to_thread(
+                anim.validate_model, model.src, atlas=self.atlas, check_runtime=True
+            )
+            if model is not self.current:
+                return
+            details = []
+            if report.runtime:
+                runtime = report.runtime
+                label = "已安装" if runtime.ready else runtime.message or runtime.status
+                details.append(
+                    text(
+                        f"运行时   {runtime.kind} {runtime.family or ''}  ·  {label}",
+                        13,
+                        MINT if runtime.ready else "#FFCB82",
+                        selectable=True,
+                    )
+                )
+                if runtime.hint:
+                    details.append(text(runtime.hint, 13, INK, selectable=True))
+            for issue in report.issues:
+                details.append(
+                    text(
+                        f"{issue.message}\n{issue.path}",
+                        13,
+                        "#FFB9B2" if issue.severity == "error" else "#FFCB82",
+                        selectable=True,
+                    )
+                )
+            details.append(line())
+            labels = {
+                "entry": "入口",
+                "atlas": "图集",
+                "skeleton": "骨架",
+                "texture": "贴图",
+                "motion": "动作",
+                "expression": "表情",
+                "sound": "声音",
+                "pose": "姿势",
+                "display": "显示信息",
+                "userdata": "用户数据",
+                "physics": "物理",
+                "moc": "模型",
+            }
+            for item in report.resources:
+                details.append(
+                    text(
+                        f"{labels.get(item.role, item.role)}   ·   {item.path.name}",
+                        13,
+                        INK if item.exists else "#FFB9B2",
+                        selectable=True,
+                        tooltip=str(item.path),
+                    )
+                )
+            summary = f"{len(report.resources)} 个文件  ·  {len(report.errors)} 个错误  ·  {len(report.warnings)} 个警告"
+            self.page.show_dialog(
+                ft.AlertDialog(
+                    title=text("模型检查", 20, INK, True),
+                    content=ft.Container(
+                        ft.Column(
+                            [text(summary, 14, INK, True), *details],
+                            scroll=ft.ScrollMode.AUTO,
+                            spacing=9,
+                        ),
+                        width=465,
+                        height=320,
+                    ),
+                    actions=[ft.TextButton("关闭", on_click=lambda _: self.page.pop_dialog())],
+                )
+            )
+            return report
+        except (ValueError, OSError) as exc:
+            self.page.show_dialog(ft.SnackBar(ft.Text(f"模型检查失败 · {exc}")))
+        finally:
+            if model is self.current:
+                self.check_files.disabled = False
+                self.check_files.update()
 
     def load(self, path: Path, atlas=None):
         try:
@@ -516,7 +601,9 @@ class Studio:
         self.hidden.clear()
         self.current = new
         self.atlas = atlas
-        self.samples.value = next((k for k, v in self.library.items() if v == path), None)
+        self.samples.select_path(path)
+        self.check_files.visible = isinstance(new, anim.ModelView)
+        self.check_files.disabled = False
         self.host.content = new
         self.file.value = self.samples.value.split(" · ")[0] if self.samples.value else path.stem
         self.file.tooltip = str(path)
