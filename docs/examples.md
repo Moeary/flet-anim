@@ -25,13 +25,13 @@ python -m flet_anim examples fetch actions companion
 python -m flet_anim examples run actions ./skeleton.skel --atlas ./skeleton.atlas
 ```
 
-`fetch` 只从固定提交获取缺少的文件，校验大小和 SHA-256 后写入本地。不会执行下载的代码。已有文件若与发行版本不一致会停止，不覆盖修改。换用空的 `--dest` 目录可以保留自己的副本。缺少组件时，`run` 会提示先导入。运行前再次检查内容，只在临时目录中准备该示例需要的文件。需要改代码时请直接在副本上开发，并自行检查改动。
+`fetch` 只从固定提交获取缺少的文件，文本统一换成 LF 后校验大小和 SHA-256，二进制按原始字节校验。通过后才写入本地。不会执行下载的代码。已有文件若与发行版本不一致会停止，不覆盖修改。换用空的 `--dest` 目录可以保留自己的副本。缺少组件时，`run` 会提示先导入。运行前再次检查内容，只在临时目录中准备该示例需要的文件。需要改代码时请直接在副本上开发，并自行检查改动。
 
 | 组件名 | 内容与适用场景 | 运行入口 |
 | --- | --- | --- |
 | `minimal` | 一个 Python 文件。用自己的 Live2D 或 Spine 模型填充动作下拉框 | `examples run minimal PATH` |
 | `actions` | 动作浏览器与 Lumi。按键、名称或下标搜索，循环或播放一次，复制调用代码或整个动作表。无后端时可查看 JSON 清单 | `examples run actions [PATH]` |
-| `live2d` | 仅取最小选择器、动作浏览器和伙伴程序的源码。使用自己的模型文件 | `examples run actions PATH` |
+| `live2d` | 仅取最小选择器、动作浏览器和伙伴程序的源码。可以直接点「打开模型」选择自己的文件 | `examples run actions [PATH]` |
 | `companion` | 独立 Flet 项目，带 Lumi 和 Aseprite 样例，可召唤与管理透明窗口 | `examples run companion [PATH]` |
 | `export` | 传入文件与动作序号，离屏生成 WebP 等预览 | `examples run export PATH --index 0` |
 | `studio` 或 `pet` | 完整桌面画廊、结构检查、互动与布局 | `examples run studio` 或 `examples run pet` |

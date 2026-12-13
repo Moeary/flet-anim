@@ -63,8 +63,18 @@ def _manifest() -> dict[str, Any]:
     return data
 
 
+_TEXT = (".py", ".md", ".json", ".atlas")
+
+
+def _read_limit(name: str) -> int:
+    # All transports accept Windows text checkouts. Allow a CR before every
+    # LF, plus one byte to reject overflow. Never expand the binary allowance.
+    length = _manifest()["files"][name][0]
+    return length * (2 if name.endswith(_TEXT) else 1) + 1
+
+
 def _canonical(name: str, content: bytes) -> bytes:
-    if name.endswith((".py", ".md", ".json", ".atlas")):
+    if name.endswith(_TEXT):
         return content.replace(b"\r\n", b"\n")
     return content
 
@@ -84,7 +94,7 @@ def _read(base: Path, name: str) -> bytes:
     if not path.is_file():
         raise FileNotFoundError(path)
     with path.open("rb") as f:
-        return _checked(name, f.read(2 * _manifest()["files"][name][0] + 1))
+        return _checked(name, f.read(_read_limit(name)))
 
 
 def _archive(path: Path, names: list[str]) -> dict[str, bytes]:
@@ -114,23 +124,23 @@ def _archive(path: Path, names: list[str]) -> dict[str, bytes]:
                 item = prefix + name
                 if members.count(item) != 1:
                     raise ValueError(f"Duplicate example ZIP member: {name}")
-                length = _manifest()["files"][name][0]
                 with archive.open(item) as f:
-                    out[name] = _checked(name, f.read(2 * length + 1))
+                    out[name] = _checked(name, f.read(_read_limit(name)))
             return out
     except BadZipFile as exc:
         raise ValueError(f"Invalid examples ZIP: {path.name}") from exc
 
 
 def _download(name: str, timeout: float) -> bytes:
+    from http.client import HTTPException
     from urllib.request import urlopen
 
     meta = _manifest()
     url = f"https://raw.githubusercontent.com/Moeary/flet-anim/{meta['revision']}/examples/{name}"
     try:
         with urlopen(url, timeout=timeout) as response:
-            return response.read(meta["files"][name][0] + 1)
-    except OSError as exc:
+            return response.read(_read_limit(name))
+    except (HTTPException, OSError) as exc:
         raise OSError(
             f"Could not fetch {name} from GitHub at {meta['revision'][:12]}. "
             f"Use --source with the matching local checkout if it is private or not published. {exc}"
@@ -240,8 +250,9 @@ def _run(name: str, args: list[str], root: Path) -> int:
     if name not in _DEMOS and name != "pet":
         raise ValueError(f"Not a runnable example: {name}")
     names = _selection((name,))
-    if name in ("actions", "companion", "export") and args:
-        # The caller can supply their own model without acquiring the sample.
+    if name == "actions" or (name in ("companion", "export") and args):
+        # The action browser can open a file picker without any sample files.
+        # Other demos accept a user model on the command line.
         names = tuple(n for n in names if n.endswith(".py") or (root / n).is_file())
     try:
         sources = {n: _read(root, n) for n in names}

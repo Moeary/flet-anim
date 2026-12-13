@@ -104,11 +104,21 @@ def test_fetch_uses_immutable_git_revision_and_only_missing_members(tmp_path, mo
         name = url.removeprefix(prefix)
         requests.append(name)
         assert timeout == 7
-        return io.BytesIO(examples._canonical(name, (SOURCE / name).read_bytes()))
+        data = examples._canonical(name, (SOURCE / name).read_bytes())
+        if name.endswith(".py"):
+            data = data.replace(b"\n", b"\r\n")
+        return io.BytesIO(data)
 
     monkeypatch.setattr("urllib.request.urlopen", serve)
     root = anim.fetch_examples("gif", "minimal", destination=tmp_path, timeout=7)
     assert requests == ["samples/orbit.gif", "minimal.py"]
+    assert (root / "minimal.py").read_bytes() == examples._canonical(
+        "minimal.py", (SOURCE / "minimal.py").read_bytes()
+    )
+    assert (
+        examples._read_limit("samples/orbit.gif")
+        == len((root / "samples/orbit.gif").read_bytes()) + 1
+    )
     anim.fetch_examples("minimal", destination=root)
     assert len(requests) == 2
     assert anim.sample("gif", root=root).read_bytes() == (SOURCE / "samples/orbit.gif").read_bytes()
@@ -167,6 +177,12 @@ def test_error_receiving_examples_leaves_user_files_untouched(tmp_path, monkeypa
     with pytest.raises(OSError, match="--source"):
         anim.fetch_examples("minimal", destination=root)
     assert not root.exists()
+    from http.client import IncompleteRead
+
+    monkeypatch.setattr("urllib.request.urlopen", Mock(side_effect=IncompleteRead(b"truncated")))
+    with pytest.raises(OSError, match="--source"):
+        anim.fetch_examples("actions", destination=root)
+    assert not root.exists()
     for timeout in (0, False, float("nan")):
         with pytest.raises(ValueError):
             anim.fetch_examples("minimal", timeout=timeout)
@@ -178,13 +194,17 @@ def test_run_stages_only_verified_files(monkeypatch, tmp_path):
     assert not (root / "lumi").exists()
     (root / "flet.py").write_text("raise AssertionError()", encoding="utf8")
 
+    invocations = []
+
     def run(args, **kwargs):
+        invocations.append(args[2:])
         stage = Path(args[1]).parent
         assert stage != root and sorted(p.name for p in stage.iterdir()) == ["actions.py"]
-        assert args[2:] == ["user model.model3.json"]
         assert "PYTHONPATH" not in kwargs["env"]
         assert kwargs["env"]["FLET_ANIM_EXAMPLES"] == str(stage)
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(subprocess, "run", run)
     assert examples._run("actions", ["user model.model3.json"], root) == 0
+    assert examples._run("actions", [], root) == 0
+    assert invocations == [["user model.model3.json"], []]
