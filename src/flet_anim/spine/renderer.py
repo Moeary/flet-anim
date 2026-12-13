@@ -108,6 +108,7 @@ class Renderer:
         self.view = (1, 0, 0)
         self.projection = None
         self.animation = None
+        self._base_mixed = False
         self.highlight = None
         self.bones_visible = False
         self.selected_bone = None
@@ -189,6 +190,7 @@ class Renderer:
             self.skeleton.mix(animation, loop, 0, mix, 1.0)
         else:
             self.skeleton.play(animation, loop)
+        self._base_mixed = bool(mix)
         self.animation, self.loop, self.time = animation, bool(loop), 0.0
         self.iterations = 0
         if prev is not None:
@@ -242,6 +244,7 @@ class Renderer:
         elif name == "restart":
             if self.animation is not None:
                 self.skeleton.mix(self.animation, self.loop, 0, 0.0, 1.0)
+                self._base_mixed = False
             self.time = 0.0
             self.iterations = 0
         elif name == "seek":
@@ -249,6 +252,12 @@ class Renderer:
                 raise ValueError("Cannot seek without an animation")
             if not math.isfinite(args[0]) or args[0] < 0:
                 raise ValueError("Time must be finite and non-negative")
+            # Changing track time alone keeps the old mix weight. At delta=0
+            # that can leave the previous pose visible for every scrub position.
+            # Reset track zero only, retaining overlays and the Python queue.
+            if self._base_mixed:
+                self.skeleton.mix(self.animation, self.loop, 0, 0.0, 1.0)
+                self._base_mixed = False
             self.time = self._track_time(args[0])
             self.skeleton.seek(self.time)
         elif name == "view":
@@ -397,7 +406,7 @@ class Renderer:
     def draw(self, delta):
         # Split at each queued boundary. An export step may span more than
         # one transition, and its remaining time belongs to the next clip.
-        while self.pending:
+        while self.pending and delta > 0:
             name, loop, mix = self.pending[0]
             remaining = max(0.0, self.skeleton.animations.get(self.animation, 0.0) - self.time)
             before = max(0.0, remaining - mix)
@@ -458,6 +467,7 @@ class Renderer:
             "duration": self.skeleton.animations.get(self.animation, 0.0),
             "completed": bool(
                 not self.loop
+                and not self.pending
                 and self.animation is not None
                 and self.time >= self.skeleton.animations[self.animation]
             ),

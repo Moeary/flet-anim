@@ -119,6 +119,7 @@ class Spine(ModelView):
         self._send("skin", name)
 
     def seek(self, seconds: float) -> None:
+        """Scrub the active track, resolving a pending blend and keeping overlays and queue."""
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Time must be finite and non-negative")
         self._send("seek", seconds)

@@ -154,3 +154,41 @@ async def test_odd_frame_buffer_size(fmt):
     async with anim.Player(anim.sample(fmt), width=137, height=113).session() as session:
         frame = await session.frame(0.1)
         assert len(frame.pixels) == 137 * 113 * 4 and frame.image().getbbox()
+
+
+@pytest.mark.parametrize("family", ["3.8", "4.0", "4.1", "4.2"])
+async def test_paused_spine_scrub_completes_mix_without_advancing_queue(
+    tmp_path, family, assert_same_pose
+):
+    from examples.make_sample import generate
+
+    if not anim.available("spine", family=family):
+        pytest.skip(f"Needs Spine {family}")
+    actor = anim.Spine(generate(tmp_path, family), width=160, height=160)
+    async with actor.session() as session:
+        await session.frame(0, ("animation", "wave", False))
+        expected = [await session.frame(0, ("seek", t)) for t in (0.1, 0.4, 0.8)]
+        assert len({frame.pixels for frame in expected}) == 3
+        await session.frame(0.25, ("animation", "idle", True))
+        await session.frame(0, ("one_shot", "wave", "idle", 0.12))
+        for t, reference in zip((0.1, 0.4, 0.8), expected, strict=True):
+            frame = await session.frame(0, ("seek", t))
+            assert_same_pose(frame, reference)
+            assert not frame.events and not frame.state["completed"]
+            assert frame.state["queue"] == ["idle"] and frame.state["animation"] == "wave"
+        duration = frame.state["duration"]
+        last = await session.frame(0, ("seek", duration))
+        assert last.state["time"] == pytest.approx(duration)
+        assert not last.state["completed"] and last.state["queue"] == ["idle"]
+        assert (await session.frame(0)).state["animation"] == "wave"
+        resumed = await session.frame(0.03)
+        assert resumed.state["animation"] == "idle" and not resumed.state["queue"]
+        assert [kind for kind, _ in resumed.events] == ["animation_change"]
+        await session.frame(
+            0.04, ("overlay", 1, "idle", True, 0, 0.45), ("animation", "wave", True, 0.6)
+        )
+        seek = await session.frame(0, ("seek", 0.52))
+        assert seek.state["overlays"] == {"1": "idle"}
+        assert (await session.frame(0, ("seek", 0.93))).pixels != seek.pixels
+        reference = await session.frame(0, ("animation", "wave", True), ("seek", 0.52))
+        assert_same_pose(seek, reference)

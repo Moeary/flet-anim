@@ -133,6 +133,7 @@ actor.set_parameter("ParamAngleX", None)
 
 - `set_animation(name, loop=True)`、`set_skin(name)`、`set_slot_visible(name, visible)` 均可在运行中调用。可用名称来自 `info` 中的 `animations`、`skins` 和 `slots`。
 - Spine 支持 `set_animation(name, loop=True, mix=0.0)`、`queue_animation(name, loop=False, mix=0.0)` 和 `clear_queue()`。mix 为过渡秒数。替换主轨会清空队列。切换时 `on_animation_change` 可读取 previous、animation、mix。
+- 在 Spine 淡化过渡中调用 `seek(seconds)` 会结束主轨的混合，直接定位到目标动作的指定姿势，保留附加轨道和接下来的队列。暂停时定位到动作末尾也不会提前切到下一个动作。下一次正时间步才推进队列。
 - `set_overlay(track, name, loop=True, mix=0.0, alpha=1.0)` 控制 1 至 31 号附加轨道，传入 None 清除对应轨道。附加轨道的效果受动作所含关键帧影响。当前队列和叠加轨道见 `state["queue"]`、`state["overlays"]`。
 - Spine 可指定 `atlas` 路径或路径列表、`family`、`pma` 和数值 `fit`。`refit()` 使用下一帧重新计算固定构图。命中检测按绘制顺序和裁剪后的三角形返回顶层插槽，不排除贴图内透明像素。
 - DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x 单图集 JSON，尚未覆盖二进制格式、嵌套子骨架、所有约束和引擎事件。
