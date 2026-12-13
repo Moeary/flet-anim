@@ -107,10 +107,30 @@ class ModelSession(RenderSession):
 class ModelView(AnimationView):
     """Read-only inventory and selection helpers on a mounted model."""
 
-    def __init__(self, module, src, *, behavior: dict[str, Any] | None = None, **options):
+    def __init__(
+        self,
+        module,
+        src,
+        *,
+        action: ActionRef | None = None,
+        behavior: dict[str, Any] | None = None,
+        _catalog: ActionCatalog | None = None,
+        **options,
+    ):
         self._behavior: ModelBehavior | None = None
         self._action_cache: tuple[int, bool, ActionCatalog] | None = None
         super().__init__(module, src, **options)
+        # The model snapshot may already hold a native inventory. Keep it
+        # local to this generation, replacing it with runtime data at mount.
+        if _catalog is not None:
+            if _catalog.kind != module.split(".")[1]:
+                raise ValueError("Action table belongs to a different backend")
+            self._action_cache = (self._generation, False, _catalog)
+        if action is not None:
+            key = "animation" if "animation" in self._options else "motion"
+            if self._options.get(key) is not None:
+                raise TypeError(f"Specify action or {key}, not both")
+            self._options[key] = self.actions.resolve(action).motion
         if behavior is not None:
             self.behavior.configure(behavior)
 

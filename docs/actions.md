@@ -4,6 +4,8 @@
 
 ![Flet 动作浏览器中的 Lumi，左侧预览，右侧为动作与可复制的 Python 调用](actions.png)
 
+点击右侧标题旁的 `{}` 可以复制整个模型的 Python 配对列表、索引字典或完整 JSON。在搜索结果或分页中操作也会保留全部原始下标。底部两个复制按钮分别提供所选动作的下标和键调用。点「播放一次」后，复制的代码会带上 `once=True`。
+
 ## 读取下标、键和值
 
 ```python
@@ -63,6 +65,7 @@ if __name__ == "__main__":
 - 在 Flet 页面添加 `page.add(actor, anim.MotionPlayer(actor))`，控件会在就绪后填充选项。自定义下拉框可以用 `str(item.index)` 作选项键，在选择事件里调用 `actor.play_action(int(event.control.value))`。见[可运行的最小选择器](../examples/minimal.py)。
 - `actor.play_action(ref)` 选择并循环播放，返回解析出的 `Action`。允许传入下标、精确键、条目或原生值。`once=True` 播放一次后回到先前的循环，`loop=False` 只关闭本次选择的循环。`actor.on_tap()`、待机和随机动作规则也可接收这些引用。原有的 `set_animation()`、`play_motion()` 等后端方法保留。
 - 构造时可使用 `anim.Spine(path, action=0)`、`anim.Live2D(path, action=0)` 或 `anim.Player(path, action=0)`。同一次构造只选择一种方式指定初始动作。通用工厂支持多种格式。已确认来自模型文件时，`Model.load(...).player()` 便于类型检查器识别模型接口。
+- 同一模型要创建多个播放器时，先读取 `model = anim.Model.load(path)` 和 `actions = model.actions`。随后多次调用 `model.player()` 可在首次挂载前共享这份只读清单，避免重复检查二进制骨架。文件变化后用 `model = model.refresh()` 读取新快照。已有控件可调用 `actor.reload()` 重读原文件。
 - 挂载前可从文件查询 `actor.actions`。从开始挂载到首帧就绪之间，请等待 `on_ready` 或 `actor.subscribe("ready", handler)` 后再读动作。模型切换后使用新播放器的表。桌面与动态 Web 共用同一套 Python 接口。
 
 ## 离屏渲染与导出

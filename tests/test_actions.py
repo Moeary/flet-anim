@@ -152,6 +152,54 @@ def test_spine_catalog_is_ordered_without_atlas_and_bound_to_native_values(tmp_p
     assert model.refresh().actions.as_dict() == {"run": 0, "1": 1}
 
 
+@pytest.mark.parametrize("kind", ["live2d", "spine"])
+def test_players_reuse_one_inventory_until_reload(tmp_path, monkeypatch, kind):
+    from flet_anim.core import model as core
+
+    path = (
+        live(tmp_path)
+        if kind == "live2d"
+        else write(
+            tmp_path / "rig.json",
+            {
+                "skeleton": {"spine": "4.2.40"},
+                "bones": [{"name": "root"}],
+                "animations": {"first": {}, "second": {}},
+            },
+        )
+    )
+    calls = []
+    read = core._file_actions
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(core, "_file_actions", counted)
+    direct = anim.Player(path, action=0)
+    original = direct.actions
+    direct.behavior.idle(0)
+    assert direct.actions is original and len(calls) == 1
+    snapshot = anim.Model.load(path)
+    one = snapshot.player(action=1)
+    two = snapshot.player()
+    one.on_tap("*", motion=snapshot.actions[0])
+    assert one.actions is two.actions is snapshot.actions
+    assert len(calls) == 1
+    doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    if kind == "live2d":
+        doc["FileReferences"]["Motions"] = {"new": [{"File": "new.motion3.json"}]}
+    else:
+        doc["animations"] = {"new": {}}
+    write(path, doc)
+    assert len(snapshot.actions) >= 2 and len(two.actions) >= 2
+    one.reload()
+    assert len(one.actions) == 1 and len(calls) == 2
+    assert one.actions[0].key == ("new[0]" if kind == "live2d" else "new")
+    assert two.actions is snapshot.actions and len(two.actions) >= 2
+    assert snapshot.refresh().actions.pairs() == one.actions.pairs()
+
+
 def test_invalid_references_do_not_enqueue_commands(tmp_path):
     actor = anim.Spine(anim.sample())
     table = actor.actions
@@ -206,6 +254,7 @@ async def test_catalog_matches_actual_playback(key):
     table = anim.list_actions(path)
     assert table and table.pairs() == model.actions.pairs()
     actor = model.player(width=120, height=120, action=table[0], loop=True)
+    assert actor.actions is model.actions is model.player().actions
     async with actor.session() as session:
         assert session.actions.pairs() == table.pairs()
         assert anim.list_actions(session).as_dict() == table.as_dict()

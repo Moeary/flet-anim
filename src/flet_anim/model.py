@@ -403,6 +403,9 @@ class Model:
             if options.get(key) is not None:
                 raise TypeError(f"Specify action or {key}, not both")
             options[key] = self.actions.resolve(action).motion
+        # Share immutable inventories without launching a binary inspection
+        # for a player that did not request one.
+        options["_catalog"] = self.actions if self.structure is not None else self._actions
         if self.kind == "spine":
             options.setdefault("family", self._requested_family)
             options.setdefault("atlas", list(self.atlas) or None)

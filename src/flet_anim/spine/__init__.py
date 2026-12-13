@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from typing import Any, Self
 
-from flet_anim.actions import ActionRef, _file_actions
+from flet_anim.actions import ActionRef
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 from flet_anim.core.view import Callback, _emit
@@ -30,18 +30,13 @@ class Spine(ModelView):
         on_animation_change: Callback | None = None,
         **kwargs,
     ):
-        if action is not None:
-            if animation is not None:
-                raise TypeError("Specify action or animation, not both")
-            selected = _file_actions(src, kind="spine", family=family).resolve(action).motion
-            assert isinstance(selected, str)
-            animation = selected
         self._on_animation_change = on_animation_change
         if not 0 < fit <= 4:
             raise ValueError("fit must be in (0, 4]")
         super().__init__(
             "flet_anim.spine.renderer",
             src,
+            action=action,
             options={
                 "atlas": [str(Path(p).expanduser().resolve()) for p in atlas]
                 if isinstance(atlas, (tuple, list))

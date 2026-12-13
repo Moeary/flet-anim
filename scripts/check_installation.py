@@ -159,6 +159,48 @@ for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet
     assert importlib.util.find_spec(name) is None, name
 """,
     )
+    # Start with declarations only. The consumer has no SDK, atlas, texture
+    # files, Flet desktop client, example cache or editable checkout.
+    declarations = {
+        "character.model3.json": (
+            {
+                "FileReferences": {
+                    "Moc": "x.moc3",
+                    "Textures": ["x.png"],
+                    "Motions": {
+                        "": [{"File": "a.motion3.json"}],
+                        "反应": [{"File": "b.motion3.json"}],
+                    },
+                }
+            },
+            {"[0]": 0, "反应[0]": 1},
+        ),
+        "skeleton.json": (
+            {
+                "skeleton": {"spine": "4.2.40"},
+                "bones": [{"name": "root"}],
+                "animations": {"1": {}, "反应": {}},
+            },
+            {"1": 0, "反应": 1},
+        ),
+    }
+    for filename, (doc, lookup) in declarations.items():
+        path = work / filename
+        path.write_text(json.dumps(doc), encoding="utf8")
+        assert json.loads(run("-m", "flet_anim", "actions", path, "--format", "dict")) == lookup
+        run(
+            "-c",
+            BASE
+            + """
+model = anim.Model.load(sys.argv[1])
+actor = model.player(action=1)
+assert model.actions is actor.actions
+assert actor.play_action(0) == actor.actions[0]
+assert actor.renderer_pid is None and not anim.examples_dir().exists()
+""",
+            path,
+        )
+    print("Own Live2D and Spine declarations work without samples or extras", flush=True)
     assert doctor("gif", success=True)["status"] == "rendered"
     assert not (work / "cache").exists()
     status = json.loads(run("-m", "flet_anim", "examples", "list"))
