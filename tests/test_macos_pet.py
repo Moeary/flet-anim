@@ -476,18 +476,42 @@ async def test_auto_corner_is_read_before_zoom_without_an_initial_moved_event(mo
     )
     snapshots = [
         None,
-        replace(native(832, 546), height=160),
+        *[replace(native(832, 546), height=160)] * 6,
         native(728, 410),
         replace(native(728, 410), width=272, height=272),
     ]
     read = Mock(side_effect=snapshots)
     monkeypatch.setattr(_macos, "window_info", read)
     await pet.configure(scale=0.85)
-    assert [call.args[1] for call in read.call_args_list] == [
-        (192, 192),
-        (192, 192),
-        (192, 192),
-        (272, 272),
-    ]
+    assert [call.args[1] for call in read.call_args_list] == [(192, 192)] * 8 + [(272, 272)]
     assert (pet.settings.x, pet.settings.y) == (728, 410)
     assert pet.size == (272, 272)
+
+
+async def test_zoom_ignores_transient_frames_during_native_alignment(monkeypatch):
+    surface, _, _, _, _ = await client(monkeypatch)
+    surface._window_number = None
+    snapshots = [
+        replace(native(112, 84), height=160),
+        native(410, 245),
+        native(652, 401),
+        native(772, 478),
+        native(811, 503),
+        *[native(832, 516, number=1010)] * 3,
+        *[native(832, 516, number=1011)] * 6,
+    ]
+    read = Mock(side_effect=snapshots)
+    monkeypatch.setattr(_macos, "window_info", read)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    assert await surface.mac_corner() == (1024, 708)
+    assert surface._window_number == 1011
+    assert read.call_count == len(snapshots)
+
+
+async def test_continuous_auto_motion_does_not_save_a_bad_anchor(monkeypatch):
+    surface, _, _, _, _ = await client(monkeypatch)
+    frames = [native(i, 50) for i in range(100)]
+    monkeypatch.setattr(_macos, "window_info", Mock(side_effect=frames))
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    with pytest.raises(RuntimeError, match="stable automatic corner"):
+        await surface.mac_corner()

@@ -357,14 +357,34 @@ class FletWindow:
 
     async def mac_corner(self) -> Point:
         """Snapshot the outer edge of a pet automatically aligned by AppKit."""
+        # Flet's automatic alignment animates on macOS, unlike explicit
+        # setPosition. The first visible frame can be a long way from the
+        # actual corner. Sample only for the first automatic zoom.
         width, _ = self._options.size(self._logical)
-        for attempt in range(12):
+        previous = None
+        stable = 0
+        for attempt in range(50):
             if attempt:
                 await asyncio.sleep(0.04)
             info = await self._read_mac_window(self._options, settling=True)
-            if info is not None and info.width == width:
+            if (
+                info is None
+                or info.width != width
+                or (self._options.visible and (info.alpha <= 0 or info.onscreen is False))
+            ):
+                previous, stable = None, 0
+                continue
+            bounds = info.number, info.x, info.y, info.width, info.height
+            stable = stable + 1 if bounds == previous else 1
+            previous = bounds
+            if stable >= 6:
+                # This is the edge to preserve, not a size acknowledgement.
+                # Both the subsequent move and resize still require exact bounds.
+                self._window_number = info.number
                 return info.x + info.width, info.y + info.height
-        raise RuntimeError("WindowServer could not locate the auto-aligned companion")
+        raise RuntimeError(
+            f"WindowServer did not report a stable automatic corner. Last frame: {previous}"
+        )
 
     async def _confirm_mac_position(self, settings: PetSettings) -> PetSettings:
         """Read back native points, independent of the values just sent to Flet."""
