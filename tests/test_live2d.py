@@ -104,3 +104,45 @@ def test_no_mouth_parameter_fails_explicitly(tmp_path):
     engine.close()
     with pytest.raises(ValueError, match="Unknown lip sync"):
         Renderer(32, 32, src=src, sdk=sdk, lip_sync_ids=["missing"])
+
+
+def test_reaction_repeats_return_to_the_same_loop(tmp_path):
+    src = tmp_path / "reactions.model3.json"
+    src.write_text("{}")
+    sdk, m = make_sdk()
+    m.GetMotionGroups.return_value = {"Idle": 1, "Tap": 2}
+    engine = Renderer(160, 160, src=src, sdk=sdk, motion=("Idle", 0), loop=True)
+    try:
+        engine.command("one_shot", "Tap", 0, None)
+        engine.command("one_shot", "Tap", 1, None)
+        frame = engine.draw(0.03)
+        assert frame["return_to"] == ("Idle", 0) and frame["motion"] == ("Tap", 1)
+        with pytest.raises(ValueError):
+            engine.command("one_shot", "Tap", 0, ["Missing", 0])
+        assert engine.draw(0)["motion"] == ("Tap", 1)
+        m.IsMotionFinished.return_value = True
+        complete = engine.draw(0.25)
+        assert complete["motion_finished"] and complete["loops_crossed"] == 0
+        m.IsMotionFinished.return_value = False
+        resumed = engine.draw(0.12)
+        assert resumed["motion"] == ("Idle", 0) and resumed["loop"] and not resumed["return_to"]
+        engine.command("one_shot", "Tap", 0, ["Idle", 0])
+        engine.command("stop_motion")
+        assert not engine.draw(0.2)["motion"]
+    finally:
+        engine.close()
+
+
+def test_normalized_target_and_motion_names():
+    view = Live2D("actor.json", width=200, height=150, pixel_ratio=2)
+    assert not view.motions and not view.expressions
+    view._info = {"motions": {"Idle": 1, "Tap": 2}, "expressions": ["A", "B"]}
+    assert view.motions == (("Idle", 0), ("Tap", 0), ("Tap", 1))
+    assert view.expressions == ("A", "B")
+    view.look_at(0.25, 0.75)
+    view.look_at(0.5, 0.25)
+    assert view._take_commands() == [("drag", 200, 75)]
+    with pytest.raises(ValueError):
+        view.look_at(float("nan"), 0.5)
+    with pytest.raises(ValueError):
+        view.play_once("Tap", 1, then=("Idle", -1))

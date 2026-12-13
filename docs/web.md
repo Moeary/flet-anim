@@ -96,7 +96,7 @@ pixi run --locked web-build
 pixi run --locked web-preview
 ```
 
-第一条命令生成 `dist/FletAnim-Web-0.5.0.zip` 及旁边的 `.zip.sha256`。第二条校验压缩包并在 `http://127.0.0.1:8551/` 提供临时静态服务。也可以解压后在含 `index.html` 的目录执行 `python -m http.server 8551 --bind 127.0.0.1`。需要 HTTP 加载资源，直接打开本地 HTML 文件不适用。首次加载后，当前页面可断网继续使用。未承诺关闭标签后离线重新打开。
+第一条命令生成 `dist/FletAnim-Web-0.6.0.zip` 及旁边的 `.zip.sha256`。第二条校验压缩包并在 `http://127.0.0.1:8551/` 提供临时静态服务。也可以解压后在含 `index.html` 的目录执行 `python -m http.server 8551 --bind 127.0.0.1`。需要 HTTP 加载资源，直接打开本地 HTML 文件不适用。首次加载后，当前页面可断网继续使用。未承诺关闭标签后离线重新打开。
 
 ![静态页面离线定位并查看骨骼属性](web-static.png)
 

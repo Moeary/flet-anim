@@ -28,6 +28,7 @@ async def wait_for(studio, check):
 
 async def main(page):
     global success
+    studio = None
     page.window.skip_task_bar = True
     page.window.opacity = 0
     page.window.visible = False
@@ -125,14 +126,15 @@ async def main(page):
         studio.load(SAMPLE)
         await wait_for(studio, lambda: studio.current.frames_rendered >= 5)
         assert old.renderer_pid is None
-        page.controls.clear()
-        page.update()
-        await asyncio.sleep(0.5)
+        await studio.pets.shutdown()
         success = True
     except Exception:
         traceback.print_exc()
     finally:
-        await page.window.destroy()
+        if studio is not None:
+            await studio.pets.close_window()
+        else:
+            await page.window.destroy()
 
 
 if __name__ == "__main__":

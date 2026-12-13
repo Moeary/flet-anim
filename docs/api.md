@@ -1,10 +1,12 @@
-# FletAnim 0.5 API
+# FletAnim 0.6 API
 
-[模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md) · [网页适配](web.md)
+[桌宠与模型目录](pets.md) · [模型结构、图层与骨骼](inspection.md) · [安装与迁移](installation.md) · [网页适配](web.md)
 
 `import flet_anim as anim` 是所有控件的公共入口。桌面和动态网页由 Python 所在的主机读取文件。Pyodide 使用构建时放入应用的文件。播放器不接受任意 URL。传入文件路径时应选择可信素材。界面层按需启动后台渲染，只有调用构造函数不会启动渲染进程。
 
 网页项目可用 `anim.run_web(main)` 启动本机服务，或通过 `anim.web_app(main)` 返回可挂载的 ASGI 应用。两者按需加载 `flet[web]`，详见[网页指南](web.md)。
+
+本地桌面应用可用 `await anim.summon(path)` 直接召唤，或把已挂载的 `Spine`、`Live2D` 复制为独立桌宠。`anim.find_models(folder)` 只扫描模型入口。两个模型控件和它们的会话都支持 `await hit_test(x, y)`，以渲染帧左上角为原点查询上一次绘制的位置，不推进时钟，也不触发点击事件。详见[桌宠与互动](pets.md)。
 
 ## 选择播放器
 

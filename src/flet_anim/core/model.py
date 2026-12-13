@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import math
+from copy import deepcopy
 from typing import Any, Self
 
 from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part
@@ -39,10 +41,10 @@ class ModelSession(RenderSession):
         self._drawn = True
         return result
 
-    async def _query(self, kind: str, layer: str | None = None) -> dict[str, Any]:
+    async def _query(self, kind: str, **parameters: Any) -> dict[str, Any]:
         if not self._drawn:
             raise RenderError("Render a frame before querying its geometry")
-        payload = json.dumps({"query": kind, "layer": layer}).encode()
+        payload = json.dumps({"query": kind, **parameters}, allow_nan=False).encode()
         # Once the request is sent, its reply belongs to this transaction.
         # A cancelled inspector must never leave it for the next frame or
         # shut down playback. Queued callers may still cancel before sending.
@@ -79,7 +81,15 @@ class ModelSession(RenderSession):
         """Read one layer's current projected vertices and triangles."""
         if not isinstance(layer, str) or not layer:
             raise ValueError("Provide a non-empty layer ID")
-        return LayerMesh.from_dict(await self._query("mesh", layer))
+        return LayerMesh.from_dict(await self._query("mesh", layer=layer))
+
+    async def hit_test(self, x: float, y: float) -> dict[str, Any]:
+        """Query a rendered pixel without advancing playback or emitting an on_hit event."""
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (x, y)) or not (
+            0 <= x < self.width and 0 <= y < self.height
+        ):
+            raise ValueError("Expected coordinates inside the rendered frame")
+        return await self._query("hit", x=x, y=y)
 
 
 class ModelView(AnimationView):
@@ -87,6 +97,18 @@ class ModelView(AnimationView):
 
     def session(self, *, timeout: float = 30) -> ModelSession:
         return ModelSession(self._module, self._options, *self._size, timeout=timeout)
+
+    def _clone_options(self) -> dict[str, Any]:
+        return dict(
+            deepcopy(self._options),
+            width=self.width,
+            height=self.height,
+            pixel_ratio=self._pixel_ratio,
+            fps=self.fps,
+            speed=self.speed,
+            mouse_tracking=self._tracking,
+            autoplay=not self.paused,
+        )
 
     def _current_model(self) -> ModelSession:
         if not isinstance(self._active_session, ModelSession) or not self.frames_rendered:
@@ -140,6 +162,10 @@ class ModelView(AnimationView):
         if identifier is not None and (not isinstance(identifier, str) or not identifier):
             raise ValueError("Provide a non-empty layer ID or None")
         self._send("highlight", identifier, key="highlight")
+
+    async def hit_test(self, x: float, y: float) -> dict[str, Any]:
+        """Inspect this player's latest pose in framebuffer pixels, origin at top left."""
+        return await self._current_model().hit_test(x, y)
 
     async def get_pose(self) -> ModelPose:
         return await self._current_model().get_pose()

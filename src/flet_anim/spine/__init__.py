@@ -2,6 +2,7 @@
 
 import math
 from pathlib import Path
+from typing import Any, Self
 
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
@@ -49,6 +50,15 @@ class Spine(ModelView):
             **kwargs,
         )
 
+    def clone(self, **overrides: Any) -> Self:
+        """New, unmounted player with the same source, current track and skin, no callbacks."""
+        options = self._clone_options()
+        state = self.state
+        if state:
+            options.update(animation=state.get("animation"), skin=state.get("skin"), loop=self.loop)
+        options.update(overrides)
+        return type(self)(**options)
+
     @staticmethod
     def _mix_time(seconds):
         if not math.isfinite(seconds) or not 0 <= seconds <= 3600:
@@ -61,6 +71,22 @@ class Spine(ModelView):
             self._send("animation", name, loop, self._mix_time(mix))
         else:
             self._send("animation", name, loop)
+
+    @property
+    def animations(self) -> tuple[str, ...]:
+        """Available animation names after the first frame."""
+        return tuple(self._info.get("animations", ()))
+
+    @property
+    def skins(self) -> tuple[str, ...]:
+        return tuple(self._info.get("skins", ()))
+
+    def play_once(self, name: str, *, then: str | None = None, mix: float = 0.12) -> None:
+        """Play a reaction, then loop the specified or previously looping animation."""
+        if not name or (then is not None and not then):
+            raise ValueError("Provide non-empty animation names")
+        self._send("one_shot", name, then, self._mix_time(mix))
+        self.resume()
 
     def queue_animation(self, name: str, *, loop: bool = False, mix: float = 0.0) -> None:
         """Start the next animation at the end of the current cycle, with optional overlap."""

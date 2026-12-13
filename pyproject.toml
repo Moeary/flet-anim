@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flet-anim"
-version = "0.5.0"
+version = "0.6.0"
 description = "Interactive Live2D, Spine, sprite sheet and animated image players for Flet."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -66,7 +66,7 @@ files = ["src/flet_anim"]
 
 # These optional upstream packages do not ship importable typing metadata.
 [[tool.mypy.overrides]]
-module = ["OpenGL.*", "live2d", "glfw", "rlottie_python.*", "flet_desktop.extensions"]
+module = ["OpenGL.*", "live2d", "glfw", "rlottie_python.*", "flet_desktop", "flet_desktop.extensions"]
 ignore_missing_imports = true
 
 [tool.ruff]

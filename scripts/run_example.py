@@ -59,6 +59,24 @@ async def main(page: ft.Page):
             passed = True
             print("ModelInspector example OK", path.name, flush=True)
             return
+        if kind == "pet":
+            from flet_anim.pet import _active
+
+            assert isinstance(view, anim.Spine)
+            await first.on_click(None)
+            try:
+                assert len(_active) == 1
+                pet = next(iter(_active))
+                assert pet.player is not view and pet.player.renderer_pid != view.renderer_pid
+                assert pet.visible and pet.player.frames_rendered >= 1
+                await first.on_click(None)
+                assert len(_active) == 1
+            finally:
+                await second.on_click(None)
+            assert view.mounted and not _active and pet.closed
+            passed = True
+            print("Desktop pet example OK", path.name, flush=True)
+            return
         first.on_click(None)
         pose = await view.flush()
         if kind == "gif":

@@ -34,7 +34,7 @@ def main():
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
-        for mode in ("FLET_ANIM_SMOKE", "FLET_ANIM_GALLERY_CHECK"):
+        for mode in ("FLET_ANIM_SMOKE", "FLET_ANIM_PET_CHECK", "FLET_ANIM_GALLERY_CHECK"):
             report = home / (mode + ".txt")
             subprocess.run(
                 [exe],
@@ -48,9 +48,9 @@ def main():
                 raise RuntimeError(f"No completion report for {mode}")
             result = report.read_text(encoding="utf-8")
             print(mode, result, flush=True)
-            if mode == "FLET_ANIM_SMOKE":
+            if mode != "FLET_ANIM_GALLERY_CHECK":
                 if result != "PASS":
-                    raise RuntimeError("Desktop mount test failed")
+                    raise RuntimeError(f"{mode} failed")
             else:
                 values = json.loads(result)
                 expected = (

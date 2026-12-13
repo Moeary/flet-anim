@@ -2,6 +2,7 @@
 
 from .aseprite import Aseprite
 from .capabilities import BackendCheck, available, check_backend
+from .catalog import ModelFile, find_models
 from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession, Session
 from .core.model import ModelSession, ModelView
 from .diagnostics import probe
@@ -12,6 +13,7 @@ from .inspection import inspect_model
 from .inspector import ModelInspector
 from .live2d import Live2D
 from .lottie import Lottie
+from .pet import DesktopPet, PetMode, PetSettings, summon
 from .player import Player, detect
 from .rive import Rive
 from .samples import sample
@@ -31,7 +33,7 @@ from .structure import (
 )
 from .web import run_web, web_app
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 __all__ = [
     "AnimatedImage",
     "AnimationEvent",
@@ -41,6 +43,7 @@ __all__ = [
     "Bone",
     "BonePose",
     "BackendCheck",
+    "DesktopPet",
     "DragonBones",
     "Frame",
     "Gif",
@@ -49,6 +52,7 @@ __all__ = [
     "LayerMesh",
     "LayerPose",
     "Live2D",
+    "ModelFile",
     "ModelInspector",
     "ModelPose",
     "ModelSession",
@@ -57,6 +61,8 @@ __all__ = [
     "Parameter",
     "Part",
     "Lottie",
+    "PetMode",
+    "PetSettings",
     "Player",
     "RenderError",
     "RenderSession",
@@ -71,7 +77,9 @@ __all__ = [
     "detect",
     "run_web",
     "sample",
+    "summon",
     "web_app",
     "export_animation",
+    "find_models",
     "inspect_model",
 ]

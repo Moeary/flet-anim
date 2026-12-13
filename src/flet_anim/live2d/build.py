@@ -138,7 +138,7 @@ def build(cache: Path, offline: bool, jobs: int) -> Path:
         for name in ("Config.cmake", "VersionCheck.cmake"):
             shutil.copy2(fetch(cache, name, offline), root / "cmake" / name)
         configure_sources(root)
-        flags = []
+        flags: list[str] = []
         if sys.platform == "darwin":
             flags.append("-DCMAKE_SHARED_LINKER_FLAGS=-undefined dynamic_lookup")
         subprocess.run(

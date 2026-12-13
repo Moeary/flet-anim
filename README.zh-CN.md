@@ -1,8 +1,8 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.5.0 本地预览版**，尚未发布到 PyPI。
+一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.6.0 本地预览版**，尚未发布到 PyPI。
 
-[安装与迁移](docs/installation.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
+[安装与迁移](docs/installation.md) · [透明桌宠](docs/pets.md) · [模型结构](docs/inspection.md) · [网页适配](docs/web.md) · [API 与格式边界](docs/api.md) · [平台说明](docs/platforms.md) · [验证记录](docs/verification.md) · [调研](docs/comparison.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
 ![在 Studio 中选中 Lumi 的骨骼](docs/inspector.png)
 
@@ -36,6 +36,19 @@ if __name__ == "__main__":
 ```
 
 基础包同时提供 APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。轻量控件无需安装 NumPy、OpenGL 或模型 SDK。所有平台都请保留主模块保护，原生播放器使用独立进程。只打开可信的本地素材。
+
+## 召唤透明桌宠
+
+运行 `pixi run --locked pet` 打开 Flet 控制面板，也可以在 Studio 顶部点爪印图标。打开本地模型后点击「召唤到桌面」，切换预览不会收回已召唤的角色。下方控制栏可选中不同实例、找回穿透或移出屏幕的角色、临时隐藏和全部收回。
+
+![Flet 主界面与两只独立的 Lumi 桌宠](docs/pets.png)
+
+在异步事件里调用 `pet = await anim.summon(actor)`。已挂载的 Spine 或 Live2D 控件会复制出独立实例，也可直接传入本地路径。用 `await pet.close()` 收回。详见[可运行示例、窗口模式和平台限制](docs/pets.md)。
+
+```bash
+pixi run --locked summon --sample gif
+python -m flet_anim models ./models
+```
 
 ## 在浏览器里试用
 

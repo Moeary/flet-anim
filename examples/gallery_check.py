@@ -81,6 +81,7 @@ async def _check_inspector(app, control, path):
 async def main(page):
     global success
     report = {}
+    app = None
     try:
         page.window.opacity = 0
         page.window.visible = False
@@ -157,10 +158,10 @@ async def main(page):
             Path(os.environ["FLET_ANIM_GALLERY_CHECK"]).write_text(
                 json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
             )
-        page.controls.clear()
-        page.update()
-        await asyncio.sleep(0.6)
-        await page.window.destroy()
+        if app is not None:
+            await app.pets.close_window()
+        else:
+            await page.window.destroy()
 
 
 if __name__ == "__main__":

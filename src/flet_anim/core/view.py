@@ -13,7 +13,7 @@ from concurrent.futures import Future
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, Literal, TypeAlias, TypeVar
+from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 
 import flet as ft
 from PIL import Image
@@ -89,6 +89,16 @@ class _FrameImage(ft.RawImage):
         super().will_unmount()
 
 
+class _FrameOutput(Protocol):
+    """An independent local window can own the same player and playback loop."""
+
+    loop: asyncio.AbstractEventLoop
+    showing: asyncio.Event
+
+    async def present(self, frame: Frame) -> None: ...
+    def playback_ended(self, error: str | None) -> None: ...
+
+
 class AnimationView(ft.Container):
     """Fixed-resolution RawImage. Native resources are acquired only while mounted."""
 
@@ -118,6 +128,7 @@ class AnimationView(ft.Container):
         if not math.isfinite(pixel_ratio) or pixel_ratio <= 0:
             raise ValueError("pixel_ratio must be positive")
         self._size = frame_size(round(width * pixel_ratio), round(height * pixel_ratio))
+        self._pixel_ratio = pixel_ratio
         if web_format not in ("png", "webp"):
             raise ValueError("web_format must be 'png' or 'webp'")
         self._web_format = web_format
@@ -136,6 +147,8 @@ class AnimationView(ft.Container):
         self._task: Future[Any] | None = None
         self._generation = 0
         self._mounted = False
+        self._output: _FrameOutput | None = None
+        self._tracking = mouse_tracking
         self._remote = False
         self._web_connection: object | None = None
         self._suspended = False
@@ -181,7 +194,7 @@ class AnimationView(ft.Container):
 
     @property
     def mounted(self) -> bool:
-        return self._mounted
+        return self._mounted or self._output is not None
 
     @property
     def web_format(self) -> Literal["png", "webp"]:
@@ -413,7 +426,22 @@ class AnimationView(ft.Container):
         """Create a separate session for testing or offscreen rendering."""
         return RenderSession(self._module, self._options, *self._size, timeout=timeout)
 
+    def _attach_output(self, output: _FrameOutput) -> None:
+        if self.mounted:
+            raise RuntimeError(
+                "This player already has a host. Pass a new player or the file path."
+            )
+        self._output = output
+        self._start()
+
+    def _detach_output(self, output: _FrameOutput) -> None:
+        if self._output is output:
+            self._output = None
+            self._release_view()
+
     def did_mount(self) -> None:
+        if self._output is not None:
+            raise RuntimeError("Close the desktop pet before adding its player to a page")
         super().did_mount()
         self._mounted = True
         self._remote = self.page.web and not getattr(
@@ -507,8 +535,10 @@ class AnimationView(ft.Container):
 
     async def wait_closed(self, *, timeout: float = 30) -> None:
         """After removal from a page, await the release of this view's renderer."""
-        if self._mounted:
-            raise RuntimeError("Remove the player from its page before waiting for close")
+        if self.mounted:
+            raise RuntimeError(
+                "Remove the player from its page or close its pet before waiting for close"
+            )
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be finite and positive")
         if self._render_task is asyncio.current_task():
@@ -545,7 +575,12 @@ class AnimationView(ft.Container):
         self._state = {}
         if self._view_transform:
             self.set_view(*self._view_transform)
-        self._task = self.page.run_task(self._run, self._generation)
+        if self._output is not None:
+            self._task = asyncio.run_coroutine_threadsafe(
+                self._run(self._generation), self._output.loop
+            )
+        else:
+            self._task = self.page.run_task(self._run, self._generation)
 
     def reload(self, src: str | Path | None = None) -> None:
         """Retry or replace the source. Creation options are reused."""
@@ -553,7 +588,7 @@ class AnimationView(ft.Container):
         self._take_commands()
         if src is not None:
             self._options["src"] = str(Path(src).expanduser().resolve())
-        if self._mounted:
+        if self.mounted:
             self._start()
 
     async def _dispatch(self, kind, data):
@@ -572,7 +607,11 @@ class AnimationView(ft.Container):
     async def _run(self, generation: int) -> None:
         async with self._lifecycle:
             if not self._remote:
-                await self._playback(generation)
+                try:
+                    await self._playback(generation)
+                finally:
+                    if self._output is not None and generation == self._generation:
+                        self._output.playback_ended(self._error)
                 return
             watcher = asyncio.create_task(self._watch_connection(generation))
             try:
@@ -582,6 +621,9 @@ class AnimationView(ft.Container):
                 await asyncio.gather(watcher, return_exceptions=True)
 
     async def _present(self, frame: Frame) -> None:
+        if self._output is not None:
+            await self._output.present(frame)
+            return
         image = self._image
         if self._remote:
             # Flet sends premultiplied translucent RGBA uncompressed over
@@ -614,6 +656,17 @@ class AnimationView(ft.Container):
                     if not self.visible:
                         self._reset_clock = True
                         await asyncio.sleep(0.08)
+                        continue
+                    if self._output is not None and not self._output.showing.is_set():
+                        self._reset_clock = True
+                        await self._output.showing.wait()
+                        continue
+                    # A minimized desktop can still report app_visible=True.
+                    # Only the page's own preview should park. An external pet
+                    # has a separate window and its own visibility event.
+                    if self._mounted and not self.page.web and self.page.window.minimized:
+                        self._reset_clock = True
+                        await asyncio.sleep(0.15)
                         continue
                     if self._mounted and not self.page.app_visible:
                         self._reset_clock = True

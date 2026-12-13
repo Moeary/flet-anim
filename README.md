@@ -2,13 +2,13 @@
 
 FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps and Python-backed websites. Static Pyodide pages can play lightweight formats and pre-rendered previews.
 
-[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Model inspection](docs/inspection.md) · [Web](docs/web.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
+[简体中文](README.zh-CN.md) · [API](docs/api.md) · [Desktop pets](docs/pets.md) · [Model inspection](docs/inspection.md) · [Web](docs/web.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
 
 ![FletAnim Studio inspecting the original Lumi skeleton](docs/inspector.png)
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.5.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
+Use a new CPython 3.11–3.14 environment. This is the **0.6.0 local preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
 
 ```sh
 python -m pip install . "flet[desktop]==1.1.4"
@@ -36,6 +36,19 @@ if __name__ == "__main__":
 ```
 
 Use the guarded entry point on all platforms. Native players launch isolated worker processes and transfer premultiplied RGBA frames through shared memory to Flet's RawImage. Only load trusted local files. Worker processes do not sandbox file access.
+
+## Summon a desktop pet
+
+Run `pixi run --locked pet` for the Flet controller. On Windows, the default pet uses a non-activating layered window with per-pixel transparency. Linux and macOS use a separate local Flet client. See [examples, interaction and platform limits](docs/pets.md).
+
+![Two separate desktop pets alongside Studio](docs/pets.png)
+
+Inside an async Flet handler, `pet = await anim.summon(actor)` opens an independent copy of a mounted Spine or Live2D control. You can also pass a trusted model path. Right-click to dismiss or call `await pet.close()`. The built-in GIF needs no model SDK.
+
+```sh
+pixi run --locked summon --sample gif
+python -m flet_anim models ./models
+```
 
 ## Try it in a browser
 
@@ -76,7 +89,7 @@ python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
 ```
 
-For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.5.0" "flet-anim-spine-runtime==0.5.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
+For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.6.0" "flet-anim-spine-runtime==0.6.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact.
 
 ```python
 import flet as ft

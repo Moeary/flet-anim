@@ -37,11 +37,12 @@ def main():
     )
     source = stage / "src"
     source.mkdir(parents=True, exist_ok=True)
-    for name in ("studio.py", "gallery_check.py"):
+    for name in ("studio.py", "pet_panel.py", "gallery_check.py"):
         shutil.copy2(ROOT / "examples" / name, source / name)
     (source / "assets").mkdir(exist_ok=True)
     shutil.copy2(ROOT / "examples/icon.png", source / "assets/icon.png")
-    shutil.copy2(ROOT / "scripts/desktop_smoke.py", source / "desktop_smoke.py")
+    for name in ("desktop_smoke.py", "check_pet.py"):
+        shutil.copy2(ROOT / "scripts" / name, source / name)
     (source / "main.py").write_text(
         """import os
 from pathlib import Path
@@ -57,13 +58,18 @@ if __name__ == "__main__":
     if os.getenv("FLET_ANIM_GALLERY_CHECK"):
         from gallery_check import main as verify
         ft.run(verify)
-    elif os.getenv("FLET_ANIM_SMOKE"):
-        import desktop_smoke
+    elif os.getenv("FLET_ANIM_SMOKE") or os.getenv("FLET_ANIM_PET_CHECK"):
+        if os.getenv("FLET_ANIM_PET_CHECK"):
+            import check_pet as checks
+            report=os.environ["FLET_ANIM_PET_CHECK"]
+        else:
+            import desktop_smoke as checks
+            report=os.environ["FLET_ANIM_SMOKE"]
         async def test(page):
             try:
-                await desktop_smoke.main(page)
+                await checks.main(page)
             finally:
-                Path(os.environ["FLET_ANIM_SMOKE"]).write_text("PASS" if desktop_smoke.success else "FAIL")
+                Path(report).write_text("PASS" if checks.success else "FAIL")
         ft.run(test)
     else:
         ft.run(main)

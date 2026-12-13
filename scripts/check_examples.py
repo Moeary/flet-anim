@@ -35,7 +35,7 @@ def check(work: Path):
     web = [
         Path(shutil.copy2(ROOT / "examples" / name, work)) for name in ("web.py", "static_web.py")
     ]
-    for document in ("api", "installation", "inspection", "web"):
+    for document in ("api", "installation", "inspection", "pets", "web"):
         text = (ROOT / "docs" / f"{document}.md").read_text(encoding="utf8")
         for idx, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)):
             path = work / f"doc_{document}_{idx}.py"
@@ -83,7 +83,12 @@ def check(work: Path):
     )
     for script in snippets:
         if "ft.run(main)" in script.read_text("utf8"):
-            run(python, runner, script, "inspector")
+            run(
+                python,
+                runner,
+                script,
+                "pet" if script.name.startswith("doc_pets_") else "inspector",
+            )
         else:
             run(python, script)
         print("Documentation example OK", script.name, flush=True)

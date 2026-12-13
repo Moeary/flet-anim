@@ -200,6 +200,25 @@ class Renderer:
         if name == "animation":
             self._switch(*args)
             self.pending.clear()
+        elif name == "one_shot":
+            animation, resume, mix = args
+            if resume is None:
+                # Repeated reactions still return to the original idle track.
+                resume = (
+                    self.animation
+                    if self.loop
+                    else next((item[0] for item in self.pending if item[1]), None)
+                )
+            for key in (animation, resume):
+                if key is not None and key not in self.skeleton.animations:
+                    raise ValueError(f"Unknown animation: {key}")
+            if not math.isfinite(mix) or not 0 <= mix <= 3600:
+                raise ValueError("Invalid mix duration")
+            blend = min(mix, self.skeleton.animations[animation] / 2)
+            self._switch(animation, False, blend)
+            self.pending.clear()
+            if resume is not None:
+                self.pending.append((resume, True, blend))
         elif name == "queue":
             animation, loop, mix = args
             if animation not in self.skeleton.animations:

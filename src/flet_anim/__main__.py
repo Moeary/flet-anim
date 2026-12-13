@@ -106,6 +106,55 @@ def _inventory(args, source: Path) -> None:
     print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
 
 
+async def _pet(args):
+    import asyncio
+
+    from . import available, detect, summon
+
+    default = "spine" if available("spine", family="4.2") else "aseprite"
+    src = args.src or sample(args.sample or default)
+    kind = detect(src) if args.kind == "auto" else args.kind
+    player_options: dict = {}
+    if kind == "spine":
+        player_options.update(atlas=args.atlas, animation=args.animation, skin=args.skin)
+    elif any((args.skin, args.animation, args.atlas)):
+        raise ValueError("--skin, --animation and --atlas apply to Spine")
+    if args.motion:
+        if kind != "live2d":
+            raise ValueError("--motion applies to Live2D")
+        player_options.update(motion=(args.motion[0], int(args.motion[1])), loop=True)
+    if args.seconds is not None and not (math.isfinite(args.seconds) and args.seconds > 0):
+        raise ValueError("--seconds must be finite and positive")
+    x, y = args.position or (None, None)
+    async with await summon(
+        src,
+        kind=kind,
+        width=args.size,
+        height=args.size,
+        fps=args.fps,
+        mode=args.mode,
+        backend=args.backend,
+        scale=args.scale,
+        opacity=args.opacity,
+        x=x,
+        y=y,
+        mirror=args.mirror,
+        click_through=args.click_through,
+        draggable=not args.lock,
+        **player_options,
+    ) as pet:
+        print(
+            f"Pet ready ({pet.backend}, {pet.settings.mode}). Right-click or Ctrl+C to dismiss.",
+            flush=True,
+        )
+        try:
+            await asyncio.wait_for(pet.wait_closed(), args.seconds)
+        except TimeoutError:
+            return
+        if pet.last_error:
+            raise RuntimeError(pet.last_error)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="flet-anim", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -135,12 +184,34 @@ def main():
         return build_live2d(sys.argv[2:])
     commands.add_parser("build-live2d", help="Build a local compatibility SDK on macOS or Linux")
     commands.add_parser("samples", help="List included example files")
-    for name in ("play", "inspect"):
+    models = commands.add_parser("models", help="List local Live2D and Spine entry points")
+    models.add_argument("folder", type=Path)
+    models.add_argument("--shallow", action="store_true")
+    for name in ("play", "inspect", "pet"):
         cmd = commands.add_parser(name)
         cmd.add_argument("src", type=Path, nargs="?")
         cmd.add_argument("--sample", choices=list(SAMPLES))
         cmd.add_argument("--atlas", type=Path)
         cmd.add_argument("--kind", default="auto")
+        if name == "pet":
+            cmd.add_argument(
+                "--mode", choices=("floating", "desktop", "compatible", "panel"), default="floating"
+            )
+            cmd.add_argument("--backend", choices=("auto", "win32", "flet"), default="auto")
+            cmd.add_argument("--position", nargs=2, metavar=("X", "Y"), type=int)
+            cmd.add_argument("--size", type=int, default=320)
+            cmd.add_argument("--fps", type=float, default=30)
+            cmd.add_argument("--scale", type=float, default=1)
+            cmd.add_argument("--opacity", type=float, default=1)
+            cmd.add_argument("--click-through", action="store_true")
+            cmd.add_argument("--lock", action="store_true", help="Lock dragging")
+            cmd.add_argument("--mirror", action="store_true")
+            cmd.add_argument("--animation", help="Initial Spine animation")
+            cmd.add_argument("--skin", help="Initial Spine skin")
+            cmd.add_argument("--motion", nargs=2, metavar=("GROUP", "INDEX"))
+            cmd.add_argument(
+                "--seconds", type=float, help="Dismiss automatically after this interval"
+            )
         if name == "inspect":
             cmd.add_argument(
                 "--structure", action="store_true", help="Read setup data without OpenGL"
@@ -163,6 +234,25 @@ def main():
         return build(sys.argv[2:])
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
+    if args.cmd == "models":
+        from . import find_models
+
+        try:
+            files = find_models(args.folder, recursive=not args.shallow)
+        except OSError as exc:
+            parser.error(str(exc))
+        print(json.dumps([asdict(m) for m in files], default=str, indent=2))
+        return
+    if args.cmd == "pet":
+        import asyncio
+
+        try:
+            asyncio.run(_pet(args))
+        except KeyboardInterrupt:
+            return
+        except (ValueError, RuntimeError, OSError, TypeError) as exc:
+            parser.exit(1, f"Could not summon desktop pet: {exc or type(exc).__name__}\n")
+        return
     if args.cmd == "doctor":
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             diag.error("--timeout must be finite and positive")

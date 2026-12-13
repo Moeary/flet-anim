@@ -71,12 +71,15 @@ class Renderer:
         self.model = sdk.Model()
         self.parameters = {}
         self.lip_sync = None
+        self.auto_blink = bool(auto_blink)
+        self.auto_breath = bool(auto_breath)
         self.iterations = 0
         self.opacities = {}
         self._hidden: set[int] = set()
         self.events = []
         self.playing = False
         self.repeat = None
+        self.return_to: tuple[str, int] | None = None
         self.motion = None
         self.elapsed = 0.0
         try:
@@ -127,7 +130,18 @@ class Renderer:
 
     def command(self, name, *args):
         m = self.model
-        if name == "motion":
+        if name == "one_shot":
+            group, index, resume = args
+            if resume is None:
+                resume = self.return_to or self.repeat
+            if resume is not None:
+                idle, num = resume
+                if type(num) is not int or not 0 <= num < self.info["motions"].get(idle, 0):
+                    raise ValueError(f"Unknown motion {idle!r}[{num}]")
+            self.command("motion", group, index, False)
+            if resume is not None:
+                self.return_to = (idle, num)
+        elif name == "motion":
             group, index, loop = args
             if type(index) is not int or not 0 <= index < self.info["motions"].get(group, 0):
                 raise ValueError(f"Unknown motion {group!r}[{index}]")
@@ -138,6 +152,7 @@ class Renderer:
             self.playing = True
             self.motion = (group, index, loop)
             self.elapsed = 0.0
+            self.return_to = None
             self.repeat = (group, index) if loop else None
         elif name == "restart":
             m.StopAllMotions()
@@ -184,6 +199,7 @@ class Renderer:
             self._end_motion("stopped")
             self.motion = None
             self.repeat = None
+            self.return_to = None
             m.StopAllMotions()
         elif name == "expression":
             value, *duration = args
@@ -228,8 +244,10 @@ class Renderer:
             m.SetOffset(x, y)
         elif name == "blink":
             m.SetAutoBlink(bool(args[0]))
+            self.auto_blink = bool(args[0])
         elif name == "breath":
             m.SetAutoBreath(bool(args[0]))
+            self.auto_breath = bool(args[0])
         else:
             raise ValueError(f"Unknown Live2D command: {name}")
 
@@ -290,7 +308,9 @@ class Renderer:
 
     def draw(self, delta):
         m = self.model
-        if self.repeat and not self.playing:
+        if self.return_to and not self.playing:
+            self.command("motion", *self.return_to, True)
+        elif self.repeat and not self.playing:
             count = self.iterations
             self.command("motion", *self.repeat, True)
             self.iterations = count
@@ -320,6 +340,9 @@ class Renderer:
         return {
             "time": self.elapsed,
             "motion_finished": finished,
+            "auto_blink": self.auto_blink,
+            "auto_breath": self.auto_breath,
+            "return_to": self.return_to,
             "iterations": self.iterations,
             "loops_crossed": crossed,
             "parameters": pose,

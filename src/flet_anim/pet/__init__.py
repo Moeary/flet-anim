@@ -1,0 +1,437 @@
+"""Manage independent desktop animation windows from the host application's loop."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import logging
+import math
+import sys
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Generic, Self, TypeVar, Unpack, overload
+
+import flet as ft
+
+from ..core.session import Frame, finish_cleanup
+from ..core.view import AnimationView
+from ..live2d import Live2D
+from ..player import Player
+from ..spine import Spine
+from ._window import Backend, Changes, Notify, PetMode, PetSettings, Point, Surface, model_point
+
+__all__ = ["DesktopPet", "PetMode", "PetSettings", "summon"]
+
+log = logging.getLogger(__name__)
+T = TypeVar("T", bound=AnimationView)
+Closed = Callable[["DesktopPet[Any]"], None | Awaitable[None]]
+_active: set[DesktopPet[Any]] = set()
+
+
+def _surface(backend: Backend, logical: Point, notify: Notify) -> Surface:
+    if backend not in ("auto", "win32", "flet"):
+        raise ValueError("backend must be 'auto', 'win32' or 'flet'")
+    if backend == "win32" or (backend == "auto" and sys.platform == "win32"):
+        if sys.platform != "win32":
+            raise RuntimeError("The win32 desktop pet backend requires Windows")
+        from ._win32 import LayeredWindow
+
+        return LayeredWindow(logical, notify)
+    from ._flet import FletWindow
+
+    return FletWindow(logical, notify)
+
+
+class DesktopPet(Generic[T]):
+    """A live player with a separately positioned desktop window. Use summon() to open it."""
+
+    def __init__(
+        self,
+        player: T,
+        settings: PetSettings,
+        backend: Backend,
+        owner: ft.Page | None,
+        on_close: Closed | None,
+    ):
+        self.player = player
+        self.loop = asyncio.get_running_loop()
+        self.showing = asyncio.Event()
+        self._closing = asyncio.Event()
+        self._closed = asyncio.Event()
+        self._owner = owner
+        self._on_close = on_close
+        self._settings = settings
+        self._logical = (
+            round(player.width or player._size[0]),
+            round(player.height or player._size[1]),
+        )
+        settings.size(self._logical)
+        self._surface = _surface(backend, self._logical, self._post)
+        self._lock = asyncio.Lock()
+        self._error: str | None = None
+        self._lifetime: asyncio.Task[None] | None = None
+        self._scroll: asyncio.Task[None] | None = None
+        self._steps = 0
+
+    @property
+    def settings(self) -> PetSettings:
+        """An immutable snapshot including the latest known desktop coordinates."""
+        return self._settings
+
+    @property
+    def backend(self) -> str:
+        return self._surface.name
+
+    @property
+    def size(self) -> Point:
+        return self._settings.size(self._logical)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
+    @property
+    def visible(self) -> bool:
+        return self.showing.is_set() and not self._closing.is_set()
+
+    @property
+    def last_error(self) -> str | None:
+        return self._error if self.closed else self._error or self.player.last_error
+
+    async def _open(self, timeout: float) -> None:
+        try:
+            async with asyncio.timeout(timeout):
+                self._settings = await self._surface.open(self._settings)
+                if self._closing.is_set():
+                    raise RuntimeError("Desktop window closed while starting")
+                self.showing.set()
+                self.player._attach_output(self)
+                _active.add(self)
+                self._lifetime = asyncio.create_task(self._watch(), name="flet-anim-pet")
+                await self.player.flush(timeout=timeout)
+                if self._closing.is_set():
+                    raise RuntimeError(self.last_error or "Desktop window closed while starting")
+        except BaseException:
+            self._closing.set()
+            if self._lifetime is None:
+                await finish_cleanup(asyncio.create_task(self._dispose()))
+            else:
+                await self._closed.wait()
+            raise
+
+    async def _watch(self) -> None:
+        try:
+            while not self._closing.is_set():
+                if self._owner is None:
+                    await self._closing.wait()
+                    break
+                try:
+                    session = self._owner.session
+                    connection = session.connection
+                    if connection is None or getattr(connection, "session", session) is not session:
+                        break
+                except RuntimeError:
+                    break
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(self._closing.wait(), 0.5)
+        finally:
+            self._closing.set()
+            await finish_cleanup(asyncio.create_task(self._dispose()))
+
+    async def _dispose(self) -> None:
+        self.showing.clear()
+        if self._scroll is not None:
+            self._scroll.cancel()
+        try:
+            if self.player._output is self:
+                self.player._detach_output(self)
+                await self.player.wait_closed()
+        except Exception as exc:
+            self._error = str(exc) or type(exc).__name__
+            log.exception("Desktop renderer cleanup failed")
+        finally:
+            try:
+                async with self._lock:
+                    await self._surface.close()
+                code = getattr(self._surface, "exit_code", None)
+                if code and not self._error:
+                    self._error = f"Desktop client exited with code {code}"
+                    log.error(self._error)
+            except Exception as exc:
+                self._error = str(exc) or type(exc).__name__
+                log.exception("Desktop window cleanup failed")
+            finally:
+                self._owner = None
+                self._settings = replace(self._settings, visible=False)
+                active = self in _active
+                _active.discard(self)
+                callback, self._on_close = self._on_close, None
+                self._closed.set()
+                if active and callback is not None:
+                    try:
+                        result = callback(self)
+                        if inspect.isawaitable(result):
+                            await result
+                    except Exception:
+                        log.exception("Error in desktop pet close handler")
+
+    async def present(self, frame: Frame) -> None:
+        await self._surface.draw(frame)
+
+    def playback_ended(self, error: str | None) -> None:
+        self._error = error
+        self._closing.set()
+
+    def _post(self, kind: str, x: int = 0, y: int = 0) -> None:
+        if not self.loop.is_closed():
+            with suppress(RuntimeError):
+                self.loop.call_soon_threadsafe(self._handle, kind, x, y)
+
+    def _handle(self, kind: str, x: int, y: int) -> None:
+        if self._closing.is_set():
+            return
+        if kind == "close":
+            self._closing.set()
+            return
+        if kind == "move":
+            self._settings = replace(self._settings, x=x, y=y)
+            return
+        if not self.visible or self._settings.click_through:
+            return
+        if kind == "wheel":
+            self._steps += x
+            if self._scroll is None or self._scroll.done():
+                self._scroll = asyncio.create_task(self._zoom())
+            return
+        if kind == "pause":
+            self.play() if self.player.paused else self.pause()
+            return
+        frame = self.player._latest
+        if frame is None:
+            return
+        px, py = model_point(frame, self.size, x, y, self._settings.mirror)
+        if kind == "hover" and self.player._tracking:
+            self.player._send("drag", px, py, key="drag")
+        if kind == "tap" and 0 <= px < frame.width and 0 <= py < frame.height:
+            if frame.pixels[(py * frame.width + px) * 4 + 3]:
+                self.player._send("hit", px, py)
+
+    async def _zoom(self) -> None:
+        try:
+            while self._steps and not self._closing.is_set():
+                steps, self._steps = self._steps, 0
+                limit = min(8, 4096 / max(self._logical))
+                scale = self._settings.scale * 1.1 ** max(-24, min(24, steps))
+                await self.configure(scale=min(limit, max(min(1, 64 / min(self._logical)), scale)))
+        except Exception:
+            if not self._closing.is_set():
+                log.exception("Could not change desktop pet scale")
+
+    def _check(self) -> None:
+        if self.loop is not asyncio.get_running_loop():
+            raise RuntimeError("Use the desktop pet from its owning event loop")
+        if self._closing.is_set():
+            raise RuntimeError("This desktop pet is closed")
+
+    async def configure(self, **changes: Unpack[Changes]) -> None:
+        """Apply a group of window changes without restarting the model or clock."""
+        async with self._lock:
+            self._check()
+            settings = replace(self._settings, **changes)
+            width, height = settings.size(self._logical)
+            if (
+                "scale" in changes
+                and not {"x", "y"}.intersection(changes)
+                and settings.x is not None
+                and settings.y is not None
+            ):
+                w, h = self.size
+                settings = replace(
+                    settings, x=settings.x + (w - width) // 2, y=settings.y + h - height
+                )
+            if settings == self._settings and "x" not in changes:
+                return
+            self._settings = await self._surface.apply(settings)
+            if settings.visible:
+                self.showing.set()
+            else:
+                self.showing.clear()
+
+    async def move_to(self, x: int, y: int) -> None:
+        await self.configure(x=x, y=y)
+
+    async def set_mode(self, mode: PetMode | str) -> None:
+        await self.configure(mode=mode, topmost=None)
+
+    async def hide(self) -> None:
+        """Park playback and hide the window, retaining the current pose."""
+        await self.configure(visible=False)
+
+    async def show(self) -> None:
+        await self.configure(visible=True)
+
+    async def recover(self) -> None:
+        """Bring an off-screen or click-through pet back within reach."""
+        await self.configure(
+            x=None,
+            y=None,
+            visible=True,
+            click_through=False,
+            draggable=True,
+            scale=1,
+            opacity=1,
+            mode=PetMode.FLOATING,
+            topmost=None,
+        )
+
+    def play(self) -> None:
+        if not self._closing.is_set():
+            self.player.play()
+
+    def pause(self) -> None:
+        if not self._closing.is_set():
+            self.player.pause()
+
+    async def close(self) -> None:
+        """Dismiss this pet. Calling it again is safe."""
+        if self.closed:
+            return
+        if self.loop is not asyncio.get_running_loop():
+            raise RuntimeError("Close the desktop pet from its owning event loop")
+        self._closing.set()
+        if asyncio.current_task() is not self.player._render_task:
+            await self._closed.wait()
+
+    async def wait_closed(self) -> None:
+        """Wait until the window and its renderer have both been released."""
+        if self.closed:
+            return
+        if (
+            self.loop is not asyncio.get_running_loop()
+            or asyncio.current_task() is self.player._render_task
+        ):
+            raise RuntimeError("Wait on the owning event loop outside the player callback")
+        await self._closed.wait()
+
+    async def __aenter__(self) -> Self:
+        self._check()
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        await self.close()
+
+
+@overload
+async def summon(
+    source: T,
+    *,
+    mode: PetMode | str = ...,
+    backend: Backend = ...,
+    x: int | None = ...,
+    y: int | None = ...,
+    scale: float = ...,
+    opacity: float = ...,
+    topmost: bool | None = ...,
+    click_through: bool = ...,
+    draggable: bool = ...,
+    mirror: bool = ...,
+    page: ft.Page | None = ...,
+    on_close: Closed | None = ...,
+    timeout: float = ...,
+) -> DesktopPet[T]: ...
+
+
+@overload
+async def summon(
+    source: str | Path,
+    *,
+    mode: PetMode | str = ...,
+    backend: Backend = ...,
+    x: int | None = ...,
+    y: int | None = ...,
+    scale: float = ...,
+    opacity: float = ...,
+    topmost: bool | None = ...,
+    click_through: bool = ...,
+    draggable: bool = ...,
+    mirror: bool = ...,
+    page: ft.Page | None = ...,
+    on_close: Closed | None = ...,
+    timeout: float = ...,
+    **player_options: Any,
+) -> DesktopPet[AnimationView]: ...
+
+
+async def summon(
+    source: AnimationView | str | Path,
+    *,
+    mode: PetMode | str = PetMode.FLOATING,
+    backend: Backend = "auto",
+    x: int | None = None,
+    y: int | None = None,
+    scale: float = 1,
+    opacity: float = 1,
+    topmost: bool | None = None,
+    click_through: bool = False,
+    draggable: bool = True,
+    mirror: bool = False,
+    page: ft.Page | None = None,
+    on_close: Closed | None = None,
+    timeout: float = 30,
+    **player_options: Any,
+) -> DesktopPet[Any]:
+    """Display a new player in an independent local desktop window.
+
+    Pass an unmounted player to keep its typed control methods, or a trusted local path
+    plus Player options. Already mounted Spine and Live2D players are cloned without
+    callbacks. Awaiting this call waits for the first frame. A right click
+    dismisses the pet. Browser sessions cannot spawn windows on the server.
+    """
+    context = None
+    with suppress(RuntimeError):
+        context = ft.context.page
+    if sys.platform == "emscripten" or any(p is not None and p.web for p in (page, context)):
+        raise RuntimeError("Desktop pets require a local desktop application, not a web session")
+    if sys.platform not in ("linux", "darwin", "win32"):
+        raise RuntimeError("Desktop pets support Windows, macOS and Linux")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    options = PetSettings(
+        mode=mode,
+        x=x,
+        y=y,
+        scale=scale,
+        opacity=opacity,
+        topmost=topmost,
+        click_through=click_through,
+        draggable=draggable,
+        mirror=mirror,
+    )
+    if isinstance(source, (Live2D, Spine)) and source.mounted:
+        source = source.clone()
+    if isinstance(source, AnimationView):
+        if source.mounted or not source.visible:
+            raise ValueError(
+                "Use a new visible player or pass its file path for an independent pet"
+            )
+        if player_options:
+            raise TypeError(
+                "Pass player options when constructing the player, not when summoning it"
+            )
+        player = source
+    elif isinstance(source, (str, Path)):
+        player_options.setdefault("width", 320)
+        player_options.setdefault("height", 320)
+        view = Player(source, **player_options)
+        if not isinstance(view, AnimationView):
+            raise TypeError("Rive requires a Flutter artboard. Use a frame-based player.")
+        if not view.visible:
+            raise ValueError("A new desktop pet must be visible")
+        player = view
+    else:
+        raise TypeError("Provide an unmounted animation player or a local model path")
+    pet = DesktopPet(player, options, backend, page if page is not None else context, on_close)
+    await pet._open(timeout)
+    return pet

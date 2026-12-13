@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 · Desktop companions, local preview
+
+- Add `summon()` and typed `DesktopPet` handles, with separate positions, scaling, opacity, mirroring, click-through, drag lock, hide, recovery and cleanup.
+- Add a Win32 layered presenter with optional color keying and a local Flet presenter with X11 shape support.
+- Add model directory discovery, independent Live2D and Spine clones, one-shot reactions, normalized gaze control and read-only pixel hit tests.
+- Add the Studio pet panel, a dedicated demo and command line, plus native window and packaged app checks.
+
 ## 0.5.0 · Local preview, unreleased
 
 - Add `inspect_model`, typed model inventories, searchable CLI lists and a reusable Flet `ModelInspector` panel.

@@ -1,6 +1,6 @@
 [workspace]
 name = "flet-anim"
-version = "0.5.0"
+version = "0.6.0"
 channels = ["conda-forge"]
 platforms = [
     "win-64",
@@ -88,6 +88,9 @@ format = "ruff format src tests examples scripts runtime"
 build = "python scripts/build.py"
 native = "python -m flet_anim.spine.build all"
 demo = "python examples/studio.py"
+pet = "python examples/pet.py"
+summon = "python -m flet_anim pet"
+pet-test = "python scripts/check_pet.py"
 web-build = "python scripts/build_static.py"
 web-preview = "python scripts/build_static.py --serve"
 verify = "python scripts/verify.py"

@@ -34,6 +34,11 @@ def check_main(path):
         check_paths(z.namelist())
         for name in (
             "flet_anim/__init__.py",
+            "flet_anim/pet/__init__.py",
+            "flet_anim/pet/_win32.py",
+            "flet_anim/pet/_x11.py",
+            "flet_anim/pet/_flet.py",
+            "flet_anim/catalog.py",
             "flet_anim/spine/native/bridge.cpp",
             "flet_anim/spine/native/CMakeLists.txt",
             "flet_anim/py.typed",

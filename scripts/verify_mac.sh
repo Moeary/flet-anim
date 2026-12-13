@@ -28,4 +28,5 @@ export REQUIRE_SPINE=1
 pixi run --locked test
 pixi run --locked desktop-test
 pixi run --locked gallery-test
+pixi run --locked pet-test
 echo "Desktop checks completed. Use pixi run demo to open Studio."

@@ -101,12 +101,14 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                             break
                         if "query" in message:
                             try:
-                                value = (
-                                    renderer.get_pose()
-                                    if message["query"] == "pose"
-                                    else renderer.get_mesh(message["layer"])
-                                )
-                                reply(value=asdict(value))
+                                if message["query"] == "hit":
+                                    reply(value=renderer.command("hit", message["x"], message["y"]))
+                                elif message["query"] == "pose":
+                                    reply(value=asdict(renderer.get_pose()))
+                                elif message["query"] == "mesh":
+                                    reply(value=asdict(renderer.get_mesh(message["layer"])))
+                                else:
+                                    raise ValueError("Unknown model query")
                             except (
                                 ValueError,
                                 TypeError,

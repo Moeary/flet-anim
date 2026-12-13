@@ -9,6 +9,11 @@ import flet as ft
 
 import flet_anim as anim
 
+if __package__:
+    from .pet_panel import PetPanel
+else:
+    from pet_panel import PetPanel
+
 SAMPLE = anim.sample("spine")
 DEFAULT_SAMPLE = SAMPLE if anim.available("spine", family="4.2") else anim.sample("aseprite")
 ASSETS = anim.sample("gif").parent
@@ -166,8 +171,10 @@ class Studio:
             bottom=20,
             visible=False,
         )
-        self.samples = field(lambda e: self.load(LIBRARY[e.control.value]))
-        set_options(self.samples, [(k, k) for k in LIBRARY], None)
+        self.atlas = None
+        self.library = LIBRARY.copy()
+        self.samples = field(lambda e: self.load(self.library[e.control.value]))
+        set_options(self.samples, [(k, k) for k in self.library], None)
         self.samples.hint_text = "选择示例"
         self.motion_field = label_row("动作", self.animation)
         self.appearance_field = ft.Column(
@@ -220,7 +227,18 @@ class Studio:
             tooltip="只读模型结构 · 无需贴图",
             on_click=self.browse_structure,
         )
+        self.caption = text("  /  动画预览", 14, MUTED)
+        self.pets = PetPanel(self)
+        self.pet_button = ft.IconButton(
+            icon=ft.Icons.PETS_ROUNDED,
+            selected_icon=ft.Icons.PETS_ROUNDED,
+            selected_icon_color=MINT,
+            tooltip="桌宠控制面板",
+            on_click=lambda _: self.pets.show(not self.pets.panel.visible),
+        )
         self.root = self.build()
+        page.window.prevent_close = True
+        page.window.on_event = self.pets.window_event
 
     def make_slider(self, low, high, steps, handler):
         return ft.Slider(
@@ -249,9 +267,10 @@ class Studio:
             [
                 logo,
                 text("FletAnim", 22, INK, True),
-                text("  /  动画预览", 14, MUTED),
+                self.caption,
                 ft.Container(expand=True),
-                ft.Container(ft.Row([self.samples]), width=229),
+                ft.Container(ft.Row([self.samples]), width=215),
+                self.pet_button,
                 self.structure_file,
                 ft.IconButton(
                     icon=ft.Icons.PHOTO_LIBRARY_OUTLINED,
@@ -358,13 +377,14 @@ class Studio:
                 [
                     header,
                     ft.Row(
-                        [left, self.right],
+                        [left, self.right, self.pets.panel],
                         spacing=18,
                         expand=True,
                         vertical_alignment=ft.CrossAxisAlignment.STRETCH,
                     ),
+                    self.pets.dock,
                 ],
-                spacing=20,
+                spacing=16,
             ),
             expand=True,
             padding=24,
@@ -376,6 +396,8 @@ class Studio:
     ) -> None:
         if visible and inventory is None and not self._can_inspect:
             return
+        if visible and self.pets.panel.visible:
+            self.pets.show(False)
         player = self.current
         if visible:
             self.inspector.bind(inventory if inventory is not None else player)
@@ -450,6 +472,23 @@ class Studio:
         if folder:
             self.load(Path(folder))
 
+    async def add_models(self, folder: Path) -> int:
+        models = await asyncio.to_thread(anim.find_models, folder)
+        if not models:
+            return 0
+        self.library = LIBRARY.copy()
+        for entry in models:
+            title = f"{entry.name} · {'Spine' if entry.kind == 'spine' else 'Live2D'}"
+            key = title
+            i = 1
+            while key in self.library and self.library[key] != entry.path:
+                i += 1
+                key = f"{title} ({i})"
+            self.library[key] = entry.path
+        set_options(self.samples, [(k, k) for k in self.library], None)
+        self.load(models[0].path)
+        return len(models)
+
     def load(self, path: Path, atlas=None):
         try:
             kind = anim.detect(path)
@@ -476,7 +515,8 @@ class Studio:
         self.switch_panel.visible = False
         self.hidden.clear()
         self.current = new
-        self.samples.value = next((k for k, v in LIBRARY.items() if v == path), None)
+        self.atlas = atlas
+        self.samples.value = next((k for k, v in self.library.items() if v == path), None)
         self.host.content = new
         self.file.value = self.samples.value.split(" · ")[0] if self.samples.value else path.stem
         self.file.tooltip = str(path)
@@ -500,6 +540,7 @@ class Studio:
         self.note.value = "Rive 使用画板自带的动画和状态机。" if kind == "rive" else ""
         set_options(self.animation, [], None)
         set_options(self.appearance, [], None)
+        self.pets.preview_changed()
         self.page.update()
 
     def ready(self, event):
@@ -573,6 +614,7 @@ class Studio:
             else:
                 self.status.value = f"{info.get('frames', 0)} 帧   ·   {model.duration:.2f} 秒"
                 self.note.value = "拖动进度条定位到指定时间。播放速度不会改变帧的原始顺序。"
+        self.pets.preview_changed()
         self.page.update()
         self.page.run_task(self.measure, model)
 
@@ -584,6 +626,9 @@ class Studio:
             await asyncio.sleep(0.15)
             if self.current is not model or not model.mounted:
                 return
+            if self.page.window.minimized:
+                start, count = time.monotonic(), model.frames_rendered
+                continue
             if self.timeline.visible and model.duration and not self.scrubbing:
                 self.seekbar.value = min(1, model.current_time / model.duration)
                 self.position.value = f"{model.current_time:.2f} / {model.duration:.2f} s"

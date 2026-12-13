@@ -1,0 +1,120 @@
+# 透明桌宠与独立桌面窗口
+
+用 `await anim.summon(path)` 从本地文件打开桌宠，或将 Flet 主界面里的模型交给 `await anim.summon(actor)`。每只桌宠都有自己的位置、播放状态和关闭句柄。示例以桌面 Flet 1.1.4 为基线，不向浏览器提供启动主机窗口的能力。
+
+![Linux 虚拟桌面实拍。左侧是 Flet 控制面板，右侧是具有独立轮廓的两个窗口](pets.png)
+
+## 先试 Studio
+
+已有 Pixi 0.86 及以上版本时，在项目根目录执行以下命令。未安装 Spine 运行时也可以先用轻量示例。Lumi 需要 4.2 运行时，可用 `pixi run --locked python -m flet_anim build-spine 4.2` 构建。
+
+```bash
+pixi run --locked pet
+pixi run --locked pet "models/actor.model3.json"
+pixi run --locked pet "models/actor.skel" --atlas "models/actor.atlas"
+pixi run --locked pet "./models"
+```
+
+1. 点击顶部爪印进入「桌面伙伴」。选内置示例或「打开动画」。右侧文件夹图标会扫描选中目录并把找到的模型加入顶部列表。
+2. 点击「召唤到桌面」。左侧仍是原预览。可以切到另一个文件，或用同一模型再召唤一只。
+3. 从底部栏选择要调整的桌宠。它的大小、透明度、置顶、镜像、位置锁定及穿透可单独修改。「互动」里能选择动作、皮肤或表情，以及点按时的反应。
+4. 左键拖动，滚轮缩放，中键切换暂停，右键收回。开启点击穿透后，请从底部栏操作。定位按钮会把选中的桌宠带回屏幕，恢复大小、不透明度、置顶和鼠标操作。「全部收回」保留主窗口。
+
+![桌宠互动设置](pet-actions.png)
+
+## 接入自己的 Flet 主界面
+
+从源码目录安装 `python -m pip install ".[spine]" "flet[desktop]==1.1.4"`，另行[安装或构建 4.2 运行时](installation.md)。将下面的程序保存成 `main.py` 并运行 `python main.py`。进入异步按钮事件时，预览已挂载，`summon` 会为桌宠创建独立的 Spine 副本。
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+def main(page: ft.Page) -> None:
+    actor = anim.Spine(anim.sample("spine"), animation="idle", width=280, height=280)
+    pet: anim.DesktopPet[anim.Spine] | None = None
+
+    async def show(e) -> None:
+        nonlocal pet
+        if pet is None or pet.closed:
+            pet = await anim.summon(actor, page=page)
+        else:
+            await pet.recover()
+        pet.player.play_once("wave", then="idle")
+
+    async def dismiss(e) -> None:
+        if pet is not None:
+            await pet.close()
+
+    page.add(
+        actor,
+        ft.Button("召唤或找回", on_click=show),
+        ft.Button("收回", on_click=dismiss),
+    )
+
+
+if __name__ == "__main__":
+    ft.run(main)
+```
+
+### 输入与所有权
+
+- `await anim.summon(path, width=320, height=320, fps=30)` 接受可信本地路径。附加的播放器参数交给 `anim.Player`。例如 `atlas=`、`animation=`、`skin=` 用于 Spine，`motion=("Idle", 0)` 与 `loop=True` 用于 Live2D。以实际文件的动作名为准。Rive 使用 Flutter 画板，没有此接口需要的逐帧输出。
+- 传入尚未挂载的可见播放器时，`pet.player` 就是该对象。传入已经挂载的 Live2D 或 Spine 时，自动创建新实例。其他已经挂载的播放器请改传路径。配置好的播放器不再接受额外的构造参数。
+- 需要明确控制复制行为时，使用 `await anim.summon(actor.clone(width=360, height=360, autoplay=True, on_hit=handle_hit))`。副本保留文件、渲染选项、速度、帧率及当前动作选择。Spine 同时保留皮肤，Live2D 保留眨眼和呼吸设置。副本从头播放，不共享回调、动作队列、物理状态、实时参数或调试高亮。
+- 调用会等到首帧，启动超时默认 30 秒，可用 `timeout=` 指定。默认跟随当前 Flet 页面，也可显式传 `page=page`。控制方法请在创建桌宠的事件循环中执行。主入口保留 `if __name__ == "__main__"`，原生渲染使用独立进程。
+- 也可以在自己的 asyncio 程序里直接召唤，等待 `await pet.wait_closed()` 以保持事件循环运行。支持 `async with await anim.summon(path) as pet`。用户右键或应用调用 `await pet.close()` 后释放窗口和渲染器，可重复关闭。`on_close=` 接收桌宠句柄，可传同步或异步函数。
+
+## 窗口模式
+
+| `mode` | 默认层级 | 背景 |
+| --- | --- | --- |
+| `"floating"` | 始终置顶 | 透明浮窗 |
+| `"desktop"` | 普通窗口层 | 透明，其他窗口可以盖住角色 |
+| `"compatible"` | 普通窗口层 | Windows 颜色键或 X11 二值轮廓，其他客户端使用深色底板 |
+| `"panel"` | 普通窗口层 | 深色矩形面板，方便在浅色桌面上查看 |
+
+也可使用 `anim.PetMode.FLOATING` 等枚举值。普通桌面模式不会更改壁纸或重排桌面图标。模式设计参考 [Live2DViewerEX 的窗口层说明](https://live2d.pavostudio.com/doc/zh-cn/pc/manual/)和[桌面兼容说明](https://live2d.pavostudio.com/doc/zh-cn/vtuber/live-setup/)，具体实现及适用条件如下。
+
+- Windows 的 `backend="auto"` 使用 Win32 工具窗口，逐像素路径使用预乘 BGRA，不抢键盘焦点。透明空白可点击到下方窗口。兼容路径改用颜色键，低于 48/255 的像素被挖空，边缘更硬。面板背景接收鼠标。点击穿透会让整个窗口穿透。参见 [Windows 分层窗口](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features)及[颜色键接口](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setlayeredwindowattributes)。
+- macOS、Linux 和显式 `backend="flet"` 使用另一个本地 Flet 桌面客户端，需要 `flet[desktop]==1.1.4`。脚本模式已在 Windows 和 Debian 实测。该路径使用 Flet 的本地套接字和客户端启动接口，升级 Flet 时应重跑 `pet-test`。打包应用如果没有独立客户端，需验证客户端启动条件。Windows Studio 默认使用原生路径。
+- Linux X11 检测到 `libxcb.so.1` 和 `libxcb-shape.so.0` 后，为本次启动且进程号和标题都匹配的窗口设置输入区域。无合成器时另设置可见轮廓，保留硬边透明。没有合成器时系统可能忽略整体透明度。支持合成的桌面需要在启动前开启合成，详见 [Flet Window](https://flet.dev/docs/types/window/) 和 [X Shape](https://xcb.freedesktop.org/manual/group__XCB__Shape__API.html)。
+- 其他 Flet 客户端的透明、定位、置顶和整窗穿透由系统及窗口管理器决定。不可假设透明像素必然穿透。macOS 与原生 Wayland 尚未实机验收。此版本没有提供浏览器端桌宠、壁纸注入、全局按键监听或后台自启动。
+
+## 运行中控制
+
+| 接口 | 用途 |
+| --- | --- |
+| `pet.settings`、`pet.size`、`pet.backend` | 不可变窗口设置、当前目标尺寸、实际窗口后端 |
+| `await pet.configure(scale=1.25, opacity=0.8, mirror=True)` | 一次修改多个设置，保留播放状态。缩放以脚下中央为锚点 |
+| `await pet.move_to(x, y)` | 桌面坐标，以左上角为原点，可用负数表示其他显示器。Windows 原生窗口用物理像素，Flet 用逻辑像素 |
+| `await pet.set_mode("desktop")` | 切换模式并恢复该模式的默认置顶状态。需要单独置顶时用 `await pet.configure(topmost=True)` |
+| `await pet.configure(click_through=True, draggable=False)` | 整窗穿透、禁止拖移。请保留控制面板或定时关闭机制 |
+| `pet.pause()`、`pet.play()` | 暂停或继续这只桌宠 |
+| `await pet.hide()`、`await pet.show()` | 隐藏期间冻结播放和出帧，保留渲染器。恢复后才会应用待处理的帧命令 |
+| `await pet.recover()` | 找回窗口并恢复鼠标操作 |
+| `pet.closed`、`pet.visible`、`pet.last_error` | 查看状态和最近一次错误 |
+
+`scale` 范围为大于 0 到 8，缩放后的每个边长限定在 1 至 4096。`opacity` 大于 0 且不超过 1，完全隐藏请使用 `hide()`。`width`、`height` 与 `pixel_ratio` 决定初始渲染分辨率，窗口缩放不重建模型。每个原生角色拥有独立渲染进程。主窗口同时预览会另占一个实例。主窗口最小化时暂停主窗口里的绘制，独立桌宠保持原有播放状态。
+
+## 模型与互动
+
+- `anim.find_models(folder, recursive=True)` 以固定顺序返回 `ModelFile` 元组。每项有 `path`、`name`、`kind`、`format`。扫描会跳过符号链接、隐藏项和损坏的 JSON。ViewerEX 配置优先于其引用的裸骨架。结果表示识别到入口，贴图、图集和运行时在打开时另行验证。大型目录在 UI 中可用 `await asyncio.to_thread(anim.find_models, folder)`。
+- Spine 可读 `actor.animations` 与 `actor.skins`。`actor.play_once("wave")` 播放一次再回到上一条循环动作，`then="idle"` 可指定返回动作。已有队列会替换。没有可返回动作时停在末帧。
+- Live2D 可读 `actor.motions` 与 `actor.expressions`。`actor.play_once("TapBody", 0, then=("Idle", 0))` 可短暂打断待机，`actor.look_at(0.25, 0.5)` 控制视线。归一化坐标从左上角 `(0, 0)` 到右下角 `(1, 1)`。`look_at()` 回正。默认视线跟随只在窗口收到指针事件时工作。
+- 两种模型都支持 `await actor.hit_test(x, y)`，也可在离屏 session 生成首帧后查询。坐标为渲染帧的像素，结果与 `on_hit` 数据一致，不推进时钟。点按桌宠时控件会自动还原窗口缩放和镜像。更多属性见[图层和骨骼](inspection.md)。
+
+## 只开桌宠窗口
+
+```bash
+python -m flet_anim models ./models
+python -m flet_anim pet --sample gif --seconds 5
+python -m flet_anim pet --sample spine --animation idle --skin peach --size 300
+python -m flet_anim pet "./actor.model3.json" --mode floating --position 160 200
+python -m flet_anim pet "./actor.skel" --mode compatible --atlas "./actor.atlas"
+```
+
+也可以用 `pixi run --locked summon` 代替 `python -m flet_anim pet`。独立运行时右键或终端 Ctrl+C 可退出。指定 `--click-through` 后使用后者或 `--seconds` 定时退出。
+
+从源码运行 `pixi run --locked pet-test` 检查主窗口和多实例交互。Windows 另有 `pixi run --locked python scripts/check_pet_win.py`，需在可见且未锁屏的交互桌面上运行。该脚本只向自身窗口发送消息，读取测试底板上被遮罩覆盖的几个已知坐标。Linux X11 可用 `pixi run --locked python scripts/check_pet_x11.py` 直接核对兼容模式的系统轮廓和输入区域。结果与未测范围见[验证记录](verification.md)。

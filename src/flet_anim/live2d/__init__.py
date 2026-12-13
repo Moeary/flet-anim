@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, Self
 
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
@@ -52,6 +53,54 @@ class Live2D(ModelView):
             mouse_tracking=mouse_tracking,
             **kwargs,
         )
+
+    def clone(self, **overrides: Any) -> Self:
+        """New, unmounted player. Keep active motion and automatic behavior, omit callbacks."""
+        options = self._clone_options()
+        state = self.state
+        if state:
+            motion = state.get("motion")
+            if state.get("motion_finished") and not self.loop:
+                motion = None
+            options.update(
+                motion=tuple(motion) if motion else None,
+                loop=self.loop,
+                auto_blink=state["auto_blink"],
+                auto_breath=state["auto_breath"],
+            )
+        options.update(overrides)
+        return type(self)(**options)
+
+    @property
+    def motions(self) -> tuple[tuple[str, int], ...]:
+        """Playable (group, zero-based index) pairs after the first frame."""
+        return tuple(
+            (group, i)
+            for group, count in self._info.get("motions", {}).items()
+            for i in range(count)
+        )
+
+    @property
+    def expressions(self) -> tuple[str, ...]:
+        return tuple(self._info.get("expressions", ()))
+
+    def look_at(self, x: float = 0.5, y: float = 0.5) -> None:
+        """Aim the gaze at a normalized point, with (0, 0) at top left."""
+        if not (0 <= x <= 1 and 0 <= y <= 1):
+            raise ValueError("Gaze coordinates must be normalized to 0..1")
+        self._send("drag", x * self._size[0], y * self._size[1], key="drag")
+
+    def play_once(self, group: str, index: int, *, then: tuple[str, int] | None = None) -> None:
+        """Play an interaction once, then return to the previous or supplied looping motion."""
+        if then is not None and (
+            len(then) != 2
+            or not isinstance(then[0], str)
+            or type(then[1]) is not int
+            or then[1] < 0
+        ):
+            raise ValueError("then must be a (group, index) motion")
+        self._send("one_shot", group, index, then)
+        self.resume()
 
     def play_motion(self, group: str, index: int = 0, *, loop: bool = False) -> None:
         self._send("motion", group, index, loop)
