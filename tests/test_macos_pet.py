@@ -477,11 +477,17 @@ async def test_auto_corner_is_read_before_zoom_without_an_initial_moved_event(mo
     snapshots = [
         None,
         replace(native(832, 546), height=160),
+        native(728, 410),
         replace(native(728, 410), width=272, height=272),
     ]
     read = Mock(side_effect=snapshots)
     monkeypatch.setattr(_macos, "window_info", read)
     await pet.configure(scale=0.85)
-    assert read.call_count == 3
+    assert [call.args[1] for call in read.call_args_list] == [
+        (192, 192),
+        (192, 192),
+        (192, 192),
+        (272, 272),
+    ]
     assert (pet.settings.x, pet.settings.y) == (728, 410)
     assert pet.size == (272, 272)

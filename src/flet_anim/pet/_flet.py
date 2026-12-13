@@ -458,10 +458,30 @@ class FletWindow:
         moving = (settings.x, settings.y) != (old.x, old.y) or (
             settings == old and settings.x is not None
         )
+        resizing = settings.size(self._logical) != old.size(self._logical)
         try:
+            if (
+                settings.visible
+                and old.visible
+                and settings.x is not None
+                and moving
+                and resizing
+                and settings.scale > old.scale
+            ):
+                # Flet applies window size before position. Growing at a
+                # screen edge first lets AppKit clamp the intermediate frame
+                # and send a stale MOVED event during the same update.
+                staged = replace(old, x=settings.x, y=settings.y)
+                self._set(page, staged)
+                page.update()
+                await self._confirm_mac_position(staged)
             self._set(page, settings, place=moving)
             page.update()
-            if settings.visible and settings.x is not None and (moving or not old.visible):
+            if (
+                settings.visible
+                and settings.x is not None
+                and (moving or resizing or not old.visible)
+            ):
                 settings = await self._confirm_mac_position(settings)
             if settings.visible and not old.visible and self._last is not None:
                 await asyncio.wait_for(self._draw(self._last), timeout=20)

@@ -47,6 +47,17 @@ async def wait_for(check, studio, *, pet=None):
         ) from exc
 
 
+async def verify_mac_frame(pet, phase):
+    """Check the actual window, including after Studio replaces its layout."""
+    if sys.platform != "darwin":
+        return
+    info = await pet._surface._read_mac_window(pet.settings, settling=True)
+    print(phase, "requested", pet.settings, "actual", info, flush=True)
+    assert info and (info.width, info.height) == pet.size
+    if pet.settings.x is not None:
+        assert (info.x, info.y) == (pet.settings.x, pet.settings.y)
+
+
 async def exercise(studio, shot):
     page = studio.page
     panel = studio.pets
@@ -101,7 +112,22 @@ async def exercise(studio, shot):
         assert one.settings.mode == mode and view.renderer_pid == pid
     panel.mirror.value = True
     panel.scale.value = 85
-    await panel.changed()
+    # Studio shows configuration errors in a SnackBar. Preserve the
+    # original exception and requested frame in headless CI output too.
+    from unittest.mock import patch
+
+    original = one.configure
+
+    async def configure(**changes):
+        try:
+            return await original(**changes)
+        except Exception:
+            traceback.print_exc()
+            raise
+
+    with patch.object(one, "configure", configure):
+        await panel.changed()
+    await verify_mac_frame(one, "After zoom")
     assert one.size == (272, 272) and one.settings.mirror
     await panel.visibility()
     assert not one.visible
@@ -168,6 +194,7 @@ async def exercise(studio, shot):
         await panel.restore(dest)
         new = panel.current
         assert one.closed and new and new is not one and new.visible
+        await verify_mac_frame(new, "After restore")
         assert new.player.state["skin"] == "peach" and new.settings.mirror
         assert len(new.player.behavior.taps) == 2 and new.player.behavior.interval == (15, 60)
         assert new.player.on_hit is not None and new.player.renderer_pid != pid
