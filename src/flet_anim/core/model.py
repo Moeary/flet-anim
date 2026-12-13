@@ -6,6 +6,7 @@ import math
 from copy import deepcopy
 from typing import Any, Self
 
+from ..behavior import ModelBehavior, Motion
 from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part
 from .session import Command, Frame, RenderError, RenderSession
 from .view import AnimationView
@@ -95,6 +96,56 @@ class ModelSession(RenderSession):
 class ModelView(AnimationView):
     """Read-only inventory and selection helpers on a mounted model."""
 
+    def __init__(self, module, src, *, behavior: dict[str, Any] | None = None, **options):
+        self._behavior: ModelBehavior | None = None
+        super().__init__(module, src, **options)
+        if behavior is not None:
+            self.behavior.configure(behavior)
+
+    @property
+    def behavior(self) -> ModelBehavior:
+        """Per-instance tap and idle rules, advanced only by visible playback."""
+        if self._behavior is None:
+            self._behavior = ModelBehavior(self)
+        return self._behavior
+
+    def on_tap(
+        self,
+        target: str,
+        *,
+        motion: Motion | None = None,
+        expression: str | None = None,
+        duration: float | None = None,
+        cooldown: float = 0.25,
+        priority: int = 0,
+    ) -> Self:
+        self.behavior.on_tap(
+            target,
+            motion=motion,
+            expression=expression,
+            duration=duration,
+            cooldown=cooldown,
+            priority=priority,
+        )
+        return self
+
+    def _start(self):
+        if self._behavior is not None:
+            self._behavior._start()
+        super()._start()
+
+    def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
+        if self._behavior is not None and not self.paused:
+            self._behavior._advance(delta, busy=bool(commands or frame.events))
+
+    async def _dispatch(self, kind, data):
+        if kind == "hit" and self._behavior is not None and self._tap_rules:
+            try:
+                self._behavior.react(data)
+            except ValueError as exc:
+                await self._report(str(exc))
+        await super()._dispatch(kind, data)
+
     def session(self, *, timeout: float = 30) -> ModelSession:
         return ModelSession(self._module, self._options, *self._size, timeout=timeout)
 
@@ -108,6 +159,7 @@ class ModelView(AnimationView):
             speed=self.speed,
             mouse_tracking=self._tracking,
             autoplay=not self.paused,
+            behavior=self._behavior.to_dict() if self._behavior is not None else None,
         )
 
     def _current_model(self) -> ModelSession:

@@ -1,6 +1,7 @@
 """FletAnim. Interactive animation controls and offscreen frame sessions."""
 
 from .aseprite import Aseprite
+from .behavior import ModelBehavior, Motion, TapAction
 from .capabilities import BackendCheck, available, check_backend
 from .catalog import ModelFile, find_models
 from .core import AnimationEvent, AnimationView, Frame, RenderError, RenderSession, Session
@@ -55,6 +56,9 @@ __all__ = [
     "LayerPose",
     "Live2D",
     "Model",
+    "ModelBehavior",
+    "Motion",
+    "TapAction",
     "ModelIssue",
     "ModelResource",
     "ModelValidation",

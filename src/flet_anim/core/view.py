@@ -149,6 +149,7 @@ class AnimationView(ft.Container):
         self._mounted = False
         self._output: _FrameOutput | None = None
         self._tracking = mouse_tracking
+        self._tap_rules = False
         self._remote = False
         self._web_connection: object | None = None
         self._suspended = False
@@ -413,12 +414,53 @@ class AnimationView(ft.Container):
         scale = min(lw / w, lh / h)
         return ((pos.x - (lw - w * scale) / 2) / scale, (pos.y - (lh - h * scale) / 2) / scale)
 
+    @property
+    def on_hit(self) -> Callback[dict[str, Any]] | None:
+        """Hit observer. Replacing it leaves the model's behavior rules intact."""
+        return self._on_hit
+
+    @on_hit.setter
+    def on_hit(self, callback: Callback[dict[str, Any]] | None) -> None:
+        if callback is not None and not callable(callback):
+            raise TypeError("on_hit must be a callable or None")
+        self._on_hit = callback
+        self._pointers()
+
+    def _pointers(self, *, tracking: bool | None = None, taps: bool | None = None) -> None:
+        """Change model input bindings without restarting its renderer."""
+        if tracking is not None:
+            self._tracking = tracking
+        if taps is not None:
+            self._tap_rules = taps
+        watch_tap = self._tap_rules or self._on_hit is not None
+        active = watch_tap or self._tracking
+        if not active and not self._mounted:
+            self.content = self._image
+            return
+        if not isinstance(self.content, ft.GestureDetector):
+            if not active:
+                return
+            self.content = ft.GestureDetector(
+                content=self._image,
+                on_size_change=self._size_changed,
+                hover_interval=15,
+                drag_interval=15,
+            )
+        detector = self.content
+        detector.on_hover = self._hover if self._tracking else None
+        detector.on_pan_update = self._hover if self._tracking else None
+        # A listener-less detector can stop building its RawImage on desktop.
+        detector.on_tap_up = self._tap if watch_tap or not active else None
+        if self._mounted:
+            self.update()
+            self._wake()
+
     def _hover(self, e):
         if e.local_position is not None:
             self._send("drag", *self._coords(e.local_position), key="drag")
 
     def _tap(self, e):
-        if e.local_position is not None:
+        if e.local_position is not None and (self._on_hit is not None or self._tap_rules):
             x, y = self._coords(e.local_position)
             if 0 <= x < self._size[0] and 0 <= y < self._size[1]:
                 self._send("hit", x, y)
@@ -636,6 +678,9 @@ class AnimationView(ft.Container):
         else:
             await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
 
+    def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
+        """Model players can schedule interactions without a separate background task."""
+
     async def _playback(self, generation: int) -> None:
         if generation != self._generation:
             return
@@ -718,6 +763,7 @@ class AnimationView(ft.Container):
                     self._completed = bool(frame.state.get("completed"))
                     if self._completed:
                         self.pause()
+                    self._advance_behavior(dt, frame, commands)
                     self._count += int(changed)
                     self._finish_frame_waiters(pending, frame)
                     pending = []

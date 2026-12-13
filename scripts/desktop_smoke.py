@@ -52,7 +52,9 @@ async def main(page: ft.Page):
         )
         models = [model]
         if os.getenv("LIVE2D_MODEL"):
-            models.append(Live2D(os.environ["LIVE2D_MODEL"], width=320, height=360))
+            models.append(
+                Live2D(os.environ["LIVE2D_MODEL"], width=320, height=360, mouse_tracking=False)
+            )
         page.add(ft.Row(models))
         for control in models:
             await wait_for(lambda c=control: c.frames_rendered >= 4, control)
@@ -62,7 +64,21 @@ async def main(page: ft.Page):
             [(type(m).__name__, m.renderer_pid, m.frames_rendered) for m in models],
             flush=True,
         )
+        # Changing input routes must not remount native animation sessions.
         for item in models:
+            pid = item.renderer_pid
+            if isinstance(item, Live2D):
+                item.follow_cursor(True)
+            else:
+                item.on_tap("slot-body", motion="wave")
+            before = item.frames_rendered
+            await wait_for(lambda c=item, n=before: c.frames_rendered >= n + 3, item)
+            if isinstance(item, Live2D):
+                item.follow_cursor(False)
+            else:
+                item.behavior.clear()
+            await item.flush()
+            assert item.renderer_pid == pid and not item.last_error
             item.pause()
         await asyncio.gather(*(item.flush() for item in models))
         count = model.frames_rendered

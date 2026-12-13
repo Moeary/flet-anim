@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from ..core.model import ModelView
 from ..core.view import AnimationView
 from ..player import CONTROLS, Player
 from ..samples import SAMPLES, sample
@@ -20,8 +21,8 @@ _FORMAT = "flet-anim/pets"
 _VERSION = 1
 _COMMON = {"width", "height", "fps", "speed", "pixel_ratio", "autoplay", "loop"}
 _OPTIONS = {
-    "spine": {"atlas", "animation", "skin", "family", "pma", "fit", "mouse_tracking"},
-    "live2d": {"motion", "auto_blink", "auto_breath", "mouse_tracking", "lip_sync_ids"},
+    "spine": {"atlas", "animation", "skin", "family", "pma", "fit", "mouse_tracking", "behavior"},
+    "live2d": {"motion", "auto_blink", "auto_breath", "mouse_tracking", "lip_sync_ids", "behavior"},
     "dragonbones": {"armature", "atlas", "animation", "skin", "canvas_size", "filtering"},
     "lottie": {"animation"},
     "aseprite": {"tag", "filtering"},
@@ -72,6 +73,8 @@ def _export_options(player: AnimationView, kind: str, base: Path) -> dict[str, A
     state = player.state
     if kind in ("spine", "live2d"):
         options["mouse_tracking"] = player._tracking
+        if isinstance(player, ModelView) and player._behavior is not None:
+            options["behavior"] = player._behavior.to_dict()
     if kind in ("spine", "dragonbones"):
         for key in ("animation", "skin"):
             if key in state:
@@ -208,6 +211,8 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
                 and len(value) == 2
                 and all(type(v) is int and v > 0 for v in value)
             )
+        elif key == "behavior":
+            valid = isinstance(value, dict)
         elif key == "motion":
             valid = (
                 isinstance(value, list)

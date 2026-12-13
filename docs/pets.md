@@ -140,6 +140,25 @@ if __name__ == "__main__":
 - Live2D 可读 `actor.motions` 与 `actor.expressions`。`actor.play_once("TapBody", 0, then=("Idle", 0))` 可短暂打断待机，`actor.look_at(0.25, 0.5)` 控制视线。归一化坐标从左上角 `(0, 0)` 到右下角 `(1, 1)`。`look_at()` 回正。默认视线跟随只在窗口收到指针事件时工作。
 - 两种模型都支持 `await actor.hit_test(x, y)`，也可在离屏 session 生成首帧后查询。坐标为渲染帧的像素，结果与 `on_hit` 数据一致，不推进时钟。点按桌宠时控件会自动还原窗口缩放和镜像。更多属性见[图层和骨骼](inspection.md)。
 
+### 待机、点击和随机反应
+
+以下配置适用于 Flet 页面里的同一个控件，或交给 `await pets.summon("Lumi", actor)` 单独显示。直接点击会先匹配规则，再通知原本的 `on_hit` 回调。调用 `await actor.hit_test(x, y)` 只查询命中。需要响应时再把查询结果交给 `actor.behavior.react(result)`。
+
+```python
+import flet_anim as anim
+
+actor = anim.Spine(anim.sample(), width=320, height=320)
+actor.behavior.idle("idle").random_motion("wave", interval=(15, 60))
+actor.on_tap("slot-body", motion="wave", cooldown=1)
+actor.on_tap("*", motion="wave", cooldown=3)
+```
+
+Live2D 可以写 `actor.behavior.idle("Idle")`、`actor.on_tap("Head", expression="Happy", duration=1.2)` 或 `actor.on_tap("Body", motion=("TapBody", 0))`，请换成模型实际提供的名称。单独的组名代表索引 0。`actor.follow_cursor(False)` 禁用窗口内的指针跟随并把目光移回中心，不安装全局鼠标钩子。
+
+- `on_tap` 按目标名称注册，重复注册会替换原规则。多个目标同时命中时，优先采用 `priority` 较大的规则。同优先级时，Spine 先插槽后骨骼，Live2D 先点击区、再 ArtMesh、最后部件，最后才考虑 `*`。空白区域不会命中。冷却中的目标不会退回到其他规则。
+- `random_motion()` 未指定动作时从当前模型可用动作中选取，排除正在播放的动作和设定的待机动作。间隔和冷却按可见播放秒数计时。暂停、隐藏或移除时都不会积累触发次数。动作队列和正在播放的一次性动作会延后随机反应。
+- `actor.behavior.remove_tap(target)`、`stop_random()`、`clear()` 可修改规则。通过 `to_dict()` 和 `configure(data)` 保存或恢复完整规则。玩家副本和桌宠布局会复制规则，保留各自独立的时钟。可以在恢复后重新指定 `actor.on_hit`。
+
 ## 只开桌宠窗口
 
 ```bash

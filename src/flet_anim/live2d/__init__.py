@@ -84,6 +84,20 @@ class Live2D(ModelView):
     def expressions(self) -> tuple[str, ...]:
         return tuple(self._info.get("expressions", ()))
 
+    @property
+    def follows_cursor(self) -> bool:
+        """Whether the pointer over the player controls gaze."""
+        return self._tracking
+
+    def follow_cursor(self, enabled: bool = True) -> None:
+        """Enable local pointer tracking. Disabling it recenters the gaze."""
+        if type(enabled) is not bool:
+            raise ValueError("enabled must be a boolean")
+        if enabled != self._tracking:
+            self._pointers(tracking=enabled)
+            if not enabled:
+                self.look_at()
+
     def look_at(self, x: float = 0.5, y: float = 0.5) -> None:
         """Aim the gaze at a normalized point, with (0, 0) at top left."""
         if not (0 <= x <= 1 and 0 <= y <= 1):

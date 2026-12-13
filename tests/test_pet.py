@@ -749,3 +749,36 @@ async def test_restore_cancelled_while_opening_one_window(displays, monkeypatch,
         assert dict(pets) == original_pets and len(desktop._active) == 2 and not pets.busy
         assert all(w.releases == 1 for w in displays[2:])
     assert not desktop._active
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_pet_region_response_and_restored_rules(displays, tmp_path):
+    events = []
+    actor = anim.Spine(anim.sample(), width=144, height=144, fit=0.8, autoplay=False, speed=0.25)
+    actor.behavior.idle("idle").on_tap("slot-body", motion="wave", cooldown=3)
+    actor.on_hit = events.append
+    async with anim.PetManager() as pets:
+        pet = await pets.summon("Lumi", actor)
+        path = await pets.save(tmp_path / "pets.json")
+        displays[0].notify("tap", 72, 72)
+        await wait_for(lambda: len(events) == 1 and actor.state["animation"] == "wave")
+        assert actor.state["queue"] == ["idle"] and events[0].data["bone"] == "body"
+        await pets.restore(path, replace=True)
+        new = pets["Lumi"].player
+        assert pet.closed and new.paused and new.on_hit is None
+        assert new.behavior.taps[0].target == "slot-body"
+        displays[-1].notify("tap", 72, 72)
+        await wait_for(lambda: new.state["animation"] == "wave")
+        new.behavior.random_motion("wave", interval=(0.12, 0.12))
+        new.set_animation("idle")
+        new.pause()
+        await new.flush()
+        await asyncio.sleep(0.18)
+        assert new.state["animation"] == "idle"
+        await pets.hide_all()
+        new.play()
+        await asyncio.sleep(0.18)
+        assert new.state["animation"] == "idle"
+        await pets.show_all()
+        await wait_for(lambda: new.state["animation"] == "wave")
+        assert new.state["queue"] == ["idle"] and not new.last_error
