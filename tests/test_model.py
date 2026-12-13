@@ -207,3 +207,111 @@ def test_trusted_assets_and_explicit_inspection(key):
         assert full.bones and full.animations
     else:
         assert full.parameters
+
+
+def test_spine_missing_atlas_region_reports_skin_slot_and_attachment(tmp_path):
+    path = generate(tmp_path)
+    atlas = path.with_suffix(".atlas")
+    atlas.write_text(
+        atlas.read_text(encoding="utf8").replace("peach_bell", "unknown_bell"), encoding="utf8"
+    )
+    report = anim.validate_model(path)
+    assert not report.valid and not report.missing
+    issue = next(i for i in report.errors if i.code == "missing_region")
+    assert all(k in issue.message for k in ("peach_bell", "slot-body", "peach", "bell"))
+    # Offline structure remains inspectable if a skin has a broken mapping.
+    assert len(anim.Model.load(path).bones) == 19
+
+
+@pytest.mark.parametrize("family", ["4.1", "4.2"])
+def test_spine_sequence_names_resolve_across_multiple_atlases(tmp_path, family):
+    entry = {"path": "sparks", "sequence": {"count": 2, "digits": 3, "start": 4}}
+    doc = {
+        "skeleton": {"spine": family + ".0"},
+        "bones": [{"name": "root"}],
+        "slots": [{"name": "fx", "bone": "root"}],
+        "skins": [{"name": "default", "attachments": {"fx": {"fire": entry}}}],
+    }
+    path = write(tmp_path / "fx.json", doc)
+    atlases = []
+    for number in (4, 5):
+        atlas = tmp_path / f"{number}.atlas"
+        atlases.append(atlas)
+        atlas.write_text(
+            f"page.png\nsize: 1,1\nsparks{number:03}\n  bounds: 0,0,1,1\n", encoding="utf8"
+        )
+    Image.new("RGBA", (1, 1)).save(tmp_path / "page.png")
+    assert anim.validate_model(path, atlas=atlases).ok
+    entry["sequence"]["start"] = 5
+    report = anim.validate_model(write(path, doc), atlas=atlases)
+    assert "sparks006" in report.errors[0].message
+    entry["sequence"]["digits"] = 2**31
+    assert anim.validate_model(write(path, doc), atlas=atlases).errors[0].code == "missing_region"
+    entry["sequence"]["setupIndex"] = 2
+    assert anim.validate_model(write(path, doc), atlas=atlases).errors[0].code == "invalid_sequence"
+
+
+async def test_probe_is_blocked_when_files_or_dependencies_missing(tmp_path, monkeypatch):
+    from flet_anim import model as api
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("A blocked check tried to open the renderer")
+
+    monkeypatch.setattr(api.Spine, "session", unexpected)
+    monkeypatch.setattr(api.Live2D, "session", unexpected)
+    missing = await anim.probe_model(tmp_path / "deleted.json")
+    assert not missing.valid and not missing.ok and missing.render.status == "blocked"
+    monkeypatch.setenv("FLET_SPINE_HOME", str(tmp_path / "empty"))
+    unavailable = await anim.Model.load(anim.sample()).probe()
+    assert unavailable.valid and not unavailable.ok and unavailable.render.status == "blocked"
+    assert unavailable.runtime.hint
+    with pytest.raises(ValueError):
+        await anim.probe_model(anim.sample(), timeout=float("nan"))
+    with pytest.raises(ValueError, match="delta"):
+        await anim.Model.load(anim.sample()).preview(delta=61)
+
+
+async def test_probe_classifies_failure_and_transparent_pose(monkeypatch):
+    from flet_anim import model as api
+
+    monkeypatch.setattr(
+        api, "check_backend", lambda *args, **kwargs: anim.BackendCheck("spine", "ready", "ok")
+    )
+
+    async def error(*args):
+        raise anim.RenderError("test worker failed")
+
+    monkeypatch.setattr(api, "_preview", error)
+    model = anim.Model.load(anim.sample())
+    failed = await model.probe()
+    assert failed.valid and not failed.ok and failed.render.status == "error"
+    assert "worker" in failed.render.message
+
+    async def transparent(*args):
+        return anim.Frame(1, 1, bytes(4), {}, [])
+
+    monkeypatch.setattr(api, "_preview", transparent)
+    clear = await model.probe()
+    assert clear.ok and clear.warnings[0].code == "empty_pose" and not clear.render.bounds
+    assert json.loads(json.dumps(clear.to_dict()))["render"]["status"] == "rendered"
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_preview_is_owned_and_independent_and_cli_render_is_json():
+    import multiprocessing as mp
+
+    before = {p.pid for p in mp.active_children()}
+    model = anim.Model.load(anim.sample())
+    first = await model.preview(width=140, height=120, animation="idle", delta=0.1)
+    second = await model.preview(width=140, height=120, skin="peach", delta=0.1)
+    assert first.image().size == (140, 120) and first.image().getbbox()
+    assert first.pixels != second.pixels and second.state["skin"] == "peach"
+    proc = subprocess.run(
+        [sys.executable, "-m", "flet_anim", "validate", "--sample", "spine", "--render"],
+        capture_output=True,
+        timeout=90,
+        check=True,
+    )
+    report = json.loads(proc.stdout)
+    assert report["ok"] and report["render"]["bounds"] and report["runtime"]["family"] == "4.2"
+    assert {p.pid for p in mp.active_children()} <= before

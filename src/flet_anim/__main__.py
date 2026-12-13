@@ -198,6 +198,12 @@ def main():
     validate.add_argument(
         "--runtime", action="store_true", help="Also check installed dependencies"
     )
+    validate.add_argument(
+        "--render",
+        action="store_true",
+        help="Render a test frame of the supplied model in a worker",
+    )
+    validate.add_argument("--timeout", type=float, default=30, help="Seconds per renderer request")
     validate.add_argument("--no-images", action="store_true", help="Skip image verification")
     validate.add_argument(
         "--strict", action="store_true", help="Treat optional file warnings as errors"
@@ -250,19 +256,24 @@ def main():
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
     if args.cmd == "validate":
-        from . import validate_model
+        import asyncio
+
+        from . import probe_model, validate_model
 
         if bool(args.src) == bool(args.sample):
             validate.error("Choose one model file or --sample spine")
         try:
-            result = validate_model(
-                args.src or sample(args.sample),
+            source = args.src or sample(args.sample)
+            options = dict(
                 kind=args.kind,
                 atlas=args.atlas,
                 family=args.family,
-                check_runtime=args.runtime,
                 check_images=not args.no_images,
             )
+            if args.render:
+                result = asyncio.run(probe_model(source, timeout=args.timeout, **options))
+            else:
+                result = validate_model(source, check_runtime=args.runtime, **options)
         except (OSError, ValueError) as exc:
             validate.error(str(exc))
         print(json.dumps(result.to_dict(), allow_nan=False, indent=2))

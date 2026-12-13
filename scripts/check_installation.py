@@ -96,6 +96,24 @@ def check(work, previous, desktop):
             options.extend(["--no-index", "--find-links", str(Path(path).resolve())])
         pip("install", "--quiet", *options, *args)
 
+    def preflight(*, installed):
+        result = json.loads(
+            run(
+                "-m",
+                "flet_anim",
+                "validate",
+                "--sample",
+                "spine",
+                "--runtime",
+                expect=0 if installed else 1,
+            )
+        )
+        assert result["valid"] and result["ok"] == installed and result["family"] == "4.2"
+        assert len(result["resources"]) == 3 and not result["issues"]
+        assert (result["runtime"]["status"] == "ready") == installed
+        if not installed:
+            assert result["runtime"]["hint"]
+
     def doctor(kind, *, success):
         result = json.loads(
             run(
@@ -139,6 +157,7 @@ for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet
 """,
     )
     assert doctor("gif", success=True)["status"] == "rendered"
+    preflight(installed=False)
     run(
         "-c",
         "import flet_anim as a; assert len(a.inspect_model(a.sample()).list_layers(bone='arm0')) == 3",
@@ -160,11 +179,13 @@ for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet
     assert doctor("rive", success=True)["client_tested"] is False
     assert doctor("spine", success=False)["code"] == "spine_runtime_missing"
     install(runtime_wheel())
+    preflight(installed=True)
     status = doctor("spine", success=True)
     assert status["status"] == "rendered" and status["structure_queries"]
     inventory = json.loads(run("-m", "flet_anim", "inspect", "--sample", "spine", "--structure"))
     assert len(inventory["bones"]) == 19 and len(inventory["layers"]) == 18
     pip("uninstall", "-y", RUNTIME)
+    preflight(installed=False)
     run("-c", BASE + "assert not anim.available('spine')")
     assert doctor("spine", success=False)["code"] == "spine_runtime_missing"
     install("--force-reinstall", "--no-deps", MAIN_WHEEL)

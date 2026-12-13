@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import math
+import sys
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Self
 
 from .capabilities import BackendCheck, check_backend
 from .catalog import ModelFile
+from .core import Frame
+from .core.session import frame_size, validate_frame
 from .inspection import inspect_model
 from .live2d import Live2D
 from .spine import Spine
@@ -55,6 +61,15 @@ class ModelIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelRenderCheck:
+    """One optional test frame. Pixel bytes and SDK objects are never retained."""
+
+    status: Literal["blocked", "rendered", "error"]
+    message: str = ""
+    bounds: tuple[int, int, int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ModelValidation:
     """File problems and optional static backend readiness are independent."""
 
@@ -64,6 +79,7 @@ class ModelValidation:
     resources: tuple[ModelResource, ...]
     issues: tuple[ModelIssue, ...]
     runtime: BackendCheck | None = None
+    render: ModelRenderCheck | None = None
 
     @property
     def errors(self) -> tuple[ModelIssue, ...]:
@@ -85,7 +101,11 @@ class ModelValidation:
     @property
     def ok(self) -> bool:
         """File checks and any requested dependency check passed."""
-        return self.valid and (self.runtime is None or self.runtime.ready)
+        return (
+            self.valid
+            and (self.runtime is None or self.runtime.ready)
+            and (self.render is None or self.render.status == "rendered")
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Return plain JSON data, including the runtime's repair hint when requested."""
@@ -101,6 +121,7 @@ class ModelValidation:
             ],
             "issues": [dict(asdict(i), path=str(i.path)) for i in self.issues],
             "runtime": asdict(self.runtime) if self.runtime else None,
+            "render": asdict(self.render) if self.render else None,
         }
 
 
@@ -134,6 +155,63 @@ def validate_model(
     ):
         report = replace(report, runtime=check_backend(report.kind, family=report.family))
     return report
+
+
+async def _preview(actor: Spine | Live2D, delta: float, timeout: float) -> Frame:
+    validate_frame(delta, ())
+    async with actor.session(timeout=timeout) as session:
+        frame = await session.frame(delta)
+        for event, data in frame.events:
+            if event == "error":
+                raise RuntimeError(str(data))
+        return frame
+
+
+async def probe_model(
+    src: str | Path | ModelFile,
+    *,
+    kind: str = "auto",
+    atlas: Atlas = None,
+    family: str | None = None,
+    timeout: float = 30,
+    check_images: bool = True,
+) -> ModelValidation:
+    """Preflight one trusted export and try rendering a 256×256 frame in a worker."""
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    paths = _paths(atlas)
+    check = partial(
+        validate_model,
+        src,
+        kind=kind,
+        atlas=paths,
+        family=family,
+        check_runtime=True,
+        check_images=check_images,
+    )
+    report = check() if sys.platform == "emscripten" else await asyncio.to_thread(check)
+    if not report.ok:
+        return replace(
+            report, render=ModelRenderCheck("blocked", "Resolve file or runtime errors first")
+        )
+    try:
+        actor: Live2D | Spine
+        if report.kind == "live2d":
+            actor = Live2D(report.path, width=256, height=256)
+        else:
+            actor = Spine(
+                report.path, width=256, height=256, atlas=list(paths) or None, family=family
+            )
+        frame = await _preview(actor, 0.1, timeout)
+        bounds = frame.image().getbbox()
+    except (RuntimeError, ValueError, OSError) as exc:
+        return replace(report, render=ModelRenderCheck("error", str(exc) or type(exc).__name__))
+    if bounds is None:
+        issue = ModelIssue(
+            "warning", "empty_pose", report.path, "The test pose is transparent at 0.1 seconds"
+        )
+        report = replace(report, issues=(*report.issues, issue))
+    return replace(report, render=ModelRenderCheck("rendered", bounds=bounds))
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +347,29 @@ class Model:
             core=core,
             timeout=timeout,
         )
+
+    async def probe(self, *, timeout: float = 30, check_images: bool = True) -> ModelValidation:
+        """Validate current files and test this specific model in a disposable session."""
+        return await probe_model(
+            self.file,
+            atlas=self.atlas,
+            family=self._requested_family,
+            timeout=timeout,
+            check_images=check_images,
+        )
+
+    async def preview(
+        self,
+        *,
+        width: int = 256,
+        height: int = 256,
+        delta: float = 0.1,
+        timeout: float = 30,
+        **options: Any,
+    ) -> Frame:
+        """Render one detached pose for a thumbnail without a mounted Flet page."""
+        frame_size(width, height)
+        return await _preview(self.player(width=width, height=height, **options), delta, timeout)
 
     def player(self, **options: Any) -> Spine | Live2D:
         """Make an independent, unmounted player. No native state is shared."""

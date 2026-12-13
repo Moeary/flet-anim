@@ -23,7 +23,15 @@ from .inspection import inspect_model
 from .inspector import ModelInspector
 from .live2d import Live2D
 from .lottie import Lottie
-from .model import Model, ModelIssue, ModelResource, ModelValidation, validate_model
+from .model import (
+    Model,
+    ModelIssue,
+    ModelRenderCheck,
+    ModelResource,
+    ModelValidation,
+    probe_model,
+    validate_model,
+)
 from .pet import DesktopPet, PetCloseError, PetMode, PetSettings, summon
 from .pet.controller import PetController
 from .pet.manager import PetManager
@@ -77,6 +85,8 @@ __all__ = [
     "TapAction",
     "ModelIssue",
     "ModelResource",
+    "ModelRenderCheck",
+    "probe_model",
     "ModelValidation",
     "ModelBrowser",
     "ModelFile",

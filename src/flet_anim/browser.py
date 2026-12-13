@@ -1,6 +1,7 @@
 """Flet picker for packaged samples and discovered Live2D and Spine models."""
 
 import asyncio
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
@@ -88,7 +89,11 @@ class ModelBrowser(ft.Dropdown):
         """Only the most recent scan may update this picker. A superseded scan returns ()."""
         self._generation += 1
         generation = self._generation
-        result = await asyncio.to_thread(find_models, folder, recursive=recursive)
+        result = (
+            find_models(folder, recursive=recursive)
+            if sys.platform == "emscripten"
+            else await asyncio.to_thread(find_models, folder, recursive=recursive)
+        )
         if generation != self._generation:
             return ()
         self.set_models(result)
@@ -100,6 +105,8 @@ class ModelBrowser(ft.Dropdown):
         path = self.selected_path
         if path is None:
             raise ValueError("Select a model to check")
+        if sys.platform == "emscripten":
+            return validate_model(path, check_runtime=check_runtime, check_images=check_images)
         return await asyncio.to_thread(
             validate_model, path, check_runtime=check_runtime, check_images=check_images
         )

@@ -31,6 +31,19 @@ if report.ok:
 - `validate_model(path)` 也可以直接检查损坏的入口。`missing` 含缺失的可选文件，声音和显示标签缺失属于警告。默认校验贴图文件头和 Pillow 支持的完整性信息，`check_images=False` 可以跳过。路径可以跨目录，只对可信的本地模型使用。Flet 事件里用 `await asyncio.to_thread(anim.validate_model, path)`。
 - `python -m flet_anim validate --sample spine --runtime` 仅向标准输出写 JSON。传入文件路径可替换 `--sample spine`，多图集可重复指定 `--atlas`。检查失败退出码为 1，`--strict` 还会对警告返回 1，命令行参数错误返回 2。
 
+### 检查真实渲染和生成预览
+
+静态检查会在 Spine JSON 的所有皮肤中查找图集区域，包括 4.1 和 4.2 的序列贴图。缺少区域时，`missing_region` 会指出皮肤、插槽和附件。二进制骨架的静态检查仅覆盖文件依赖和版本头。要验证实际模型能否加载，可用以下命令运行一次隔离渲染。
+
+```bash
+python -m flet_anim validate --sample spine --render
+python -m flet_anim validate "./models/character.model3.json" --render --timeout 60
+```
+
+Python 中可用 `report = await model.probe()` 或 `await anim.probe_model(path)`。`report.valid` 只表示文件校验通过，`report.ok` 包含本次要求的全部检查。`report.render.status` 为 `blocked`（前置检查失败）、`error`（渲染失败）或 `rendered`（得到一帧）。检查默认姿势前进 0.1 秒后的 256 × 256 图像。全透明时给出 `empty_pose` 警告，有些角色会从透明开始。不能凭这一帧推断所有动作、遮罩或换肤都正确。
+
+要获取实际图像，请从异步入口调用 `frame = await model.preview(width=256, height=256, delta=0.1)`，再用 `frame.image()` 取得 Pillow 图像。也可传入 `skin`、`animation` 或对应后端的其他构造参数。每次都会新建并释放会话，只适合偶尔预览。批量取帧请复用 [session](api.md)。入口脚本要保留 `if __name__ == "__main__"` 保护。原生渲染只在可信模型和原生 Python 主机上运行。
+
 ### 在页面中浏览目录
 
 `anim.ModelBrowser(samples={"Lumi": anim.sample()})` 是 Flet 下拉框，可以通过 `on_select` 读取 `event.control.selected_path`。异步调用 `await picker.scan(folder)` 替换扫描结果，保留内置条目，重名自动编号。多次扫描仅应用最后一次请求。选中外部模型后，`picker.selected_model` 提供 `ModelFile`，`await picker.validate_selected(check_runtime=True)` 可用来显示安装提示和资源清单。在 Studio 中，点播放设置下模型名旁的清单图标即可检查当前模型。

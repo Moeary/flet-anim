@@ -56,6 +56,10 @@ def main():
             """import asyncio, sys, pathlib, flet_anim as anim
 from importlib.util import find_spec
 assert pathlib.Path(anim.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix))
+model = anim.Model.load(anim.sample())
+assert len(model.bones) == 19 and set(model.animations) == {"wave","idle"}
+report = model.validate(check_runtime=True)
+assert report.valid and not report.ok and report.runtime.hint
 for name in ('numpy','OpenGL','live2d','glfw','rlottie_python','flet_rive','flet_lottie','flet_anim_spine_runtime'):
     assert find_spec(name) is None, name
 async def main():
@@ -64,7 +68,7 @@ async def main():
             frame=await s.frame(.12)
             later=await s.frame(.21)
             assert frame.image().getbbox() and later.image().getbbox() and s.pid is None
-            assert frame.pixels != later.pixels, sample
+            assert frame.pixels != later.pixels, name
 asyncio.run(main())
 print("Base wheel OK without OpenGL, NumPy or platform SDKs.")""",
         )

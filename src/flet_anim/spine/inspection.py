@@ -1,6 +1,7 @@
 """Static Spine JSON inventory. No atlas, renderer or native library required."""
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from ..structure import Attachment, Bone, Layer, ModelStructure
@@ -19,7 +20,12 @@ def _number(item: dict, key: str, default: float = 0) -> float:
     return float(number)
 
 
-def read_json(doc: dict, family: str | None = None) -> ModelStructure:
+def read_json(
+    doc: dict,
+    family: str | None = None,
+    *,
+    check_region: Callable[[Attachment, Any], None] | None = None,
+) -> ModelStructure:
     header = doc.get("skeleton", {})
     if not isinstance(header, dict):
         raise ValueError("Expected an unpacked Spine skeleton")
@@ -94,6 +100,8 @@ def read_json(doc: dict, family: str | None = None) -> ModelStructure:
         if not isinstance(skin, dict) or not isinstance(skin.get("attachments", {}), dict):
             raise ValueError("Invalid Spine skin")
         skin_name = _name(skin.get("name"), "skin name")
+        if skin_name in skin_names:
+            raise ValueError(f"Duplicate skin: {skin_name}")
         skin_names.append(skin_name)
         for slot_name, group in skin.get("attachments", {}).items():
             if slot_name not in slots or not isinstance(group, dict):
@@ -104,10 +112,14 @@ def read_json(doc: dict, family: str | None = None) -> ModelStructure:
                 kind = _name(item.get("type", "region"), "attachment type")
                 path = item.get("path")
                 if kind in ("mesh", "region", "linkedmesh"):
-                    path = _name(path or item.get("name") or key, "attachment path")
-                entries.append(
-                    Attachment(slot_name, skin_name, _name(key, "attachment key"), kind, path)
-                )
+                    path = _name(item.get("path", item.get("name", key)), "attachment path")
+                entry = Attachment(slot_name, skin_name, _name(key, "attachment key"), kind, path)
+                entries.append(entry)
+                if check_region and kind in ("mesh", "region", "linkedmesh"):
+                    sequence = (
+                        item.get("sequence") if (detected or family) in ("4.1", "4.2") else None
+                    )
+                    check_region(entry, sequence)
     animations = doc.get("animations", {})
     if not isinstance(animations, dict) or not all(
         name and isinstance(value, dict) for name, value in animations.items()

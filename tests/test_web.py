@@ -344,10 +344,21 @@ async def test_run_web_rejects_nested_event_loop():
 
 
 def test_public_web_type_hints_do_not_require_the_server():
+    import inspect
     from typing import get_type_hints
 
     for name in anim.__all__:
         value = getattr(anim, name)
         if callable(value) and not isinstance(value, type):
             get_type_hints(value)
+        elif inspect.isclass(value) and value.__module__.startswith("flet_anim"):
+            for key, attr in vars(value).items():
+                if key.startswith("_") and key != "__init__":
+                    continue
+                if isinstance(attr, property):
+                    attr = attr.fget
+                if isinstance(attr, (classmethod, staticmethod)):
+                    attr = attr.__func__
+                if inspect.isfunction(attr):
+                    get_type_hints(attr)
     assert get_type_hints(anim.web_app)["return"] is not None

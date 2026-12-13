@@ -12,7 +12,7 @@ from .model import ModelIssue, ModelResource, ModelValidation, _stamp
 from .spine.inspection import read_json
 from .spine.runtime import PINS
 from .spine.source import _atlas_pages, _binary_version, _get_skeleton, _infer_atlas
-from .structure import ModelStructure
+from .structure import Attachment, ModelStructure
 
 _READ_ERRORS = (OSError, ValueError, TypeError, OverflowError, RecursionError)
 
@@ -29,6 +29,10 @@ class _Files:
         self.motions: list[tuple[str, int]] = []
         self.expressions: list[str] = []
         self.hit_areas: list[str] = []
+        self._regions: set[str] = set()
+        self._max_region_length = 0
+        self._atlases = 0
+        self._partial_atlas = False
 
     @property
     def report(self) -> ModelValidation:
@@ -188,12 +192,15 @@ class _Files:
             for name in mapping:
                 self.ref("texture", name)
         if path is None:
+            self._partial_atlas = True
             return
         try:
             pages = _atlas_pages(path)
         except _READ_ERRORS as exc:
             self.issue("invalid_atlas", path, str(exc))
+            self._partial_atlas = True
             return
+        self._atlases += 1
         if mapping and len(mapping) != len(pages):
             self.issue(
                 "page_count", path, f"{len(pages)} pages but {len(mapping)} texture mappings"
@@ -204,6 +211,52 @@ class _Files:
                 self.ref("texture", lines[0].strip(), base=path.parent)
             if len(lines) < 2 or not any(":" in item for item in lines[1:]):
                 self.issue("invalid_atlas", path, f"Malformed atlas page {lines[0]!r}")
+                self._partial_atlas = True
+            for line in lines[1:]:
+                # Page and region properties use key:value. Only bare lines name regions.
+                if ":" not in line and (name := line.strip()):
+                    self._regions.add(name)
+                    self._max_region_length = max(self._max_region_length, len(name))
+
+    def _region(self, entry: Attachment, sequence: Any) -> None:
+        """Check region names across all pages without expanding unbounded sequences."""
+        base = entry.path
+        if not base:
+            return
+        location = f"skin {entry.skin!r}, slot {entry.slot!r}, attachment {entry.name!r}"
+        if sequence is None:
+            if base not in self._regions:
+                self.issue(
+                    "missing_region", self.path, f"Missing atlas region {base!r} for {location}"
+                )
+            return
+        if not isinstance(sequence, dict):
+            self.issue("invalid_sequence", self.path, f"Invalid region sequence for {location}")
+            return
+        count = sequence.get("count", 0)
+        start = sequence.get("start", 1)
+        digits = sequence.get("digits", 0)
+        index = sequence.get("setupIndex", 0)
+        if (
+            not all(type(n) is int and n >= 0 for n in (count, start, digits, index))
+            or index >= count
+        ):
+            self.issue("invalid_sequence", self.path, f"Invalid region sequence for {location}")
+            return
+        if count > len(self._regions) or len(base) + digits > self._max_region_length:
+            self.issue(
+                "missing_region",
+                self.path,
+                f"Atlas lacks the {count} regions of {base!r} for {location}",
+            )
+            return
+        for n in range(start, start + count):
+            name = base + str(n).zfill(digits)
+            if name not in self._regions:
+                self.issue(
+                    "missing_region", self.path, f"Missing sequence region {name!r} for {location}"
+                )
+                break
 
     def spine(
         self, data: bytes, doc: dict | None, atlas: tuple[Path, ...], family: str | None
@@ -240,7 +293,8 @@ class _Files:
                 self.atlas(self.add("atlas", path))
         if doc is not None:
             try:
-                self.structure = read_json(doc, family)
+                check = self._region if self._atlases and not self._partial_atlas else None
+                self.structure = read_json(doc, family, check_region=check)
             except _READ_ERRORS as exc:
                 self.issue("invalid_skeleton", skeleton or self.path, str(exc))
                 return
