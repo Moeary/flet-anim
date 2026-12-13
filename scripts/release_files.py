@@ -3,6 +3,7 @@
 import re
 import runpy
 import tomllib
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,45 @@ def notices(target: Path, *, include_guides: bool = False) -> None:
                 item = (doc.parent / href.split("#", 1)[0]).resolve()
                 if not item.is_relative_to(target.resolve()) or not item.is_file():
                     raise ValueError(f"Missing local guide link: {doc.name} -> {href}")
+
+
+def verify_studio_payload(output: Path) -> None:
+    """Detect stale Flet build caches, including rebuilds with unchanged versions."""
+    site = output / "site-packages"
+    for package, wheel in (("flet_anim", MAIN_WHEEL), ("flet_anim_spine_runtime", runtime_wheel())):
+        with zipfile.ZipFile(wheel) as archive:
+            expected = {
+                name
+                for name in archive.namelist()
+                if name.startswith(package + "/") and not name.endswith("/")
+            }
+            # Flutter's Python packager strips development files from applications.
+            shipped = {
+                p.relative_to(site).as_posix()
+                for p in (site / package).rglob("*")
+                if p.is_file() and "__pycache__" not in p.parts
+            }
+            missing = {
+                name for name in expected - shipped if not name.endswith(("/py.typed", ".cpp"))
+            }
+            if missing or shipped - expected:
+                raise RuntimeError(
+                    f"Unexpected Studio package inventory: {sorted(missing | (shipped - expected))}"
+                )
+            for name in sorted(shipped):
+                if (site / name).read_bytes() != archive.read(name):
+                    raise RuntimeError(f"Studio payload differs from the checked wheel: {name}")
+    for origin in (
+        "examples/studio.py",
+        "examples/pet_panel.py",
+        "examples/gallery_check.py",
+        "scripts/check_pet.py",
+        "scripts/desktop_smoke.py",
+    ):
+        if (output / "app" / Path(origin).name).read_bytes() != (ROOT / origin).read_bytes():
+            raise RuntimeError(
+                f"Studio bundles an outdated copy of {origin}. Rebuild the application."
+            )
 
 
 def wheel_hashes() -> dict[str, str]:

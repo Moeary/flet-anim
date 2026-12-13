@@ -9,7 +9,16 @@ import sys
 from pathlib import Path
 
 from offline import FLET_VERSION, dependencies, digest, download
-from release_files import MAIN_WHEEL, ROOT, STUDIO, VERSION, notices, runtime_wheel, wheel_hashes
+from release_files import (
+    MAIN_WHEEL,
+    ROOT,
+    STUDIO,
+    VERSION,
+    notices,
+    runtime_wheel,
+    verify_studio_payload,
+    wheel_hashes,
+)
 
 
 def main():
@@ -146,6 +155,7 @@ path = "src"
             raise RuntimeError(f"Missing Python runtime notice: {pattern}")
     if not (output / "data/flutter_assets/NOTICES.Z").is_file():
         raise RuntimeError("Missing Flutter notices")
+    verify_studio_payload(output)
     notices(output)
     (output / "FLETANIM-BUILD.json").write_text(
         json.dumps({"version": VERSION, "wheels": wheel_hashes()}, indent=2) + "\n",

@@ -18,6 +18,7 @@ from release_files import (
     VERSION,
     notices,
     runtime_wheel,
+    verify_studio_payload,
     wheel_hashes,
 )
 
@@ -112,6 +113,7 @@ def main():
     for name, digest in wheel_hashes().items():
         if checksum(DIST / "offline" / name) != digest:
             raise RuntimeError("Offline kit has stale wheels. Run pixi run offline.")
+    verify_studio_payload(desktop)
     studio = archive(desktop, f"FletAnim-Studio-{v}-win-x64")
     wheels = archive(DIST / "offline", f"FletAnim-Offline-{v}-win-x64")
     files = [MAIN_WHEEL, runtime_wheel(), SDIST, studio, wheels]
