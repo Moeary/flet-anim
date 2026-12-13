@@ -18,18 +18,20 @@ FletAnim 0.8 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 
 ## macOS
 
-在带有本地 0.8 改动的项目根目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
+从 0.8 源码目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
 
 ```bash
 bash scripts/verify_mac.sh
 pixi run --locked demo
 ```
 
-如需检验自己的 Live2D 模型，用 `bash scripts/verify_mac.sh "/Users/me/Models/character.model3.json"` 代替第一行。脚本运行锁定环境、编译四个 Spine 版本和 Live2D 本地绑定、检查图形上下文、运行 pytest、Flet 重挂载和画廊对比。打开 Studio 后，从“打开动画”选择同一个 JSON，可手动检查表情、注视、参数和透明边缘。另有 Spine 素材时，用 `export SPINE_MODEL="/path/to/hero.skel"` 和 `export SPINE_ATLAS="/path/to/hero.atlas"` 指定。测试不上传模型或截图。
+如需检验自己的 Live2D 模型，用 `bash scripts/verify_mac.sh "/Users/me/Models/character.model3.json"` 代替第一行。脚本运行锁定环境、编译四个 Spine 版本和 Live2D 本地绑定、检查图形上下文、运行 pytest、Flet 重挂载、动作浏览器、画廊对比和独立桌宠。打开 Studio 后，从“打开动画”选择同一个 JSON，可手动检查表情、注视、参数和透明边缘。另有 Spine 素材时，用 `export SPINE_MODEL="/path/to/hero.skel"` 和 `export SPINE_ATLAS="/path/to/hero.atlas"` 指定。测试不上传模型或截图。
 
 上游 [live2d-py 1.1.1](https://pypi.org/project/live2d-py/1.1.1/#files) 的 macOS 文件名中有 universal2。检查其中的 `_live2d.so` 得到 arm64 单架构和最低 macOS 26。0.4 在所有 Mac 上跳过这一上游绑定及 GLFW，使用本地兼容绑定和 CGL。较旧的 Apple Silicon 系统可在独立 venv 运行 `python -m pip install -e ".[spine,lottie]" "flet[desktop]==1.1.4"`，先验证其他组件。此路径没有覆盖所有旧版 macOS。
 
 [GLFW 在 macOS 的限制](https://www.glfw.org/docs/latest/compat_guide.html)要求区分 OpenGL 上下文。Spine 在 macOS 上使用 4.1 Core，Live2D 1.1.1 的 GLSL 120 着色器使用兼容上下文和 EXT 帧缓冲。通过 [CGL](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGL-MacProgGuide/opengl_pixelformats/opengl_pixelformats.html) 直接创建离屏上下文，先尝试硬件加速，虚拟机可使用系统的软件渲染器。本地构建关闭上游附加调试回调，在仅有 EXT 入口时补齐帧缓冲函数映射。应用打包要求见 [Flet macOS 构建说明](https://flet.dev/docs/publish/macos/)。
+
+[macOS 26.7.3 arm64 CI](https://github.com/Moeary/flet-anim/actions/runs/49112049491/job/151073853188) 在 Apple Software Renderer 上完成了上述流程，以及安装后验证和私有仓库示例获取。桌宠检查包含四种窗口模式、隐藏、恢复、布局和客户端退出码。真机仍需核对透明合成、Metal、Retina 与外部模型。
 
 ## Windows
 

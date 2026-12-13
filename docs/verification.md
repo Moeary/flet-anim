@@ -1,5 +1,17 @@
 # FletAnim 验证记录
 
+## 0.8.0 私有 GitHub 与桌面 CI
+
+2026-12-13，Mac 的初始对照点为 [67dcfe6](https://github.com/Moeary/flet-anim/commit/67dcfe6bee38838b5c85d0e264cb63f2d74c2f2b)。仓库可见性未改变，PyPI 尚未发布。各次运行的完整状态见 [Desktop 工作流](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml)。
+
+- 用独立环境安装 `7aabad7` 的通用 wheel，显式选择 `--github-auth`，从私有仓库的固定提交读取 22 个组件、51 个文件。文件大小和 SHA-256 均与清单相符。最小示例首次只取一个脚本，已缓存组件在移除 GitHub CLI 路径和令牌后仍可读取。用下载的代码实测动作浏览器、下拉选择器、独立桌宠和 10 帧 WebP 导出。匿名读取私有文件会收到 404。[获取命令与离线方式](examples.md)。
+- [macOS arm64 任务](https://github.com/Moeary/flet-anim/actions/runs/49112049491/job/151073853188) 使用 macOS 26.7.3 和 Apple Software Renderer。Pixi 与独立 wheel 两次各 324 项通过、17 项跳过。最低依赖环境 275 项通过、66 项跳过。四套 Spine 切换 1,600 帧，12 项画廊、动作浏览器和桌宠通过，4 个桌面客户端退出码均为 0。未在此任务中提供私人模型。
+- [Windows 2025 任务](https://github.com/Moeary/flet-anim/actions/runs/49112049491/job/151073853500) 安装后的 wheel 有 325 项通过、16 项跳过。真实 GitHub 下载、Rive 共装、四套 Spine 和桌面画廊通过。包含外部模型的 HEDT 环境另有 344 项通过。
+- 初轮 Windows 的 pip JSON 在系统代码页下产生非 UTF-8 字节，隔离子进程改为显式 `-X utf8`。Spine 恢复检查改为在播放暂停后比较开启和清除标记前后的画面，额外比对姿态与网格，保留原有累计像素误差上限和 alpha 检查。macOS 独立窗口不再等待该平台没有发出的 SHOW 事件后执行隐藏和再显示。
+- 轻量环境的动作浏览器需要等到 Flutter 画出内容才能关闭。Ubuntu 首次绘制可能仍是 1×1 占位面。使用原超时限制等待有效尺寸和非空画面，独立 Ubuntu 24.04 虚拟机连续 3 次返回 540×388 画面、退出码 0。持续空白或始终未完成绘制的情况单独测试。
+
+下方保留推送前的本地预览记录，包体大小、提交、网络测试和平台覆盖对应各次记录。
+
 ## 0.8.0 动作表、按需示例与发行预检 · 本地预览
 
 2026-12-13，HEDT。动作表复用为 `7a84c52`，发行检查为 `bc25fc8`，诊断提示为 `0687b06`，示例读取修复为 `913e4d5`，可选示例固定到 `11cffe9ad1b62a2e45f6d1d7c4537644f3e3a444`。使用 Flet 1.1.4、Pixi 0.86.0。验证在 Windows 真机和本机 Linux 虚拟机完成。本轮没有推送、运行远端 CI 或发布。0.8.0 尚无 macOS 实机数据，旧版 Mac 反馈单列于后文。

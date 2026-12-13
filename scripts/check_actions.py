@@ -21,6 +21,28 @@ import flet_anim as anim
 passed = False
 
 
+async def wait_for_browser_paint(page: ft.Page, shot: ft.Screenshot) -> None:
+    # GTK can acknowledge the native window while Flutter still exposes the
+    # initial 1x1 surface. Require an actual render before closing the client.
+    last = None
+    try:
+        async with asyncio.timeout(float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", "45"))):
+            await page.window.wait_until_ready_to_show()
+            while True:
+                preview = await shot.capture(pixel_ratio=0.5)
+                with Image.open(io.BytesIO(preview)) as screen:
+                    low, high = screen.convert("L").getextrema()
+                    last = screen.size, low, high
+                    if screen.width > 100 and screen.height > 100 and low < high:
+                        print("Asset-only browser painted", screen.size, flush=True)
+                        return
+                await asyncio.sleep(0.1)
+    except TimeoutError as exc:
+        raise TimeoutError(
+            f"No painted browser frame. Last size and intensity range: {last}"
+        ) from exc
+
+
 async def main(page: ft.Page):
     global passed
     page.window.skip_task_bar = True
@@ -92,17 +114,8 @@ async def main(page: ft.Page):
             actor = browser.actor
             if not anim.available("spine", family="4.2"):
                 assert actor is None and len(browser.actions) == 2
-                # Without a renderer there is no frame acknowledgement. Let
-                # Flutter finish creating the window and painting its fallback
-                # before asking it to close, including on slow Windows runners.
-                async with asyncio.timeout(float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", "45"))):
-                    await page.window.wait_until_ready_to_show()
-                    preview = await shot.capture(pixel_ratio=0.5)
-                with Image.open(io.BytesIO(preview)) as screen:
-                    assert screen.width > 100 and screen.height > 100
-                    low, high = screen.convert("L").getextrema()
-                    assert low < high
-                print("Asset-only browser painted and acknowledged", flush=True)
+                # This path has no renderer to send frame acknowledgements.
+                await wait_for_browser_paint(page, shot)
                 break
             assert actor
             async with asyncio.timeout(float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", "45"))):
