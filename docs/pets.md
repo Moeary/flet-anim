@@ -22,6 +22,41 @@ pixi run --locked pet "./models"
 
 ![桌宠互动设置](pet-actions.png)
 
+## 管理多个窗口和保存布局
+
+在 Flet 的 `main(page)` 中创建一个 `pets = anim.PetManager(page)`，让按钮事件共用。退出窗口前调用 `await pets.close()`。以下独立脚本只需基础包，macOS 和 Linux 另装 `flet[desktop]`。它会在临时目录内保存再恢复两只桌宠。
+
+```python
+import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import flet_anim as anim
+
+
+async def main():
+    with TemporaryDirectory() as folder:
+        async with anim.PetManager() as pets:
+            await pets.summon("scout", anim.sample("aseprite"), x=40, y=80)
+            await pets.summon("orbit", anim.sample("gif"), x=380, y=80)
+            await asyncio.sleep(2)
+            path = await pets.save(Path(folder) / "pets.json")
+            await pets.close_all()
+            await pets.restore(path)
+            await pets["orbit"].configure(mirror=True, opacity=0.8)
+            await asyncio.sleep(2)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+- `pets` 是以名称为键的只读映射。可以传入 `Model`、路径或已有播放器。只在渲染首帧后加入映射。关闭或右键收回会自动移除。名称区分大小写，启动中的同名请求也会被拒绝。
+- `await pets.hide_all()`、`await pets.show_all()` 保留各自的暂停状态。`pets.pause_all()`、`pets.play_all()` 控制播放。`await pets.dismiss(name)` 关闭一个。`await pets.close_all()` 取消正在启动的窗口，等待每个窗口清理完成，随后仍可召唤。退出 `async with` 或 `await pets.close()` 结束管理器的生命周期。
+- 布局包含来源、窗口坐标、模式、缩放、透明度、镜像、置顶和鼠标设置，以及主要播放参数、皮肤、暂停和显隐。内置示例按名称保存。外部文件优先相对布局文件定位，跨 Windows 盘符时使用绝对路径。布局不复制素材，也不包含回调、Core 路径、运行时、驱动、播放进度或原生句柄。自定义播放器子类不能自动保存。
+- 只打开信任的本地布局，其中的路径可以引用上级目录。保存时会原子替换本库的布局文件，遇到已有的其他 JSON 会报错。恢复先解析所有选项，再隐藏加载新窗口。任何首帧失败都会收回本批新窗口，保留原有桌宠。默认拒绝重名，`replace=True` 在新窗口就绪后替换同名桌宠，其他桌宠保留。替换完成后，旧窗口清理错误会单独抛出。
+- `await pet.close()` 和 `await pet.wait_closed()` 会汇报 `PetCloseError`，`pet.closed` 表示该句柄已停用，`pet.close_error` 可在关闭回调中读取。管理器批量关闭会尝试清理全部窗口，再用 `ExceptionGroup` 归集失败。播放器自己的回调中可请求 `await pet.close()`，批量关闭应安排到独立任务中。
+
 ## 接入自己的 Flet 主界面
 
 从源码目录安装 `python -m pip install ".[spine]" "flet[desktop]==1.1.4"`，另行[安装或构建 4.2 运行时](installation.md)。将下面的程序保存成 `main.py` 并运行 `python main.py`。进入异步按钮事件时，预览已挂载，`summon` 会为桌宠创建独立的 Spine 副本。

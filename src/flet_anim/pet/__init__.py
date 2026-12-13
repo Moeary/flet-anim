@@ -31,6 +31,17 @@ Closed = Callable[["DesktopPet[Any]"], None | Awaitable[None]]
 _active: set[DesktopPet[Any]] = set()
 
 
+def _desktop_page(page: ft.Page | None) -> ft.Page | None:
+    context = None
+    with suppress(RuntimeError):
+        context = ft.context.page
+    if sys.platform == "emscripten" or any(p is not None and p.web for p in (page, context)):
+        raise RuntimeError("Desktop pets require a local desktop application, not a web session")
+    if sys.platform not in ("linux", "darwin", "win32"):
+        raise RuntimeError("Desktop pets support Windows, macOS and Linux")
+    return page if page is not None else context
+
+
 def _surface(backend: Backend, logical: Point, notify: Notify) -> Surface:
     if backend not in ("auto", "win32", "flet"):
         raise ValueError("backend must be 'auto', 'win32' or 'flet'")
@@ -119,7 +130,8 @@ class DesktopPet(Generic[T]):
                 self._settings = await self._surface.open(self._settings)
                 if self._closing.is_set():
                     raise RuntimeError("Desktop window closed while starting")
-                self.showing.set()
+                if self._settings.visible:
+                    self.showing.set()
                 self.player._attach_output(self)
                 _active.add(self)
                 self._lifetime = asyncio.create_task(self._watch(), name="flet-anim-pet")
@@ -368,6 +380,7 @@ async def summon(
     click_through: bool = ...,
     draggable: bool = ...,
     mirror: bool = ...,
+    visible: bool = ...,
     page: ft.Page | None = ...,
     on_close: Closed | None = ...,
     timeout: float = ...,
@@ -388,6 +401,7 @@ async def summon(
     click_through: bool = ...,
     draggable: bool = ...,
     mirror: bool = ...,
+    visible: bool = ...,
     page: ft.Page | None = ...,
     on_close: Closed | None = ...,
     timeout: float = ...,
@@ -408,6 +422,7 @@ async def summon(
     click_through: bool = False,
     draggable: bool = True,
     mirror: bool = False,
+    visible: bool = True,
     page: ft.Page | None = None,
     on_close: Closed | None = None,
     timeout: float = 30,
@@ -418,15 +433,10 @@ async def summon(
     Pass an unmounted player to keep its typed control methods, or a trusted local path
     plus Player options. Already mounted Spine and Live2D players are cloned without
     callbacks. Awaiting this call waits for the first frame. A right click
-    dismisses the pet. Browser sessions cannot spawn windows on the server.
+    dismisses the pet. Set visible=False to prime the first frame and park it.
+    Browser sessions cannot spawn windows on the server.
     """
-    context = None
-    with suppress(RuntimeError):
-        context = ft.context.page
-    if sys.platform == "emscripten" or any(p is not None and p.web for p in (page, context)):
-        raise RuntimeError("Desktop pets require a local desktop application, not a web session")
-    if sys.platform not in ("linux", "darwin", "win32"):
-        raise RuntimeError("Desktop pets support Windows, macOS and Linux")
+    context = _desktop_page(page)
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive")
     options = PetSettings(
@@ -439,6 +449,7 @@ async def summon(
         click_through=click_through,
         draggable=draggable,
         mirror=mirror,
+        visible=visible,
     )
     if isinstance(source, (Live2D, Spine)) and source.mounted:
         source = source.clone()
@@ -467,6 +478,6 @@ async def summon(
         player = view
     else:
         raise TypeError("Provide an unmounted animation player or a local model path")
-    pet = DesktopPet(player, options, backend, page if page is not None else context, on_close)
+    pet = DesktopPet(player, options, backend, context, on_close)
     await pet._open(timeout)
     return pet

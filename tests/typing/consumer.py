@@ -40,6 +40,11 @@ async def example(path: Path) -> None:
     assert_type(model.player(), anim.Spine | anim.Live2D)
     assert_type(model.validate(check_runtime=True), anim.ModelValidation)
     assert_type(anim.validate_model(path).runtime, anim.BackendCheck | None)
+    async with anim.PetManager() as pets:
+        handle = await pets.summon("one", actor)
+        assert_type(handle, anim.DesktopPet[anim.Spine])
+        assert_type(await pets.save(path), Path)
+        assert_type(await pets.restore(path), tuple[str, ...])
     live = anim.Live2D(path)
     assert_type(live.clone(), anim.Live2D)
     assert_type(live.motions, tuple[tuple[str, int], ...])

@@ -239,9 +239,9 @@ class FletWindow:
                     page.update()
                     await page.window.wait_until_ready_to_show()
                     page.window.visible = True
-            page.window.opacity = self._options.opacity
-            page.update()
             self._shown = True
+            self._set(page, self._options)
+            page.update()
 
     async def apply(self, settings: PetSettings) -> PetSettings:
         page = self._page

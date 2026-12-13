@@ -15,6 +15,7 @@ from .live2d import Live2D
 from .lottie import Lottie
 from .model import Model, ModelIssue, ModelResource, ModelValidation, validate_model
 from .pet import DesktopPet, PetCloseError, PetMode, PetSettings, summon
+from .pet.manager import PetManager
 from .player import Player, detect
 from .rive import Rive
 from .samples import sample
@@ -67,6 +68,7 @@ __all__ = [
     "Part",
     "Lottie",
     "PetCloseError",
+    "PetManager",
     "PetMode",
     "PetSettings",
     "Player",

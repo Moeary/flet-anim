@@ -660,7 +660,12 @@ class AnimationView(ft.Container):
                         self._reset_clock = True
                         await asyncio.sleep(0.08)
                         continue
-                    if self._output is not None and not self._output.showing.is_set():
+                    # Even a hidden pet needs its first frame to confirm a successful open.
+                    if (
+                        self._output is not None
+                        and self._count
+                        and not self._output.showing.is_set()
+                    ):
                         self._reset_clock = True
                         await self._output.showing.wait()
                         continue

@@ -468,3 +468,284 @@ async def test_both_cleanup_errors_do_not_mask_body_failure(monkeypatch, display
     assert "code -6" in str(primary.value.__notes__)
     assert pet.closed and len(pet.close_error.errors) == 2
     assert displays[0].releases == 1 and not desktop._active
+
+
+async def test_manager_lifecycle_names_and_groups(displays):
+    removed = []
+    async with anim.PetManager(on_close=lambda pet: removed.append(pet)) as pets:
+        first, second = await asyncio.gather(
+            pets.summon("alpha", anim.sample("gif"), visible=False),
+            pets.summon("beta", anim.sample("apng")),
+        )
+        assert not first.visible and len(displays[0].frames) == 1
+        assert second.visible and set(pets) == {"alpha", "beta"}
+        assert pets["alpha"] is first and not pets.busy
+        with pytest.raises(ValueError, match="already"):
+            await pets.summon("alpha", anim.sample("gif"))
+        with pytest.raises(ValueError, match="name"):
+            await pets.summon("  ", anim.sample("gif"))
+        pets.pause_all()
+        assert all(pet.player.paused for pet in pets.values())
+        await pets.show_all()
+        await pets.hide_all()
+        assert not any(pet.visible for pet in pets.values())
+        await pets.show_all()
+        pets.play_all()
+        assert all(pet.visible and not pet.player.paused for pet in pets.values())
+        displays[1].notify("close")
+        await second.wait_closed()
+        assert removed == [second] and list(pets) == ["alpha"]
+        await pets.dismiss("alpha")
+        await pets.close_all()
+        assert removed == [second, first] and not pets
+        await pets.summon("alpha", anim.sample("gif"))
+    assert pets.closed and len(removed) == 3 and not desktop._active
+    with pytest.raises(RuntimeError, match="closed"):
+        await pets.summon("beta", anim.sample("gif"))
+    await pets.close()
+
+
+async def test_manager_cancels_pending_startup_and_reuses_name(displays, monkeypatch, tmp_path):
+    start = asyncio.Event()
+    original = Window.open
+
+    async def block(win, settings):
+        start.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(Window, "open", block)
+    async with anim.PetManager() as pets:
+        opening = asyncio.create_task(pets.summon("A", anim.sample("gif")))
+        await start.wait()
+        with pytest.raises(ValueError, match="already"):
+            await pets.summon("A", anim.sample("gif"))
+        with pytest.raises(RuntimeError, match="pending"):
+            await pets.save(tmp_path / "bad.json")
+        await asyncio.wait_for(asyncio.gather(pets.close_all(), pets.close_all()), 2)
+        with pytest.raises(asyncio.CancelledError):
+            await opening
+        assert not pets.busy and not pets and displays[0].releases == 1
+        monkeypatch.setattr(Window, "open", original)
+        await pets.summon("A", anim.sample("gif"))
+    assert displays[-1].releases == 1
+
+
+async def test_manager_release_exceptions_and_outer_cancellation(displays, monkeypatch):
+    started, proceed = asyncio.Event(), asyncio.Event()
+
+    async def delayed(win):
+        started.set()
+        await proceed.wait()
+        win.releases += 1
+        if win is displays[0]:
+            raise OSError("first window failed")
+
+    monkeypatch.setattr(Window, "close", delayed)
+    pets = anim.PetManager()
+    for name in ("first", "second"):
+        await pets.summon(name, anim.sample("gif"), autoplay=False)
+    job = asyncio.create_task(pets.close_all())
+    await started.wait()
+    job.cancel()
+    await asyncio.sleep(0)
+    assert not job.done()
+    proceed.set()
+    with pytest.raises(ExceptionGroup) as errors:
+        await job
+    assert isinstance(errors.value.exceptions[0], anim.PetCloseError)
+    assert "first" in str(errors.value.exceptions[0].__notes__)
+    assert not pets and all(win.releases == 1 for win in displays)
+    await pets.close()
+
+
+async def test_portable_layout_save_restore_and_replace(displays, tmp_path):
+    folder = tmp_path / "外部素材"
+    folder.mkdir()
+    external = folder / "picture.gif"
+    external.write_bytes(anim.sample("gif").read_bytes())
+    original = folder / "房间.json"
+    actor = anim.Gif(
+        external, width=144, height=128, pixel_ratio=1.25, autoplay=False, fps=18, speed=1.2
+    )
+    actor.set_view(1.2, 0.1, 0.2)
+    async with anim.PetManager() as pets:
+        pet = await pets.summon(
+            "星",
+            actor,
+            x=44,
+            y=96,
+            scale=1.5,
+            mode="desktop",
+            mirror=True,
+            draggable=False,
+            click_through=True,
+            opacity=0.8,
+        )
+        await pet.hide()
+        settings = pet.settings
+        await pets.summon("scout", anim.sample("aseprite"), autoplay=False)
+        await pets.save(original)
+        assert await pets.save(original) == original
+        assert str(tmp_path) not in original.read_text(encoding="utf8")
+        data = json.loads(original.read_bytes())["pets"]
+        assert data[0]["source"] == {"path": "picture.gif"} and data[1]["source"] == {
+            "sample": "aseprite"
+        }
+        assert "core" not in str(data) and "backend" not in str(data)
+        with pytest.raises(ValueError, match="already"):
+            await pets.restore(original)
+        assert len(displays) == 2
+        await pets.close_all()
+        relocated = tmp_path / "moved"
+        folder.rename(relocated)
+        layout = relocated / original.name
+        assert await pets.restore(layout) == ("星", "scout")
+        new = pets["星"]
+        assert new.settings == settings and not new.visible and new.player.paused
+        assert new.player.speed == 1.2 and new.player.fps == 18
+        assert new.player._view_transform == (1.2, 0.1, 0.2) and new.player._size == (180, 160)
+        assert pets["scout"].visible and pets["scout"].player.paused
+        await new.show()
+        other = await pets.summon("other", anim.sample("gif"))
+        await pets.restore(layout, replace=True)
+        assert new.closed and not pets["星"].visible and pets["other"] is other
+    assert not desktop._active and all(win.releases == 1 for win in displays)
+
+
+async def test_layout_keeps_old_pets_and_rolls_back_failed_start(displays, tmp_path, monkeypatch):
+    closed = []
+    async with anim.PetManager(on_close=lambda pet: closed.append(pet)) as pets:
+        for name in ("one", "two"):
+            await pets.summon(name, anim.sample("gif"), autoplay=False)
+        layout = await pets.save(tmp_path / "layout.json")
+        before = dict(pets)
+        original = Window.draw
+
+        async def fail(win, frame):
+            assert not win.settings.visible
+            if len(displays) == 4 and win is displays[3]:
+                raise OSError("bad second frame")
+            await original(win, frame)
+
+        monkeypatch.setattr(Window, "draw", fail)
+        with pytest.raises(RuntimeError, match="bad second frame"):
+            await pets.restore(layout, replace=True)
+        assert dict(pets) == before and not closed
+        assert all(w.releases == 1 for w in displays[2:]) and len(displays) == 4
+    assert len(closed) == 2 and not desktop._active
+
+
+async def test_layout_never_supplies_code_or_overwrites_other_json(displays, tmp_path):
+    async with anim.PetManager() as pets:
+        await pets.summon("x", anim.sample("gif"))
+        layout = await pets.save(tmp_path / "scene.json")
+        good = layout.read_bytes()
+        await pets.close_all()
+        for key, value in (
+            ("core", "evil.dll"),
+            ("on_hit", "a.b"),
+            ("width", True),
+            ("autoplay", "yes"),
+            ("mouse_tracking", True),
+            ("fps", float("nan")),
+        ):
+            data = json.loads(good)
+            data["pets"][0]["options"][key] = value
+            layout.write_text(json.dumps(data), encoding="utf8")
+            with pytest.raises(ValueError):
+                await pets.restore(layout)
+        for bad in ('{"version":1,"version":1}', "{}", "[]", '{"format":"other"}'):
+            layout.write_text(bad, encoding="utf8")
+            with pytest.raises(ValueError):
+                await pets.save(layout)
+            assert layout.read_text(encoding="utf8") == bad
+        assert len(displays) == 1
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [
+        "gif",
+        "apng",
+        "webp",
+        "sequence",
+        "sheet",
+        "dragonbones",
+        "aseprite",
+        "lottie",
+        "dotlottie",
+        "tgs",
+        "spine",
+        "live2d",
+    ],
+)
+async def test_layout_players_roundtrip(sample, tmp_path, displays):
+    if sample in ("lottie", "dotlottie", "tgs") and not anim.available("lottie"):
+        pytest.skip("Needs Lottie")
+    if sample == "spine" and not anim.available("spine", family="4.2"):
+        pytest.skip("Needs Spine 4.2")
+    if sample == "live2d" and (not os.getenv("LIVE2D_MODEL") or not anim.available("live2d")):
+        pytest.skip("Needs Live2D")
+    path = os.environ["LIVE2D_MODEL"] if sample == "live2d" else anim.sample(sample)
+    source = anim.Model.load(path) if sample in ("spine", "live2d") else path
+    async with anim.PetManager() as pets:
+        pet = await pets.summon(sample, source, width=128, height=128, autoplay=False)
+        if sample == "spine":
+            pet.player.set_skin("peach")
+            pet.player.set_animation("wave")
+            await pet.player.flush()
+        if sample == "live2d":
+            pet.player.set_auto_blink(False)
+            await pet.player.flush()
+        layout = await pets.save(tmp_path / "pets.json")
+        await pets.close_all()
+        await pets.restore(layout)
+        actor = pets[sample].player
+        assert actor.paused and actor.frames_rendered == 1 and actor.snapshot().getbbox()
+        if sample == "spine":
+            assert actor.state["animation"] == "wave" and actor.state["skin"] == "peach"
+        if sample == "live2d":
+            assert not actor.state["auto_blink"]
+
+
+async def test_manager_self_join_rejected_before_publication_and_web_denied(displays):
+    with pytest.raises(RuntimeError, match="web session"):
+        anim.PetManager(SimpleNamespace(web=True))
+    called = asyncio.Event()
+    async with anim.PetManager() as pets:
+
+        async def callback(event):
+            with pytest.raises(RuntimeError, match="callback"):
+                await pets.close()
+            called.set()
+
+        pet = await asyncio.wait_for(pets.summon("pet", anim.sample("gif"), on_ready=callback), 3)
+        await asyncio.wait_for(called.wait(), 2)
+        assert not pets.closed and not pet.closed
+    assert not desktop._active
+
+
+async def test_restore_cancelled_while_opening_one_window(displays, monkeypatch, tmp_path):
+    original = Window.open
+    entered = asyncio.Event()
+
+    async def blocked(win, settings):
+        if len(displays) == 4:
+            entered.set()
+            await asyncio.Event().wait()
+        return await original(win, settings)
+
+    async with anim.PetManager() as pets:
+        for name in ("one", "two"):
+            await pets.summon(name, anim.sample("gif"), autoplay=False)
+        path = await pets.save(tmp_path / "layout.json")
+        original_pets = dict(pets)
+        monkeypatch.setattr(Window, "open", blocked)
+        job = asyncio.create_task(pets.restore(path, replace=True))
+        await asyncio.wait_for(entered.wait(), 3)
+        job.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await job
+        assert dict(pets) == original_pets and len(desktop._active) == 2 and not pets.busy
+        assert all(w.releases == 1 for w in displays[2:])
+    assert not desktop._active
