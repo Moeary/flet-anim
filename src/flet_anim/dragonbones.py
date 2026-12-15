@@ -280,12 +280,12 @@ def _mesh(target, part, display, bones, bone_names, matrix, projection):
             for at, source in zip(area, texture, strict=True)
         ):
             groups[-1][1].append(area)
-        elif inverse := _inverse(_basis(area)):
-            groups.append((_product(_basis(texture), inverse), [area]))
+        elif (screen := _inverse(_basis(area))) is not None:
+            groups.append((_product(_basis(texture), screen), [area]))
     part = part.convert("RGBa")
     left, top = bounds[:2]
     layer = Image.new("RGBa", (bounds[2] - left, bounds[3] - top))
-    for inverse, areas in groups:
+    for to_texture, areas in groups:
         box = _covered([point for area in areas for point in area], target.size)
         if not box:
             continue
@@ -293,7 +293,7 @@ def _mesh(target, part, display, bones, bone_names, matrix, projection):
         draw = ImageDraw.Draw(mask)
         for area in areas:
             draw.polygon([(x - box[0], y - box[1]) for x, y in area], 255)
-        layer.paste(_cut(part, inverse, box), (box[0] - left, box[1] - top), mask)
+        layer.paste(_cut(part, to_texture, box), (box[0] - left, box[1] - top), mask)
     target.alpha_composite(layer.convert("RGBA"), (left, top))
 
 

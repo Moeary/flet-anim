@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 # The library is imported late, so that only the runtime hook can protect this script.
@@ -36,8 +37,22 @@ if __name__ == "__main__":
 """
 
 
+def running(program):
+    """Processes of the packaged program, including its renderers."""
+    if sys.platform == "win32":
+        command = ["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {program.name}"]
+        name = program.name
+    else:
+        command, name = ["ps", "-axo", "pid=,command="], str(program)
+    output = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    return [line for line in output.splitlines() if name in line]
+
+
 def main():
-    with tempfile.TemporaryDirectory(prefix="flet-anim-packaging-") as tmp:
+    # Windows may scan new programs for a while after they end, and locks them meanwhile.
+    with tempfile.TemporaryDirectory(
+        prefix="flet-anim-packaging-", ignore_cleanup_errors=True
+    ) as tmp:
         work = Path(tmp).resolve()
         script = work / "player_app.py"
         script.write_text(PROGRAM, encoding="utf-8")
@@ -51,13 +66,13 @@ def main():
                 options += ["--add-binary", f"{library}:."]
             subprocess.run(
                 [sys.executable, "-I", "-m", "PyInstaller", "-y", "--log-level", "WARN"]
-                + [mode, *options, str(script)],
+                + ["--distpath", str(work / mode[2:]), mode, *options, str(script)],
                 cwd=work,
                 env=env,
                 check=True,
                 timeout=600,
             )
-            program = work / "dist" / script.stem
+            program = work / mode[2:] / script.stem
             if mode == "--onedir":
                 program = program / script.stem
             (work / "runs").unlink(missing_ok=True)
@@ -65,6 +80,11 @@ def main():
             if sys.platform == "win32":
                 program = program.with_suffix(".exe")
             subprocess.run([program], cwd=work, env=env, check=True, timeout=300)
+            deadline = time.monotonic() + 10
+            while left := running(program):
+                if time.monotonic() > deadline:
+                    raise SystemExit(f"{mode}: processes outlive the program: {left}")
+                time.sleep(0.2)
             starts = (work / "runs").read_text().splitlines()
             if len(starts) != 1:
                 raise SystemExit(f"{mode}: the program ran {len(starts)} times: {starts}")
@@ -73,9 +93,6 @@ def main():
             if failed:
                 raise SystemExit(f"{mode}: {json.dumps(failed, indent=2)}")
             print(mode, "rendered", ", ".join(found), flush=True)
-            # The next build uses the same name for a file instead of a folder.
-            if mode == "--onedir":
-                (work / "dist").rename(work / "folder")
 
 
 if __name__ == "__main__":
