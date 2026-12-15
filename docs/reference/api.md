@@ -81,7 +81,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 - 播放器滚出列表、所在标签页未选中，或自身、父容器、主窗口被隐藏时，播放会暂停，不触发 `on_error`。重新显示后从原姿势继续。
 - 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
-- `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。
+- `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载失败需要显式 `reload()`。渲染进程若在播放 10 秒以上后意外退出或停止响应（例如显卡驱动重置），播放器会带着当前的外观和动作自动重启一次并记录警告。十分钟内再次失败则触发 `on_error`，此后同样需要 `reload()`。
 - 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
 - `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
 

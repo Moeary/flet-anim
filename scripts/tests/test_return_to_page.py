@@ -2,10 +2,13 @@
 
 import asyncio
 import os
+import signal
+from contextlib import suppress
 
 import pytest
 
 import flet_anim as anim
+from flet_anim.core import view
 
 pytest.importorskip("numpy", reason="Model extras are not installed")
 from test_spine_controls import FAMILIES, rig  # noqa: E402
@@ -164,3 +167,39 @@ async def test_live2d_keeps_its_look(open_stage):
     await player.flush(timeout=30)
     await leave_and_return(stage)
     assert not any(key[0] in ("parameter", "tint") for key in player._held)
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_lost_renderer_is_replaced_once(tmp_path, open_stage, monkeypatch):
+    stage = await open_stage(spine(tmp_path, "4.2"))
+    player = stage.player
+    stage.show()
+    player.set_skin("left-red")
+    before = await player.flush(timeout=20)
+
+    async def crash():
+        pid = player.renderer_pid
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        with suppress(RuntimeError, TimeoutError):
+            await player.flush(timeout=20)
+        return pid
+
+    monkeypatch.setattr(view, "_STABLE", 0.0)
+    pid = await crash()
+    after = await player.flush(timeout=20)
+    assert player.renderer_pid not in (None, pid) and not stage.errors
+    assert after.state["skin"] == "left-red" and after.pixels == before.pixels
+
+    # Another failure soon after is not a coincidence.
+    await crash()
+    assert len(stage.errors) == 1 and "rig" in stage.errors[0]
+    assert player.renderer_pid is None
+
+    # Neither is one right after loading.
+    monkeypatch.setattr(view, "_STABLE", 60.0)
+    player._recovered = None
+    player.reload()
+    stage.show()
+    await player.flush(timeout=20)
+    await crash()
+    assert len(stage.errors) == 2

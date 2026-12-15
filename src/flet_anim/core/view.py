@@ -20,9 +20,21 @@ from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 import flet as ft
 from PIL import Image
 
-from .session import Command, Frame, RenderSession, Session, frame_size, validate_command
+from .session import (
+    Command,
+    Frame,
+    RendererLost,
+    RenderSession,
+    Session,
+    frame_size,
+    validate_command,
+)
 
 log = logging.getLogger(__name__)
+
+# A renderer that ran for this long and then fails is replaced once per interval.
+_STABLE = 10.0
+_RECOVERY_INTERVAL = 600.0
 
 
 def _encode_web_frame(frame: Frame, codec: Literal["png", "webp"]) -> bytes:
@@ -209,6 +221,7 @@ class AnimationView(ft.Container):
         # What a new renderer needs to continue when the player returns to a page.
         self._held: dict[Any, Command] = {}
         self._finished = False
+        self._recovered: float | None = None
         self._waiters: list[Future[Frame]] = []
         self._render_task: asyncio.Task[Any] | None = None
         self._paused = not autoplay
@@ -830,6 +843,19 @@ class AnimationView(ft.Container):
             # Continue from this pose instead of skipping the time spent out of view.
             self._reset_clock = True
 
+    def _can_recover(self, exc: Exception, loaded: float) -> bool:
+        """A driver reset must not end a player that has been running for hours."""
+        now = time.monotonic()
+        if (
+            not isinstance(exc, RendererLost)
+            or not self.mounted
+            or now - loaded < _STABLE
+            or (self._recovered is not None and now - self._recovered < _RECOVERY_INTERVAL)
+        ):
+            return False
+        self._recovered = now
+        return True
+
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         """Model players can schedule interactions without a separate background task."""
 
@@ -842,6 +868,7 @@ class AnimationView(ft.Container):
         self._render_task = asyncio.current_task()
         pending = []
         restoring = bool(self._held)
+        loaded = math.inf
         try:
             async with self.session() as session:
                 if generation != self._generation:
@@ -849,6 +876,7 @@ class AnimationView(ft.Container):
                 self._active_session = session
                 self._pid = session.pid
                 self._info = session.info
+                loaded = time.monotonic()
                 if restoring:
                     # The first pose decides the framing. Keep it as it was before
                     # the held changes, which follow with the first visible frame.
@@ -970,7 +998,13 @@ class AnimationView(ft.Container):
                     else:
                         await asyncio.sleep(max(0, delay))
         except Exception as exc:
-            if generation == self._generation:
+            if generation == self._generation and self._can_recover(exc, loaded):
+                log.warning("%s restarts once by itself: %s", type(self).__name__, exc)
+                with self._guard:
+                    self._waiters = pending + self._waiters
+                    pending = []
+                self._start()  # Waits until this run has released its resources.
+            elif generation == self._generation:
                 # An invalid replacement must not be mistaken for its predecessor.
                 if self._count == 0 and self._mounted:
                     try:

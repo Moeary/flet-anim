@@ -32,6 +32,10 @@ class RenderError(RuntimeError):
     """A model failed to load, render, or respond."""
 
 
+class RendererLost(RenderError):
+    """A renderer that had loaded its model crashed, failed or stopped responding."""
+
+
 def describe(exc: Exception) -> str:
     """Own messages are complete. Name the type of everything else."""
     if type(exc) in (ValueError, RuntimeError) and str(exc):
@@ -229,6 +233,7 @@ class RenderSession:
         conn = self._connection
         if conn is None:
             raise RenderError("No open renderer")
+        failure = RendererLost if self.info else RenderError
 
         def exchange():
             if request is not None:
@@ -237,18 +242,18 @@ class RenderSession:
             while not conn.poll(min(1.0, remaining)):
                 remaining -= 1
                 if remaining <= 0:
-                    raise RenderError(f"Renderer timed out after {self.timeout:g}s")
+                    raise failure(f"Renderer timed out after {self.timeout:g}s")
             return json.loads(conn.recv_bytes())
 
         try:
             call = asyncio.get_running_loop().run_in_executor(None, exchange)
             reply = await wait_awake(call, self.timeout + 1)
         except TimeoutError as exc:
-            raise RenderError(f"Renderer timed out after {self.timeout:g}s") from exc
+            raise failure(f"Renderer timed out after {self.timeout:g}s") from exc
         except (OSError, EOFError, json.JSONDecodeError) as exc:
-            raise RenderError(await self._describe_exit()) from exc
+            raise failure(await self._describe_exit()) from exc
         if "error" in reply:
-            raise RenderError(reply["error"])
+            raise failure(reply["error"])
         return reply
 
     async def _describe_exit(self) -> str:
