@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, TypeVar
 
 from PIL import Image
 
+from .._python import remedy
 from ..capabilities import check_backend, missing_dependencies
 
 if TYPE_CHECKING:
@@ -204,7 +205,9 @@ class RenderSession:
             if not check.ready:
                 raise RenderError(f"{check.message} {check.hint}")
         elif missing := missing_dependencies(extra):
-            raise RenderError(f"Missing {', '.join(missing)}. Install flet-anim[{extra}]")
+            raise RenderError(
+                f"Missing {', '.join(missing)}. {remedy(f'Install flet-anim[{extra}]')}"
+            )
         context = mp.get_context("spawn")
         try:
             self._pixels = SharedMemory(create=True, size=self.width * self.height * 4)

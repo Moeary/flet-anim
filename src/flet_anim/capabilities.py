@@ -9,6 +9,8 @@ from importlib import metadata
 from importlib.util import find_spec
 from typing import Literal
 
+from ._python import remedy
+
 _GRAPHICS = ("glfw", "OpenGL", "numpy")
 DEPENDENCIES = {"live2d": _GRAPHICS, "spine": _GRAPHICS, "lottie": ("rlottie_python",)}
 RIVE_FILES = (
@@ -107,7 +109,7 @@ def _live2d_check() -> BackendCheck:
             "missing",
             "live2d_license_required",
             "Live2D needs your consent to its license agreements.",
-            license.HINT,
+            license.hint(),
         )
     bridge, core = bridge_library(), core_library()
     missing = [] if bridge.is_file() else [f"the Live2D bridge at {bridge}"]
@@ -115,7 +117,11 @@ def _live2d_check() -> BackendCheck:
         missing.append("the Cubism Core library" + (f" at {core}" if core else ""))
     if missing:
         return BackendCheck(
-            "live2d", "missing", "live2d_runtime_missing", "Missing " + " and ".join(missing), HINT
+            "live2d",
+            "missing",
+            "live2d_runtime_missing",
+            "Missing " + " and ".join(missing),
+            remedy(HINT),
         )
     try:
         check_library(bridge)
@@ -151,7 +157,7 @@ def _spine_check(family: str | None) -> BackendCheck:
         "spine_runtime_missing",
         f"Missing Spine {version} bridge at {runtime_dir(version) / LIBRARY}. "
         "Install the matching local flet-anim-spine-runtime wheel or compile it.",
-        hint,
+        remedy(hint),
         family=version,
     )
 

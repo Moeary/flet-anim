@@ -5,6 +5,7 @@ import platform
 import sys
 from pathlib import Path
 
+from .._python import remedy
 from ..spine.platforms import architecture
 from ..spine.runtime import bundled_home
 from . import license
@@ -49,7 +50,7 @@ def require_core(core: str | Path | None = None) -> Path:
     license.require()
     path = core_library(core)
     if path is None:
-        raise RuntimeError(f"Live2D needs the Cubism Core library. Run {HINT}")
+        raise RuntimeError(f"Live2D needs the Cubism Core library. {remedy(f'Run {HINT}')}")
     return path
 
 

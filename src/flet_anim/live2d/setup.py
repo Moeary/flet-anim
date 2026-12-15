@@ -2,13 +2,13 @@
 
 import asyncio
 import os
-import re
 import sys
 from contextlib import suppress
 from pathlib import Path
 
 import flet as ft
 
+from .._python import has_python
 from ..capabilities import missing_dependencies
 from . import license as terms
 from .build import SDK_PAGE
@@ -45,13 +45,6 @@ _TEXT = {
         "packaged": "此应用缺少 Live2D 运行时，请联系应用开发者。",
     },
 }
-
-
-def _can_build() -> bool:
-    """A packaged app has no Python command line. Its executable must not be started again."""
-    name = Path(sys.executable or "").name.lower().removesuffix(".exe")
-    # An application can be called PythonPlayer.
-    return not getattr(sys, "frozen", False) and bool(re.fullmatch(r"python[\d.]*[tw]*", name))
 
 
 async def _build(sdk: str | Path | None) -> str | None:
@@ -125,7 +118,7 @@ class _Setup:
         await self._wait()
 
     async def install(self) -> bool:
-        if not _can_build():
+        if not has_python():
             await self.fail(self.text["packaged"])
             return False
         sdk = self.sdk or os.environ.get("CUBISM_SDK")

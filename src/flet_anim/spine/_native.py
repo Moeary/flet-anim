@@ -3,6 +3,7 @@
 import ctypes as c
 from pathlib import Path
 
+from .._python import remedy
 from ..structure import Attachment, Bone, Layer, ModelStructure
 from .runtime import ABI, LIBRARY, runtime_dir
 from .source import Source
@@ -142,7 +143,8 @@ TRACK_EVENTS = ("start", "interrupt", "end", "complete")  # Then keyed events.
 def bind(path: Path, family: str):
     if not path.is_file():
         raise FileNotFoundError(
-            f"Spine {family} runtime missing at {path}. Run python -m flet_anim build-spine {family}"
+            f"Spine {family} runtime missing at {path}. "
+            + remedy(f"Run python -m flet_anim build-spine {family}")
         )
     lib = c.CDLL(str(path))
     lib.fs_version.argtypes = []

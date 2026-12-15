@@ -66,8 +66,16 @@ def test_packaged_runtimes_are_found_next_to_the_application(monkeypatch, tmp_pa
     ],
 )
 def test_live2d_setup_never_starts_the_application(monkeypatch, name, frozen, python):
-    from flet_anim.live2d import setup
+    from flet_anim import _python
+    from flet_anim.live2d import license
+    from flet_anim.spine import _native
 
     monkeypatch.setattr(sys, "executable", f"/somewhere/{name}")
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
-    assert setup._can_build() is python
+    assert _python.has_python() is python
+    # People who use the application cannot run commands.
+    assert ("build-live2d" in license.hint()) is python and "setup_live2d" in license.hint()
+    with pytest.raises(FileNotFoundError) as missing:
+        _native.bind(Path("missing"), "4.2")
+    assert ("build-spine" in str(missing.value)) is python
+    assert ("packaging.md" in str(missing.value)) is not python

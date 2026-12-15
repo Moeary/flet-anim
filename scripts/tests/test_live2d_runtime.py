@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -227,7 +228,7 @@ async def test_declined_and_failed_setups_return_false(home, monkeypatch):
     license.accept()
     for packaged in (False, True):
         executable = "/Applications/Demo.app/Demo" if packaged else "/usr/bin/python3.13"
-        monkeypatch.setattr(setup, "sys", SimpleNamespace(executable=executable))
+        monkeypatch.setattr(sys, "executable", executable)
         page.updates = 0
         task = asyncio.create_task(anim.setup_live2d(page))
         await reach(lambda: page.dialogs and page.dialogs[0].actions)
