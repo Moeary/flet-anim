@@ -7,6 +7,7 @@ import json
 import math
 import signal
 import sys
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, TypeVar
@@ -177,6 +178,7 @@ class RenderSession:
         self._process: BaseProcess | None = None
         self._connection: _Connection | None = None
         self._pixels: SharedMemory | None = None
+        self._free: weakref.finalize | None = None
         self._started = False
         self._lock = asyncio.Lock()
         self._closing: asyncio.Task[None] | None = None
@@ -211,6 +213,8 @@ class RenderSession:
         context = mp.get_context("spawn")
         try:
             self._pixels = SharedMemory(create=True, size=self.width * self.height * 4)
+            # An application can exit, or drop the session, without closing it.
+            self._free = weakref.finalize(self, _free, self._pixels)
             self._connection, child = context.Pipe()
             with child:
                 proc = context.Process(
@@ -314,21 +318,25 @@ class RenderSession:
     async def _release(self) -> None:
         proc, self._process = self._process, None
         conn, self._connection = self._connection, None
-        pixels, self._pixels = self._pixels, None
+        self._pixels = None
         try:
             if conn:
                 conn.close()
         finally:
             try:
-                if pixels:
-                    pixels.close()
-                    pixels.unlink()
+                if self._free:
+                    self._free()
             finally:
                 if proc:
                     await asyncio.to_thread(_reap, proc)
 
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
+
+
+def _free(pixels: SharedMemory) -> None:
+    pixels.close()
+    pixels.unlink()
 
 
 def _reap(proc: BaseProcess) -> None:
