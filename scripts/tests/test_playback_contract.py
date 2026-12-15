@@ -207,3 +207,15 @@ async def test_rejected_command_keeps_the_renderer_alive():
             assert [name for name, _ in frame.events] == ["error"]
             assert frame.events[0][1]
         assert not (await session.frame(0.05)).events
+
+
+def test_pose_comparison_allows_rounding_only(assert_same_pose):
+    def frame(*values):
+        return anim.Frame(8, 8, bytes(values).ljust(256, b"\x64"), {}, [])
+
+    plain = frame()
+    assert_same_pose(frame(0x65, 0x63), plain)
+    with pytest.raises(pytest.fail.Exception, match="changed 1 values"):
+        assert_same_pose(frame(0x66), plain)
+    with pytest.raises(pytest.fail.Exception, match="changed 9 values"):
+        assert_same_pose(frame(*[0x65] * 9), plain)
