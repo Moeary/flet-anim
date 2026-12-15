@@ -11,6 +11,7 @@ import flet_anim as anim
 from flet_anim.spine.runtime import PINS
 from flet_anim.spine.source import resolve_source
 
+np = pytest.importorskip("numpy", reason="Model extras are not installed")
 FAMILIES = list(PINS)
 WHITE, RED = (255, 255, 255, 255), (255, 0, 0, 255)
 
@@ -415,3 +416,18 @@ async def test_previous_bridge_reports_missing_controls(tmp_path, monkeypatch):
             skeleton.require_control()
     finally:
         skeleton.close()
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+async def test_mirror_flips_picture_queries_and_pointer(tmp_path, family):
+    async with stage(tmp_path, family, skin="left-red") as s:
+        plain = np.asarray((await send(s)).image()).astype(int)
+        x, y = await center(s, "left")
+        flipped = np.asarray((await send(s, ("mirror", True))).image()).astype(int)
+        assert abs(flipped - plain[:, ::-1]).mean() < 1 < abs(flipped - plain).mean()
+        assert await center(s, "left") == pytest.approx((320 - x, y), abs=0.1)
+        assert (await s.hit_test(320 - x, y))["slot"] == "left"
+        muzzle = next(shape for shape in await s.get_shapes() if shape.name == "muzzle")
+        assert muzzle.rotation == pytest.approx(180, abs=0.5)
+        await send(s, ("follow", "left"), ("drag", 100, 60))
+        assert await center(s, "left") == pytest.approx((100, 60), abs=0.6)

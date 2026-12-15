@@ -7,7 +7,6 @@ import struct
 import wave
 from pathlib import Path
 
-import numpy as np
 import pytest
 from test_live2d import make_sdk
 
@@ -18,6 +17,7 @@ from flet_anim.live2d.renderer import Renderer
 from flet_anim.live2d.resources import discover, motion_timing
 from flet_anim.live2d.speech import level_at, read_levels
 
+np = pytest.importorskip("numpy", reason="Model extras are not installed")
 MODEL = os.getenv("LIVE2D_MODEL")
 
 
@@ -426,6 +426,24 @@ def test_motion_sound_lip_sync_is_optional_and_ends_with_the_motion(rig):
     assert state["mouth"] is None and "speech_end" not in dict(state["_events"])
 
 
+def test_mirror_keeps_pointer_and_queries_on_the_displayed_side(rig):
+    make, model, _ = rig
+    engine = make(mirrored=True)
+    engine.command("view", 2, 0.25, 0.5)
+    model.SetOffset.assert_called_with(-0.25, 0.5)
+    engine.command("drag", 10, 20)
+    model.Drag.assert_called_with(54, 20)
+    assert engine.command("hit", 10, 20)["x"] == 10
+    model.HitDrawable.assert_called_with(54, 20, False)
+    engine.command("mirror", False)
+    model.SetOffset.assert_called_with(0.25, 0.5)
+    model.GetParamValueByIndex.side_effect = [0.1, 0.2, 0.3]
+    assert engine.get_parameters() == {"Jaw": 0.1, "Angle": 0.2, "Hair": 0.3}
+    frame = bytearray(range(24))
+    tint.mirror(frame, 3)
+    assert list(frame[:12]) == [8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3]
+
+
 def test_frame_tint_multiplies_fades_and_screens():
     frame = bytearray([200, 100, 50, 255, 0, 0, 0, 0, 64, 64, 64, 128])
     tint.apply(frame, (1.0, 0.5, 0.0, 1.0), None)
@@ -486,6 +504,19 @@ async def test_authorized_model_colors_seek_and_restore():
         pixels = np.frombuffer(white.pixels, np.uint8).reshape(-1, 4)
         assert (pixels[:, :3] == pixels[:, 3:]).all() and pixels.any()
         assert (await s.frame(0, ("tint", None, None))).pixels == plain.pixels
+        flipped = await s.frame(0, ("mirror", True))
+        shape = (260, 200, 4)
+        assert np.array_equal(
+            np.frombuffer(flipped.pixels, np.uint8).reshape(shape)[:, ::-1],
+            np.frombuffer(plain.pixels, np.uint8).reshape(shape),
+        )
+        await s.frame(0, ("mirror", False))
+        values = await s.get_parameters()
+        assert set(values) == set(s.info["parameters"])
+        name, (_, top, _) = next(iter(s.info["parameters"].items()))
+        await s.frame(0, ("parameter", name, top))
+        assert (await s.get_parameters())[name] == pytest.approx(top)
+        await s.frame(0, ("parameter", name, None))
         colored = await s.frame(0, *(("color", "part", p, [1, 0, 0]) for p in s.info["parts"]))
         assert colored.pixels != plain.pixels
         restored = await s.frame(0, *(("color", "part", p, None) for p in s.info["parts"]))

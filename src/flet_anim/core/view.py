@@ -163,6 +163,7 @@ class AnimationView(ft.Container):
         on_complete: Callback[dict[str, Any]] | None = None,
         on_loop: Callback[dict[str, Any]] | None = None,
         mouse_tracking: bool = False,
+        mirrored: bool = False,
         **layout,
     ):
         frame_size(width, height)
@@ -176,6 +177,8 @@ class AnimationView(ft.Container):
         self._logical = width, height
         self._module = module
         self._options = dict(options, src=str(Path(src).expanduser().resolve()))
+        if mirrored:
+            self._options["mirrored"] = True
         self._listeners: dict[str, dict[object, Callback[Any]]] = {}
         self._on_ready = on_ready
         self._on_error = on_error
@@ -444,6 +447,15 @@ class AnimationView(ft.Container):
             raise ValueError("Use a positive zoom up to 100 and finite offsets")
         self._view_transform = (zoom, x, y)
         self._send("view", zoom, x, y, key="view")
+
+    @property
+    def mirrored(self) -> bool:
+        return bool(self._options.get("mirrored"))
+
+    def set_mirrored(self, enabled: bool = True) -> None:
+        """Flip the picture horizontally. Pointer positions and queries follow it."""
+        self._options["mirrored"] = bool(enabled)
+        self._send("mirror", bool(enabled), key="mirror")
 
     def _size_changed(self, e):
         if e.width > 0 and e.height > 0:

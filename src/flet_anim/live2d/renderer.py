@@ -78,7 +78,10 @@ class Renderer:
         extra_expressions=None,
         physics=True,
         motion_lip_sync=False,
+        mirrored=False,
     ):
+        self.mirrored = bool(mirrored)
+        self._offset = (0.0, 0.0)
         self.width, self.height = width, height
         self.highlight = None
         self.model = sdk.Model()
@@ -485,11 +488,12 @@ class Renderer:
                 raise ValueError(f"Unknown ArtMesh: {identifier}")
             self.highlight = identifier
         elif name == "drag":
-            m.Drag(*args)
+            m.Drag(self._column(args[0]), args[1])
         elif name == "hit":
-            x, y = args
+            px, y = args
+            x = self._column(px)
             return {
-                "x": x,
+                "x": px,
                 "y": y,
                 "drawables": m.HitDrawable(x, y, False),
                 "parts": m.HitPart(x, y, False),
@@ -497,8 +501,12 @@ class Renderer:
             }
         elif name == "view":
             scale, x, y = args
+            self._offset = x, y
             m.SetScale(scale)
-            m.SetOffset(x, y)
+            self._place()
+        elif name == "mirror":
+            self.mirrored = bool(args[0])
+            self._place()
         elif name == "blink":
             m.SetAutoBlink(bool(args[0]))
             self.auto_blink = bool(args[0])
@@ -507,6 +515,21 @@ class Renderer:
             self.auto_breath = bool(args[0])
         else:
             raise ValueError(f"Unknown Live2D command: {name}")
+
+    def _column(self, x):
+        """Map a displayed column to the unmirrored picture the SDK draws."""
+        return self.width - x if self.mirrored else x
+
+    def _place(self):
+        x, y = self._offset
+        self.model.SetOffset(-x if self.mirrored else x, y)
+
+    def get_parameters(self):
+        """Values of the latest pose, including motion, physics and overrides."""
+        return {
+            name: self.model.GetParamValueByIndex(i)
+            for i, name in enumerate(self.info["parameters"])
+        }
 
     def _restore_part(self, index):
         default = self.structure.part(self.info["parts"][index]).opacity
@@ -524,6 +547,8 @@ class Renderer:
                 raise ValueError("Invalid Cubism projection")
             u = (matrix[0] * x + matrix[4] * y + matrix[12]) / w
             v = (matrix[1] * x + matrix[5] * y + matrix[13]) / w
+            if self.mirrored:
+                u = -u
             result.append(((u + 1) * self.width / 2, (1 - v) * self.height / 2))
         return tuple(result)
 

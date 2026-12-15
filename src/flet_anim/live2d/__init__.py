@@ -348,6 +348,10 @@ class Live2D(ModelView):
         value = None if color is None else parse_color(color, 3)
         self._send("color", "layer", name, value, key=("color", "layer", name))
 
+    async def get_parameters(self) -> dict[str, float]:
+        """Current value of every parameter, after motion, physics and overrides."""
+        return await self._current_model().get_parameters()
+
     def offset_parameter(self, name: str, value: float | None) -> None:
         """Add to a parameter on top of motion, gaze and breathing. None removes the offset.
 

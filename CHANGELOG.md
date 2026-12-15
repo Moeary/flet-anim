@@ -8,6 +8,7 @@
 - Report Spine event keys and Live2D motion user data through `on_animation_event`.
 - Spine: combine skins, hold attachments, tint the skeleton or a slot, pose and drag bones, follow the pointer, adjust constraints and physics, control track speed, direction and additive blending, set mix defaults, and read bounding boxes and points. Atlas filter, wrap and mipmap settings now apply.
 - Live2D: shuffle idle motions, respect motion priorities, seek, load or discover unlisted motions and expressions, combine expressions, drive the mouth from WAV audio, offset parameters, freeze physics, and tint the model, a Part or an ArtMesh. Motion starts report their duration and sound file.
+- Mirror any frame-based player with `set_mirrored()`, read live Live2D parameter values, and keep combined skins, expressions and the new model options in saved pet layouts.
 - Held Live2D parameters now apply before physics, so hair and cloth react to them.
 - Show a Spine model's most complete skin when its default skin is empty, and frame it by its first pose when the setup pose is far away.
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.

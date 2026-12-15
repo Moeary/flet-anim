@@ -143,6 +143,14 @@ actor.set_physics(False)
 
 `await actor.get_shapes()` 返回当前帧的边界框多边形和点附件，坐标为播放器中的像素，点附件还带有朝向。点击落在边界框内时，`on_hit` 的数据包含 `boxes`，也可以用 `actor.on_tap("head-box", motion="nod")` 绑定反应。
 
+## 共用的画面操作
+
+- `set_mirrored(True)` 左右翻转画面，适合让角色转身。点击、视线、骨骼跟随和坐标查询都会随之换算。构造参数为 `mirrored=True`，逐帧动画和 Lottie 也可使用。
+- `set_view(zoom, x, y)` 缩放和平移。旋转可直接使用 Flet 控件自带的 `rotate` 属性。
+- `await actor.get_parameters()` 返回 Live2D 全部参数的当前值，包含动作、物理和覆盖的结果。
+
+`clone()`、`summon()` 和桌宠布局会保留皮肤组合、表情组合、随机待机、镜像、附加文件和物理开关。染色、骨骼与约束等临时编辑不会保留，需要时在新实例上重新设置。
+
 ## 更新已安装的运行时
 
 本页的 Spine 控制需要当前版本的桥接库。早先编译的库仍能播放动画，调用控制方法时会提示重新构建：

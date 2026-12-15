@@ -635,6 +635,35 @@ async def test_layout_keeps_old_pets_and_rolls_back_failed_start(displays, tmp_p
     assert len(closed) == 2 and not desktop._active
 
 
+def test_layout_keeps_model_options(tmp_path):
+    from flet_anim.pet._profile import _export_options, _load_options
+
+    wave = tmp_path / "wave.motion3.json"
+    angry = tmp_path / "angry.exp3.json"
+    wave.write_text("{}")
+    angry.write_text("{}")
+    live = anim.Live2D(
+        tmp_path / "a.model3.json",
+        shuffle="",
+        expression=["Smile", "Wink"],
+        extra_motions={"Wave": [wave]},
+        extra_expressions={"Angry": angry},
+        physics=False,
+        mirrored=True,
+    )
+    saved = json.loads(json.dumps(_export_options(live, "live2d", tmp_path)))
+    assert saved["extra_motions"] == {"Wave": ["wave.motion3.json"]}
+    copy = anim.Live2D(tmp_path / "a.model3.json", **_load_options(tmp_path, "live2d", saved))
+    assert copy._options == live._options and copy.mirrored
+    rig = anim.Spine("b.json", skin=["a", "b"], default_mix=0.2, follow="aim", atlas=wave)
+    saved = json.loads(json.dumps(_export_options(rig, "spine", tmp_path)))
+    again = anim.Spine("b.json", **_load_options(tmp_path, "spine", saved))
+    assert again._options == rig._options
+    for bad in ({"skin": [1]}, {"default_mix": -1}, {"mirrored": 1}, {"follow": 3}):
+        with pytest.raises(ValueError):
+            _load_options(tmp_path, "spine", bad)
+
+
 async def test_layout_never_supplies_code_or_overwrites_other_json(displays, tmp_path):
     async with anim.PetManager() as pets:
         await pets.summon("x", anim.sample("gif"))

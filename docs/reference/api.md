@@ -76,6 +76,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 事件名依次使用 `ready`、`complete`、`loop`，再分发当前帧产生的 `hit`、`error`、`motion_start`、`motion_end`、`animation_change`、`animation_event`、`track_event` 或 `speech_end`。并非每帧都会产生这些事件。错误载荷是字符串，可使用 `AnimationEvent[str]` 标注。其余事件数据是字典。回调可以是普通函数或异步函数。回调异常交给 `on_error`，错误处理器自身抛出的异常会被记录。长时间运行的回调会阻塞下一帧，适合把耗时工作交给独立任务。
 
 - `set_view(zoom=1, x=0, y=0)` 设置缩放和平移。x 正向朝右，y 正向朝上，以半幅为一单位。无参数时回到初始构图。
+- `set_mirrored(enabled=True)` 左右翻转，指针与查询坐标随之换算。也可在构造时传入 `mirrored=True`。
 - `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。
 - 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。

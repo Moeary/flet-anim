@@ -19,9 +19,21 @@ from ._window import PetSettings
 
 _FORMAT = "flet-anim/pets"
 _VERSION = 1
-_COMMON = {"width", "height", "fps", "speed", "pixel_ratio", "autoplay", "loop"}
+_COMMON = {"width", "height", "fps", "speed", "pixel_ratio", "autoplay", "loop", "mirrored"}
 _OPTIONS = {
-    "spine": {"atlas", "animation", "skin", "family", "pma", "fit", "mouse_tracking", "behavior"},
+    "spine": {
+        "atlas",
+        "animation",
+        "skin",
+        "family",
+        "pma",
+        "fit",
+        "default_mix",
+        "texture_filter",
+        "follow",
+        "mouse_tracking",
+        "behavior",
+    },
     "live2d": {
         "motion",
         "expression",
@@ -29,6 +41,11 @@ _OPTIONS = {
         "auto_breath",
         "mouse_tracking",
         "lip_sync_ids",
+        "shuffle",
+        "physics",
+        "motion_lip_sync",
+        "extra_motions",
+        "extra_expressions",
         "behavior",
     },
     "dragonbones": {"armature", "atlas", "animation", "skin", "canvas_size", "filtering"},
@@ -38,6 +55,19 @@ _OPTIONS = {
     "image": {"frame_rate", "filtering"},
     "sequence": {"frame_rate", "pattern", "filtering"},
     "sheet": {"frame_size", "frame_rate", "metadata", "tag", "filtering"},
+}
+
+
+_FLAGS = {
+    "autoplay",
+    "loop",
+    "mirrored",
+    "mouse_tracking",
+    "auto_blink",
+    "auto_breath",
+    "pma",
+    "physics",
+    "motion_lip_sync",
 }
 
 
@@ -77,6 +107,7 @@ def _export_options(player: AnimationView, kind: str, base: Path) -> dict[str, A
         pixel_ratio=player._pixel_ratio,
         autoplay=not player.paused,
         loop=player.loop,
+        mirrored=player.mirrored or None,
     )
     state = player.state
     if kind in ("spine", "live2d"):
@@ -90,15 +121,25 @@ def _export_options(player: AnimationView, kind: str, base: Path) -> dict[str, A
     if kind == "spine" and state.get("return_to"):
         options.update(animation=state["return_to"], loop=True)
     if kind == "live2d":
-        for key in ("motion", "auto_blink", "auto_breath", "expression"):
+        for key in ("motion", "auto_blink", "auto_breath", "expression", "shuffle", "physics"):
             if key in state:
                 options[key] = state[key]
-        if state.get("return_to"):
+        if options.get("shuffle", False) is not False:
+            options.pop("motion", None)
+        elif state.get("return_to"):
             options.update(motion=state["return_to"], loop=True)
         elif state.get("motion_finished") and not player.loop:
             options.pop("motion", None)
     if kind in ("sheet", "aseprite") and state.get("animation"):
         options["tag"] = state["animation"]
+    if kind == "spine" and "follow" in state:
+        options["follow"] = state["follow"]
+    if motions := options.get("extra_motions"):
+        options["extra_motions"] = {
+            group: [_relative(p, base) for p in paths] for group, paths in motions.items()
+        }
+    if expressions := options.get("extra_expressions"):
+        options["extra_expressions"] = {k: _relative(p, base) for k, p in expressions.items()}
     for key in ("atlas", "metadata"):
         if value := options.get(key):
             options[key] = (
@@ -213,7 +254,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
         raise ValueError(f"Invalid {kind} options: {sorted(unknown)}")
     options = {}
     for key, value in data.items():
-        if key in ("autoplay", "loop", "mouse_tracking", "auto_blink", "auto_breath", "pma"):
+        if key in _FLAGS:
             valid = type(value) is bool
         elif key in ("fps", "speed", "pixel_ratio", "fit", "frame_rate"):
             valid = _number(value) and value > 0
@@ -235,6 +276,20 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
                 and type(value[1]) is int
                 and value[1] >= 0
             )
+        elif key == "default_mix":
+            valid = _number(value) and value >= 0
+        elif key == "shuffle":
+            valid = type(value) is bool or isinstance(value, str)
+        elif key in ("skin", "expression") and isinstance(value, list):
+            valid = bool(value) and all(map(_string, value))
+        elif key == "extra_motions":
+            valid = isinstance(value, dict) and all(isinstance(v, list) for v in value.values())
+            if valid:
+                value = {group: [_file(base, p) for p in paths] for group, paths in value.items()}
+        elif key == "extra_expressions":
+            valid = isinstance(value, dict)
+            if valid:
+                value = {name: _file(base, p) for name, p in value.items()}
         elif key == "lip_sync_ids":
             valid = isinstance(value, list) and bool(value) and all(map(_string, value))
         elif key == "atlas" and isinstance(value, list) and kind == "spine":

@@ -104,6 +104,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                     reply(info=info)
                     return
                 from .tint import apply as apply_tint
+                from .tint import mirror
 
                 backend = importlib.import_module(module)
                 with closing(backend.Renderer(width, height, **options)) as renderer:
@@ -122,6 +123,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                                     reply(value=asdict(renderer.get_mesh(message["layer"])))
                                 elif message["query"] == "shapes" and engine == "spine":
                                     reply(value=[asdict(s) for s in renderer.get_shapes()])
+                                elif message["query"] == "parameters" and engine == "live2d":
+                                    reply(value=renderer.get_parameters())
                                 else:
                                     raise ValueError("Unknown model query")
                             except (
@@ -147,6 +150,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         if memory.buf is None:
                             raise RuntimeError("The shared frame buffer was closed")
                         target.read(memory.buf[: width * height * 4])
+                        if engine == "live2d" and renderer.mirrored:
+                            mirror(memory.buf[: width * height * 4], width)
                         if tint := getattr(renderer, "tint", None):
                             apply_tint(memory.buf[: width * height * 4], *tint)
                         if renderer.highlight is not None or getattr(

@@ -139,7 +139,9 @@ class Renderer:
         default_mix=0.0,
         follow=None,
         track_events=False,
+        mirrored=False,
     ):
+        self.mirrored = bool(mirrored)
         source = resolve_source(src, atlas, family)
         self.skeleton = sk = Skeleton(source)
         self.width, self.height = width, height
@@ -411,6 +413,8 @@ class Renderer:
             self.skeleton.seek(self.time)
         elif name == "view":
             self.view = args
+        elif name == "mirror":
+            self.mirrored = bool(args[0])
         elif name == "hit":
             x, y = args
             slot, boxes = None, []
@@ -529,7 +533,13 @@ class Renderer:
         if not self.projection:
             return ()
         return tuple(
-            Shape(slot, name, kind, tuple(self._project(*p) for p in points), rotation)
+            Shape(
+                slot,
+                name,
+                kind,
+                tuple(self._project(*p) for p in points),
+                180 - rotation if self.mirrored and kind == "point" else rotation,
+            )
             for slot, name, kind, points, rotation in self.skeleton.shapes()
         )
 
@@ -670,6 +680,8 @@ class Renderer:
             zoom, x, y = self.view
             scale = self.fit * zoom * 2 * min(self.width / w, self.height / h)
             sx, sy = scale / self.width, scale / self.height
+            if self.mirrored:
+                sx = -sx
             self.projection = (sx, sy, x - cx * sx, y - cy * sy)
         if self.projection and frame.vertex_count:
             GL.glUniform4f(self.transform, *self.projection)

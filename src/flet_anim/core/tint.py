@@ -20,6 +20,14 @@ def parse_color(value: Color, channels: int = 4) -> list[float]:
     return (result + [1.0])[:channels]
 
 
+def mirror(buffer, width: int) -> None:
+    """Flip columns in place. A negative GL scale would let back-face culling hide meshes."""
+    import numpy as np
+
+    rows = np.frombuffer(buffer, np.uint32).reshape(-1, width)
+    rows[:] = rows[:, ::-1].copy()
+
+
 def apply(buffer, multiply: Sequence[float] | None, screen: Sequence[float] | None) -> None:
     """Multiply, then screen. Working on the composed model keeps overlapping layers opaque."""
     import numpy as np

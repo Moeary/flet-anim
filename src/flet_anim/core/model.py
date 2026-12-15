@@ -104,6 +104,10 @@ class ModelSession(RenderSession):
             Shape(**dict(row, points=tuple((x, y) for x, y in row["points"]))) for row in rows
         )
 
+    async def get_parameters(self) -> dict[str, float]:
+        """Read current Live2D parameter values, after motion, physics and overrides."""
+        return await self._query("parameters")
+
     async def hit_test(self, x: float, y: float) -> dict[str, Any]:
         """Query a rendered pixel without advancing playback or emitting an on_hit event."""
         if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (x, y)) or not (

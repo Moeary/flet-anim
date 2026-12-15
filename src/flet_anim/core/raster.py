@@ -78,7 +78,7 @@ def tag_frames(start, end, direction="forward"):
     return seq
 
 
-def _place(image, width, height, view, filtering):
+def _place(image, width, height, view, filtering, mirrored=False):
     zoom, dx, dy = view
     scale = min(width / image.width, height / image.height) * zoom
     x = width * (1 + dx) * 0.5
@@ -86,11 +86,19 @@ def _place(image, width, height, view, filtering):
     if image.mode != "RGBa":
         image = image.convert("RGBA").convert("RGBa")
     if image.size == (width, height) and view == (1, 0, 0):
-        return image
+        return image.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if mirrored else image
+    side = -1 if mirrored else 1
     return image.transform(
         (width, height),
         Image.Transform.AFFINE,
-        (1 / scale, 0, image.width * 0.5 - x / scale, 0, 1 / scale, image.height * 0.5 - y / scale),
+        (
+            side / scale,
+            0,
+            image.width * 0.5 - side * x / scale,
+            0,
+            1 / scale,
+            image.height * 0.5 - y / scale,
+        ),
         resample=Image.Resampling.NEAREST if filtering == "nearest" else Image.Resampling.BILINEAR,
     )
 
@@ -109,6 +117,7 @@ class RasterSession:
         self.options = dict(options)
         self.loop = self.options.pop("loop")
         self.filter = self.options.pop("filtering")
+        self.mirrored = bool(self.options.pop("mirrored", False))
         self.info = {}
         self._source = None
         self._inline = sys.platform == "emscripten"
@@ -163,6 +172,8 @@ class RasterSession:
             try:
                 if name == "view":
                     self._view = tuple(values)
+                elif name == "mirror":
+                    self.mirrored = bool(values[0])
                 elif name == "hit":
                     hits.append(values)
                 elif name == "animation":
@@ -201,14 +212,16 @@ class RasterSession:
         self._clock = min(value, duration)
         cache_key = None
         if isinstance(source, Timeline):
-            cache_key = (source.tag, source.index_at(self._clock), self._view)
+            cache_key = (source.tag, source.index_at(self._clock), self._view, self.mirrored)
         if cache_key is not None and self._cached and cache_key == self._cached[0]:
             _, result, pixels = self._cached
             state = {"frame": cache_key[1], "animation": cache_key[0]}
         else:
             source.loop = self.loop
             original, state = source.pose(self._clock)
-            result = _place(original, self.width, self.height, self._view, self.filter)
+            result = _place(
+                original, self.width, self.height, self._view, self.filter, self.mirrored
+            )
             pixels = result.tobytes()
             if cache_key is not None:
                 self._cached = (cache_key, result, pixels)
