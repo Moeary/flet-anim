@@ -1,8 +1,9 @@
 """Build the Live2D bridge from official sources on this machine.
 
 The Cubism Framework is downloaded from Live2D's GitHub repository. Cubism Core
-is proprietary: take it from a Cubism SDK for Native that you downloaded after
-accepting its license, or pass --accept-license to download that SDK here.
+is proprietary: take it from a Cubism SDK for Native that you downloaded, or let
+this command download one from Live2D. Both need your consent to the agreements
+below, which is asked for once.
 Nothing proprietary goes into FletAnim packages.
 """
 
@@ -19,6 +20,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
 from ..spine.platforms import architecture, check_library, deployment_target
+from . import license
 from .runtime import ABI, CORE, LIBRARY, runtime_home
 
 # Cubism 5 SDK for Native R5
@@ -27,10 +29,6 @@ FRAMEWORK_SHA256 = "c502a718f08734e06305bfccfe589fa20570903cc6815874bb11fbb0e372
 FRAMEWORK_URL = f"https://codeload.github.com/Live2D/CubismNativeFramework/zip/{FRAMEWORK}"
 SDK_URL = "https://cubism.live2d.com/sdk-native/bin/CubismSdkForNative-5-r.5.zip"
 SDK_PAGE = "https://www.live2d.com/en/sdk/download/native/"
-LICENSES = (
-    "https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html",
-    "https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html",
-)
 
 
 def _digest(path: Path) -> str:
@@ -201,19 +199,19 @@ def main(argv=None):
         prog="flet_anim build-live2d",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Licenses:\n  " + "\n  ".join(LICENSES),
+        epilog="Agreements:\n  " + "\n  ".join(license.AGREEMENTS.values()),
     )
-    sdk = parser.add_mutually_exclusive_group()
-    sdk.add_argument(
+    parser.add_argument(
         "--sdk",
         type=Path,
         default=os.environ.get("CUBISM_SDK"),
-        help=f"Official SDK folder or ZIP from {SDK_PAGE}. Defaults to CUBISM_SDK.",
+        help=f"Official SDK folder or ZIP from {SDK_PAGE}. Defaults to CUBISM_SDK, "
+        "then to a download from Live2D",
     )
-    sdk.add_argument(
+    parser.add_argument(
         "--accept-license",
         action="store_true",
-        help="Accept the Live2D licenses below and download the official SDK",
+        help="Accept the agreements below without a prompt. Only for your own use of them",
     )
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
     parser.add_argument("--cache", type=Path, default=runtime_home() / "cache")
@@ -221,14 +219,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    if args.sdk is None and not args.accept_license:
-        parser.error(f"Download the Cubism SDK for Native from {SDK_PAGE} and pass it with --sdk")
-    # Live2D treats downloading, installing and using its software as acceptance.
-    print("The Cubism Core and Framework are licensed to you by Live2D Inc.", flush=True)
-    print("Continuing accepts their agreements:", *LICENSES, sep="\n  ", flush=True)
+    # Live2D treats downloading, installing and using its software as acceptance,
+    # so this comes before all of them.
     if args.accept_license:
-        args.sdk = fetch(SDK_URL, args.cache / SDK_URL.rsplit("/", 1)[1], args.offline)
-    print("Live2D runtime installed at", build(Path(args.sdk), args.cache, args.offline, args.jobs))
+        license.accept()
+    elif not license.accepted():
+        if not sys.stdin.isatty():
+            parser.error("Accept the Live2D agreements in a terminal first, or --accept-license")
+        if not license.ask():
+            raise SystemExit("Live2D was not installed. The agreements were not accepted.")
+    sdk = args.sdk
+    if sdk is None:
+        sdk = fetch(SDK_URL, args.cache / SDK_URL.rsplit("/", 1)[1], args.offline)
+    print("Live2D runtime installed at", build(Path(sdk), args.cache, args.offline, args.jobs))
 
 
 if __name__ == "__main__":

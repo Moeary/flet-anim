@@ -25,9 +25,9 @@
 
 ## Live2D
 
-桥接库包含 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)，适用 [Live2D 开放软件协议](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html)。[Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) 适用[专有软件协议](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)。两者都不属于本库的 Apache-2.0 授权。本库不附带它们，也不代替用户接受许可，`build-live2d` 只使用用户下载的 SDK，或在用户明确传入 `--accept-license` 时从官网下载。
+桥接库包含 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)，适用 [Live2D 开放软件协议](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html)。[Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) 适用[专有软件协议](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)。两者都不属于本库的 Apache-2.0 授权。本库不附带它们，也不代替用户接受许可，使用者本人同意之前不会下载、编译或加载它们。
 
-两份协议都规定，勾选同意、下载、安装或使用即视为接受，授权不可转让，也不可再授权（专有软件协议第 2.1、6.5 条，开放软件协议第 2.1 条）。因此 FletAnim 不能把授权转给使用者，每位开发者都要自己与 Live2D 订立协议。`build-live2d` 会在下载官方框架前显示两份协议的链接。
+两份协议都规定，勾选同意、下载、安装或使用即视为接受，授权不可转让，也不可再授权（专有软件协议第 2.1、6.5 条，开放软件协议第 2.1 条）。因此 FletAnim 不能把授权转给使用者，每位开发者都要自己与 Live2D 订立协议。`build-live2d` 和 `anim.setup_live2d(page)` 会先显示两份协议，由使用者本人确认，记录只保存在其系统账户中。应用发给他人后，对方首次使用时也要自己确认。这一步只记录对 Live2D 协议的同意，不能代替应用自己的用户条款，也不能代替下述发布许可。
 
 把应用连同桥接库和 Core 发给他人之前，对照专有软件协议第 5、6 条，确认 SDK 版本、`RedistributableFiles.txt` 中允许分发的文件、下游条款和必要告知。Core 的头文件不在允许分发的名单内。应用分发 Core 时，还要让最终用户同意对它的同等保护条款（第 5.2.2 条）。上一会计年度销售额达到 1000 万日元的主体，发布应用前需要与 Live2D 签订发布许可，详见[发布规则](https://www.live2d.com/en/sdk/license/)。构建工具不改写 Core 或官方框架。
 

@@ -6,13 +6,14 @@ import sys
 from pathlib import Path
 
 from ..spine.platforms import architecture
+from . import license
 
 ABI = 1
 LIBRARY = "flet_cubism" + {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
 CORE = {"win32": "Live2DCubismCore.dll", "darwin": "libLive2DCubismCore.dylib"}.get(
     sys.platform, "libLive2DCubismCore.so"
 )
-HINT = "python -m flet_anim build-live2d --sdk PATH_TO_CUBISM_SDK_FOR_NATIVE"
+HINT = "python -m flet_anim build-live2d"
 
 
 def runtime_home() -> Path:
@@ -41,6 +42,8 @@ def core_library(core: str | Path | None = None) -> Path | None:
 
 
 def require_core(core: str | Path | None = None) -> Path:
+    """The Core to load. Every path to a native call goes through here."""
+    license.require()
     path = core_library(core)
     if path is None:
         raise RuntimeError(f"Live2D needs the Cubism Core library. Run {HINT}")

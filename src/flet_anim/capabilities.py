@@ -97,9 +97,18 @@ def _rive_check() -> BackendCheck:
 
 
 def _live2d_check() -> BackendCheck:
+    from .live2d import license
     from .live2d.runtime import HINT, bridge_library, core_library
     from .spine.platforms import check_library
 
+    if not license.accepted():
+        return BackendCheck(
+            "live2d",
+            "missing",
+            "live2d_license_required",
+            "Live2D needs your consent to its license agreements.",
+            license.HINT,
+        )
     bridge, core = bridge_library(), core_library()
     missing = [] if bridge.is_file() else [f"the Live2D bridge at {bridge}"]
     if core is None or not core.is_file():

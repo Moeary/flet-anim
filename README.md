@@ -150,15 +150,15 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 
 ## Live2D and platform checks
 
-FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). Cubism Core is proprietary, so download the [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) yourself (5-r.5 or newer) and build the bridge once per environment. This needs CMake 3.20+ and a C++17 compiler.
+FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). It is an opt-in extension: Live2D licenses its software to each user directly, so nothing of it is downloaded, built or loaded before you read and accept its agreements. Build the bridge once per environment with CMake 3.20+ and a C++17 compiler. The command asks for your consent, then downloads the official SDK. Pass `--sdk PATH` to use your own [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer.
 
 ```sh
-python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
+python -m flet_anim build-live2d
 python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/model.model3.json"
 ```
 
-The second command checks SDK startup without a model, the third loads one. Cubism 2 models (`.moc`) are not supported.
+The second command checks SDK startup without a model, the third loads one. Desktop apps can offer the same steps in a dialog with `await anim.setup_live2d(page)`, which returns `True` once Live2D is ready. Cubism 2 models (`.moc`) are not supported.
 
 Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/guide/platforms.md) for client, SDK and compiler requirements.
 

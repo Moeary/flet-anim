@@ -17,7 +17,6 @@ from ..core.session import Frame, finish_cleanup
 from ..core.view import _FrameImage
 from ._window import Notify, PetMode, PetSettings, Point
 
-
 # Tallest menu bar in points, next to the camera of a scaled display, plus a margin.
 MENU_BAR = 64
 

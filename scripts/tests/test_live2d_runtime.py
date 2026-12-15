@@ -1,13 +1,18 @@
 """The local Cubism bridge: file adaptation, build inputs and installation checks."""
 
+import asyncio
 import json
 import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
+import flet as ft
 import pytest
 
 import flet_anim as anim
 from flet_anim import capabilities
-from flet_anim.live2d import build, runtime
+from flet_anim.live2d import build, license, runtime, setup
 from flet_anim.spine import platforms
 
 HEADER = "csmGetRenderOrders(const csmModel* model);"
@@ -16,6 +21,7 @@ HEADER = "csmGetRenderOrders(const csmModel* model);"
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("FLET_ANIM_LIVE2D_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("FLET_ANIM_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.delenv("FLET_ANIM_CUBISM_CORE", raising=False)
     monkeypatch.delenv("CUBISM_SDK", raising=False)
     monkeypatch.setattr(capabilities, "missing_dependencies", lambda _: ())
@@ -71,18 +77,161 @@ def test_sdk_archive_only_yields_core_files_for_this_system(tmp_path):
         build.unpack(tmp_path / "bad.zip", tmp_path / "out", build._core_member)
 
 
-def test_downloads_are_checked_and_need_consent(tmp_path, home, capsys):
+def test_downloads_are_checked_and_need_consent(tmp_path, home, capsys, monkeypatch):
     with pytest.raises(FileNotFoundError):
         build.fetch(build.FRAMEWORK_URL, tmp_path / "a.zip", True, build.FRAMEWORK_SHA256)
     (tmp_path / "a.zip").write_bytes(b"damaged")
     with pytest.raises(ValueError, match="SHA256"):
         build.fetch(build.FRAMEWORK_URL, tmp_path / "a.zip", True, build.FRAMEWORK_SHA256)
+    # Without a terminal nobody can agree, so nothing is fetched or recorded.
+    monkeypatch.setattr(build, "fetch", Mock(side_effect=AssertionError("downloaded")))
+    monkeypatch.setattr(build.sys, "stdin", SimpleNamespace(isatty=lambda: False))
     with pytest.raises(SystemExit):
         build.main(["--offline"])
-    assert "--sdk" in capsys.readouterr().err
+    assert "--accept-license" in capsys.readouterr().err and not license.accepted()
+
+
+@pytest.mark.parametrize("answer", ["", "yes", "agree"])
+def test_terminal_consent_is_explicit_and_asked_once(home, monkeypatch, capsys, answer):
+    monkeypatch.setattr(build.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    prompt = Mock(return_value=answer)
+    monkeypatch.setattr("builtins.input", prompt)
+    steps = []
+    monkeypatch.setattr(build, "fetch", lambda url, *_: steps.append(url) or home / "sdk.zip")
+    monkeypatch.setattr(build, "build", lambda sdk, *_: steps.append(sdk) or home)
+    if answer != "agree":
+        with pytest.raises(SystemExit, match="not accepted"):
+            build.main([])
+        assert not steps and not license.accepted()
+        return
+    build.main([])
+    assert steps == [build.SDK_URL, home / "sdk.zip"]
+    shown = capsys.readouterr().out
+    assert all(url in shown for url in license.AGREEMENTS.values())
+    build.main(["--sdk", "own.zip"])
+    assert prompt.call_count == 1 and steps[2:] == [Path("own.zip")]
+
+
+def test_record_is_personal_and_tied_to_the_current_agreements(home, monkeypatch):
+    for text in ("", "[]", '{"agreements": []}'):
+        license.record_path().parent.mkdir(parents=True, exist_ok=True)
+        license.record_path().write_text(text)
+        assert not license.accepted()
+    license.accept()
+    assert license.accepted()
+    # The runtime folder may be bundled with an app. The consent must not be.
+    assert not license.record_path().is_relative_to(runtime.runtime_home())
+    with monkeypatch.context() as patch:
+        patch.setattr(license, "AGREEMENTS", {"new": "https://example.com/changed"})
+        assert not license.accepted()
+    license.revoke()
+    license.revoke()
+    assert not license.accepted()
+
+
+def test_nothing_native_loads_without_consent(tmp_path, home, monkeypatch):
+    core = tmp_path / runtime.CORE
+    core.touch()
+    monkeypatch.setenv("FLET_ANIM_CUBISM_CORE", str(core))
+    assert anim.check_backend("live2d").code == "live2d_license_required"
+    for explicit in (None, core):
+        with pytest.raises(RuntimeError, match="consent"):
+            runtime.require_core(explicit)
+    license.accept()
+    assert runtime.require_core() == core
+
+
+class FakePage:
+    web = False
+
+    def __init__(self):
+        self.dialogs, self.updates = [], 0
+
+    def show_dialog(self, dialog):
+        self.dialogs.append(dialog)
+
+    def pop_dialog(self):
+        self.dialogs.pop()
+
+    def update(self):
+        self.updates += 1
+
+
+async def reach(check):
+    async with asyncio.timeout(5):
+        while not check():
+            await asyncio.sleep(0)
+
+
+async def test_dialog_needs_the_check_box_and_then_installs(home, monkeypatch):
+    monkeypatch.setattr(setup, "missing_dependencies", lambda _: [])
+    page, built = FakePage(), []
+
+    async def install(sdk):
+        assert license.accepted()
+        built.append(sdk)
+        monkeypatch.setattr(setup, "runtime_installed", lambda: True)
+
+    monkeypatch.setattr(setup, "_build", install)
+    task = asyncio.create_task(anim.setup_live2d(page, sdk="own.zip", language="zh"))
+    await reach(lambda: page.updates)
+    dialog = page.dialogs[0]
+    links = [c.url for c in dialog.content.controls if isinstance(c, ft.TextButton)]
+    assert links[:2] == list(license.AGREEMENTS.values())
+    box = next(c for c in dialog.content.controls if isinstance(c, ft.Checkbox))
+    accept = dialog.actions[1]
+    assert box.value is False and accept.disabled and dialog.modal
+    accept.on_click(None)
+    await asyncio.sleep(0.01)
+    assert not task.done() and not license.accepted()
+    box.value = True
+    box.on_change(None)
+    assert not accept.disabled
+    accept.on_click(None)
+    assert await task and built == ["own.zip"] and not page.dialogs
+    # Set up already: no dialog, also for the server of a website.
+    page.web = True
+    assert await anim.setup_live2d(page) and not page.dialogs
+
+
+async def test_dialog_names_missing_python_packages_first(home, monkeypatch):
+    monkeypatch.setattr(setup, "missing_dependencies", lambda _: ["PyOpenGL"])
+    page = FakePage()
+    with pytest.raises(RuntimeError, match=r"PyOpenGL.*flet-anim\[live2d\]"):
+        await anim.setup_live2d(page)
+    assert not page.dialogs
+
+
+async def test_declined_and_failed_setups_return_false(home, monkeypatch):
+    monkeypatch.setattr(setup, "missing_dependencies", lambda _: [])
+    page = FakePage()
+    build_runtime = AsyncMock(return_value="cmake: command not found")
+    monkeypatch.setattr(setup, "_build", build_runtime)
+    task = asyncio.create_task(anim.setup_live2d(page))
+    await reach(lambda: page.updates)
+    page.dialogs[0].actions[0].on_click(None)
+    assert not await task and not license.accepted() and not page.dialogs
+    build_runtime.assert_not_called()
+
+    license.accept()
+    for packaged in (False, True):
+        executable = "/Applications/Demo.app/Demo" if packaged else "/usr/bin/python3.13"
+        monkeypatch.setattr(setup, "sys", SimpleNamespace(executable=executable))
+        page.updates = 0
+        task = asyncio.create_task(anim.setup_live2d(page))
+        await reach(lambda: page.dialogs and page.dialogs[0].actions)
+        message = page.dialogs[0].content.controls[0].value
+        assert ("developer" if packaged else "cmake") in message
+        page.dialogs[0].actions[0].on_click(None)
+        assert not await task and not page.dialogs
+    assert build_runtime.await_count == 1
+    page.web = True
+    with pytest.raises(RuntimeError, match="server"):
+        await anim.setup_live2d(page)
 
 
 def test_runtime_status_names_the_missing_piece(tmp_path, home, monkeypatch):
+    license.accept()
     missing = anim.check_backend("live2d")
     assert missing.code == "live2d_runtime_missing" and missing.hint == runtime.HINT
     assert "bridge" in missing.message and "Cubism Core" in missing.message

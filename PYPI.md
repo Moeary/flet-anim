@@ -8,7 +8,7 @@ Python controls for Live2D, Spine and frame-based animations in Flet desktop and
 python -m pip install flet-anim "flet[desktop]==1.1.4"
 ```
 
-Use standard CPython 3.11–3.14. Install the scope you need. `flet-anim[live2d]` and `flet-anim[spine]` add model dependencies. Desktop applications also need a matching desktop client, tested with `flet[desktop]==1.1.4`. For Spine, install the matching local runtime wheel or build the version you need with `python -m flet_anim build-spine 4.2`. For Live2D, download the official Cubism SDK for Native and build the bridge with `python -m flet_anim build-live2d --sdk PATH`. List the actions in your model before opening a window.
+Use standard CPython 3.11–3.14. Install the scope you need. `flet-anim[live2d]` and `flet-anim[spine]` add model dependencies. Desktop applications also need a matching desktop client, tested with `flet[desktop]==1.1.4`. For Spine, install the matching local runtime wheel or build the version you need with `python -m flet_anim build-spine 4.2`. For Live2D, run `python -m flet_anim build-live2d`. It asks you to accept the Live2D agreements, then downloads the official SDK and builds the bridge. List the actions in your model before opening a window.
 
 ```shell
 python -m flet_anim actions character.model3.json --format pairs

@@ -58,7 +58,7 @@ if __name__ == "__main__":
 
 ```bash
 python -m flet_anim build-spine 4.2     # Spine，版本要与模型的导出版本一致
-python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"   # 只用 Live2D 时需要
+python -m flet_anim build-live2d   # 只用 Live2D 时需要，会先请你阅读并接受协议
 ```
 
 再检查模型。第一条列出动作，第二条验证素材、运行时和首帧。
@@ -162,7 +162,8 @@ if __name__ == "__main__":
 | --- | --- |
 | 提示缺少运行时或依赖 | 运行 `python -m flet_anim doctor --probe`，按输出中的 `hint` 处理 |
 | `Unsupported Spine version` | 目前支持 3.8 至 4.3。请用 Spine 编辑器导出受支持的版本 |
-| 提示缺少 Live2D 桥接库或 Cubism Core | 下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/)，在同一个虚拟环境中运行 `python -m flet_anim build-live2d --sdk SDK路径` |
+| 提示缺少 Live2D 桥接库或 Cubism Core | 在同一个虚拟环境中运行 `python -m flet_anim build-live2d` |
+| 提示 Live2D 需要同意协议 | 运行上面的命令，或在应用中调用 `await anim.setup_live2d(page)`，由使用者本人[阅读并接受](installation.md#编译-live2d-桥接库) |
 | 提示 Cubism 2 不受支持 | 用 Cubism Editor 打开工程，重新导出为 Cubism 3 或更新的 `.model3.json` |
 | 窗口空白 | 先用 `validate PATH --runtime --render` 判断是模型问题还是界面问题 |
 | `sample()` 找不到文件 | 安装包不含素材，先运行 `python -m flet_anim examples fetch spine` |

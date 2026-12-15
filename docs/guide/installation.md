@@ -67,15 +67,27 @@ python -m flet_anim doctor --backend spine --backend live2d --strict
 
 ### 编译 Live2D 桥接库
 
-三个桌面系统的步骤相同。先从 [Live2D 官网](https://www.live2d.com/en/sdk/download/native/)阅读并接受许可，下载 Cubism SDK for Native 5-r.5 或更新版本。编译需要 CMake 3.20+ 和 C++17 编译器，macOS 上是 Xcode Command Line Tools。使用其他项目的 venv 时，在那个 venv 中运行。
+Live2D 是需要单独启用的扩展。两份协议由 Live2D 直接与使用者订立，FletAnim 不能代为接受。在你本人同意之前，本库不会下载、编译或加载任何 Live2D 文件。三个桌面系统的步骤相同，编译需要 CMake 3.20+ 和 C++17 编译器，macOS 上是 Xcode Command Line Tools。使用其他项目的 venv 时，在那个 venv 中运行。
 
 ```bash
-python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
+python -m flet_anim build-live2d
 python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/character.model3.json"
 ```
 
-`--sdk` 接受压缩包、解压后的目录或其中的 `Core` 目录，也可以写进环境变量 `CUBISM_SDK`。命令只从压缩包取出头文件、当前系统的 Core 动态库和许可文本，再下载固定版本的官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework) 并核对 SHA-256。加 `--offline` 可只用已下载的缓存。已接受许可时，可用 `--accept-license` 代替 `--sdk`，由命令直接从官网下载。
+命令先显示两份协议的链接，输入 `agree` 表示接受，之后从 Live2D 官网下载 SDK 并编译。已经自行下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本时，用 `--sdk "/path/to/CubismSdkForNative-5-r.5.zip"` 指定。
+
+桌面应用也可以在窗口中完成同样的步骤。弹窗列出协议，勾选并点击接受后才会继续。用户拒绝或安装失败时返回 `False`，已经就绪时直接返回 `True`。
+
+```python
+async def main(page: ft.Page):
+    if await anim.setup_live2d(page, language="zh"):
+        page.add(anim.Live2D("character.model3.json", width=400, height=600))
+```
+
+接受记录按系统用户保存，每个用户只问一次，协议链接更新后会重新询问。记录不在运行时目录中，把应用拷给别人不会带走你的同意。`FLET_ANIM_CONFIG_DIR` 可以改变保存位置，`anim.live2d.license.revoke()` 撤回同意。没有终端的环境可传入 `--accept-license`，只应由接受协议的本人使用。网站访客不能替服务器接受，请由服务器管理者运行 `build-live2d`。
+
+`--sdk` 接受压缩包、解压后的目录或其中的 `Core` 目录，也可以写进环境变量 `CUBISM_SDK`。命令只从压缩包取出头文件、当前系统的 Core 动态库和许可文本，再下载固定版本的官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework) 并核对 SHA-256。加 `--offline` 可只用已下载的缓存。
 
 产物写入当前环境，用 `FLET_ANIM_LIVE2D_HOME` 可以改到别处。两个文件缺一不可，桥接库是 `flet_cubism`，Core 是官方动态库的副本。要换用另一份 Core，设置 `FLET_ANIM_CUBISM_CORE` 或传入 `anim.Live2D(path, core=...)`。分发应用前请看[分发与授权](../project/distribution.md#live2d)。
 

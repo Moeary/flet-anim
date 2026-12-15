@@ -35,7 +35,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 `detect(src)` 返回类型名，`sample(name)` 返回已准备好的本地示例路径，缺失时抛出 `FileNotFoundError`。`Player(src, kind="spine")` 等字面量类型可由 mypy 推断成具体控件。未指定类型时，建议用 `isinstance` 缩小返回类型，或直接使用对应类。详情见[安装和诊断](../guide/installation.md)。
 
-`available(kind, family=None)` 只做快速静态判断，检查依赖和两种桥接库的二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
+`available(kind, family=None)` 只做快速静态判断，检查依赖和两种桥接库的二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。使用者尚未接受 Live2D 协议时，`code` 为 `live2d_license_required`。桌面应用可用 `await anim.setup_live2d(page, sdk=None, language="en")` 显示协议并安装运行时，返回是否可以播放，详见[安装指南](../guide/installation.md#编译-live2d-桥接库)。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
 
 | kind | 控件 | 输入及特性 |
 | --- | --- | --- |
