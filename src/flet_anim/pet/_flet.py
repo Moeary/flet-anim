@@ -360,10 +360,10 @@ class FletWindow:
         # Flet's automatic alignment animates on macOS, unlike explicit
         # setPosition. The first visible frame can be a long way from the
         # actual corner. Sample only for the first automatic zoom.
-        width, _ = self._options.size(self._logical)
+        width, height = self._options.size(self._logical)
         previous = None
         stable = 0
-        for attempt in range(50):
+        for attempt in range(75):
             if attempt:
                 await asyncio.sleep(0.04)
             info = await self._read_mac_window(self._options, settling=True)
@@ -377,7 +377,10 @@ class FletWindow:
             bounds = info.number, info.x, info.y, info.width, info.height
             stable = stable + 1 if bounds == previous else 1
             previous = bounds
-            if stable >= 6:
+            # A decorated frame is usually the window before alignment starts. On
+            # a busy machine it can rest there for longer than six samples. Accept
+            # it only after a full second without any sign of the final size.
+            if stable >= (6 if info.height == height else 25):
                 # This is the edge to preserve, not a size acknowledgement.
                 # Both the subsequent move and resize still require exact bounds.
                 self._window_number = info.number
