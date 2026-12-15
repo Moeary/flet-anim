@@ -106,6 +106,12 @@ class Spine(ModelView):
                 loop=self.loop,
                 follow=state.get("follow"),
             )
+        else:  # Not shown yet. Its changes still wait for the first frame.
+            for name, *args in self._changes():
+                if name == "skin":
+                    options["skin"] = args[0]
+                elif name == "animation":
+                    options.update(animation=args[0], loop=args[1])
         options.pop("track_events", None)
         if "action" in overrides:
             options.pop("animation", None)

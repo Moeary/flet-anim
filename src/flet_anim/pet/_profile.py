@@ -332,7 +332,10 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
         settings = PetSettings(**window)
         source = _load_source(base, kind, entry["source"])
         options = _load_options(base, kind, entry["options"])
-        player = Player(source, kind=kind, **options)
+        try:
+            player = Player(source, kind=kind, **options)
+        except (TypeError, LookupError, OverflowError) as exc:
+            raise ValueError(f"Invalid options of pet {name}: {exc}") from exc
         if not isinstance(player, AnimationView):
             raise ValueError("Expected a frame-based player")
         view = entry["view"]

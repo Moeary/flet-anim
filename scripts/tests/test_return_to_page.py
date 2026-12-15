@@ -115,6 +115,25 @@ async def test_returns_to_the_repeating_animation(tmp_path, family, open_stage):
     assert not stage.errors
 
 
+def test_copy_of_a_player_that_was_not_shown_yet(tmp_path):
+    actor = spine(tmp_path, "4.2", loop=False)
+    actor.set_skin("left-red")
+    actor.set_animation("lift", loop=True)
+    options = actor.clone().session().options
+    assert (options["skin"], options["animation"], options["loop"]) == ("left-red", "lift", True)
+    assert actor.clone(skin="right-red").session().options["skin"] == "right-red"
+
+    live = anim.Live2D(tmp_path / "hero.model3.json")
+    live.play_motion("Tap", 1, loop=True)
+    live.set_expression("smile")
+    live.set_auto_blink(False)
+    options = live.clone().session().options
+    assert options["motion"] == ("Tap", 1) and options["expression"] == "smile"
+    assert options["auto_blink"] is False and options["auto_breath"] is True
+    live.stop_motion()
+    assert live.clone().session().options["motion"] is None
+
+
 async def test_finished_player_plays_again(open_stage):
     player = anim.Gif(anim.sample("gif"), width=32, height=32, fps=60, loop=False, speed=8)
     stage = await open_stage(player)
@@ -245,6 +264,19 @@ async def test_copies_layouts_and_exports_keep_the_look(tmp_path, family, assert
         assert ImageChops.difference(shown.convert("RGBA"), expected.image()).getbbox() is None
     plain = await player.export(tmp_path / "plain.png", duration=0.1, fps=10)
     assert plain.read_bytes() != out.read_bytes()
+
+
+def test_damaged_options_in_a_layout_are_rejected(tmp_path):
+    path = tmp_path / "pets.json"
+    pet = SimpleNamespace(player=spine(tmp_path, "4.2"), settings=anim.PetSettings())
+    data = _profile.snapshot({"one": pet}, path)
+    behavior = {"taps": [], "interval": None, "choices": [], "seed": None}
+    for key, value in (("pixel_ratio", 1e308), ("behavior", behavior | {"idle": 99})):
+        broken = json.loads(json.dumps(data))
+        broken["pets"][0]["options"][key] = value
+        path.write_text(json.dumps(broken))
+        with pytest.raises(ValueError, match="Invalid options of pet one"):
+            _profile.load_profile(path)
 
 
 @pytest.mark.parametrize(

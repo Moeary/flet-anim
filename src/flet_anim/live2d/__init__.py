@@ -151,6 +151,16 @@ class Live2D(ModelView):
                 auto_blink=state["auto_blink"],
                 auto_breath=state["auto_breath"],
             )
+        else:  # Not shown yet. Its changes still wait for the first frame.
+            for name, *args in self._changes():
+                if name in ("expression", "physics"):
+                    options[name] = args[0]
+                elif name in ("blink", "breath"):
+                    options[f"auto_{name}"] = args[0]
+                elif name == "motion":
+                    options.update(motion=(args[0], args[1]), loop=args[2], shuffle=False)
+                elif name == "stop_motion":
+                    options.update(motion=None, shuffle=False)
         if "action" in overrides:
             options.pop("motion", None)
         if "action" in overrides or overrides.get("motion") is not None:
