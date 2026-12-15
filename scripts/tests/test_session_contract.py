@@ -164,7 +164,9 @@ def test_damaged_files_are_named_instead_of_raw_parser_errors(tmp_path):
         text = describe_load(error, tmp_path / "actor.json")
         assert text.startswith("Could not load actor.json") and type(error).__name__ in text
     # Messages that already explain the problem stay as they are.
-    assert describe_load(ValueError("No animation"), "a.json") == "ValueError: No animation"
+    assert (
+        describe_load(ValueError("No animation"), "a.json") == "Could not load a.json: No animation"
+    )
     assert "missing.png" in describe_load(FileNotFoundError(2, "Not found", "missing.png"), "a")
 
 
@@ -208,3 +210,24 @@ async def test_system_sleep_does_not_expire_a_pending_answer(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await waiting
     assert abandoned.cancelled()
+
+
+@pytest.mark.parametrize(
+    "command,name,content,expected",
+    [
+        ("inspect", "bad.json", b"not a model", "not valid JSON"),
+        ("inspect", "zero.gif", b"", "Could not load zero.gif"),
+        ("models", "a.json", b"{}", "Expected a folder"),
+    ],
+)
+def test_command_line_ends_tidily_on_unusable_files(
+    tmp_path, monkeypatch, capsys, command, name, content, expected
+):
+    from flet_anim.__main__ import main
+
+    path = tmp_path / name
+    path.write_bytes(content)
+    monkeypatch.setattr("sys.argv", ["flet-anim", command, str(path)])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code and expected in capsys.readouterr().err

@@ -25,6 +25,7 @@
 - Survive a system sleep on Windows. Pending frames used to time out on wakeup.
 - Report a rejected command through `on_error` without ending playback. Values that cannot reach the renderer raise `ValueError` in the calling method. Commands now keep their call order.
 - Restart a renderer once by itself, with the current look, if it fails after running for ten seconds, such as after a graphics driver reset.
+- End `python -m flet_anim inspect` with a short message instead of a traceback when a file cannot be loaded.
 - Name the model in errors about damaged files, and the signal when a native renderer crashes.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.
 - List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
