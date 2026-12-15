@@ -289,7 +289,11 @@ class AnimationView(Standalone, ft.Container):
             )
         if not transparent:
             layout.setdefault("bgcolor", _BACKDROP)
-        super().__init__(content=child, width=width, height=height, **layout)
+        try:
+            super().__init__(content=child, width=width, height=height, **layout)
+        except TypeError as exc:  # Name the control that the application created.
+            message = str(exc).replace("Container.__init__()", f"{type(self).__name__}()")
+            raise TypeError(message) from None
 
     @property
     def mounted(self) -> bool:
