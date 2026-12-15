@@ -35,11 +35,11 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 `detect(src)` 返回类型名，`sample(name)` 返回已准备好的本地示例路径，缺失时抛出 `FileNotFoundError`。`Player(src, kind="spine")` 等字面量类型可由 mypy 推断成具体控件。未指定类型时，建议用 `isinstance` 缩小返回类型，或直接使用对应类。详情见[安装和诊断](../guide/installation.md)。
 
-`available(kind, family=None)` 只做快速静态判断，检查依赖、已知的系统限制和 Spine 二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
+`available(kind, family=None)` 只做快速静态判断，检查依赖和两种桥接库的二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
 
 | kind | 控件 | 输入及特性 |
 | --- | --- | --- |
-| `live2d` | `Live2D` | Cubism 模型 JSON，包含模型与纹理引用。支持 ViewerEX 提取后的 `model0.json`。已实测 V3+，旧版 .moc 未用真实模型验证 |
+| `live2d` | `Live2D` | Cubism 3 至 5 的模型 JSON，包含 `.moc3` 与纹理引用。支持 ViewerEX 提取后的 `model0.json`。不支持 Cubism 2 的 .moc |
 | `spine` | `Spine` | Spine 3.8、4.0、4.1、4.2、4.3 JSON / 二进制骨骼和图集，或 ViewerEX 包装 JSON。支持多页、多 Atlas、加权网格和裁剪 |
 | `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序和常用单骨与双骨 IK |
 | `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，标签和常用混合模式 |
@@ -81,7 +81,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 - 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
 - `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。
-- 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要 Cubism 3 以上并声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
+- 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
 - `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
 
 ### 同一个播放器的多个订阅者
@@ -135,7 +135,7 @@ actor.set_parameter("ParamAngleX", None)
 
 - `info["motions"]` 提供组名和动作数。使用 `play_motion(group, index=0, loop=False, priority="force")`、`play_random(group=None, loop=False)`、`seek(seconds)`、`stop_motion()`，或在构造时传入 `motion=(group, index)` 或 `shuffle=组名`。`on_motion_start` 的数据还包括 `duration` 和 `sound`。动作结束原因见回调的 `reason`，可能是 `finished`、`stopped` 或 `replaced`。
 - 构造参数 `discover`、`extra_motions`、`extra_expressions` 加载设置文件没有登记的动作和表情。
-- `set_expression(name, duration=None)` 切换表情，Cubism 3 以上可传入列表叠加。传入秒数启用临时表情，例如 `actor.set_expression("smile", duration=0.8)`。传入 `None` 重置。
+- `set_expression(name, duration=None)` 切换表情，可传入列表叠加。传入秒数启用临时表情，例如 `actor.set_expression("smile", duration=0.8)`。传入 `None` 重置。
 - `set_parameter(name, value)` 在模型允许范围内覆盖参数，None 释放。可用 `actor.set_parameters({"ParamAngleX": 8, "ParamAngleY": -4})` 在同一帧提交多个参数。覆盖在动作之后、物理之前应用，绘制前再次确认，因此头发和衣物会随之摆动。释放后恢复模型自行计算的姿态。`offset_parameter(name, value)` 叠加偏移。`reset_parameters()` 清除参数、偏移和口型覆盖。
 - `set_lip_sync(level)` 将外部提供的 0 至 1 数值映射到模型的口型参数范围，None 释放。`speak(wav, delay=0, gain=1)` 按 PCM WAV 的音量驱动口型，`motion_lip_sync=True` 自动使用动作音频。本库不播放声音。优先使用模型的 LipSync 参数组，其次查找 `ParamMouthOpenY` 或 `PARAM_MOUTH_OPEN_Y`。可通过 `Live2D(path, lip_sync_ids=["ParamMouthOpen"])` 指定自定义通道。同一参数的显式覆盖优先于口型。查看 `info["lip_sync_ids"]` 和 `state["parameters"]` 确认目标。
 - `set_part_opacity(name, value)` 调节 Cubism Part 的透明度，值为 0 至 1，None 释放覆盖。

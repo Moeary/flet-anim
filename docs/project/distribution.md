@@ -4,10 +4,10 @@
 
 | 产物 | 实际包含 | 对外分发前的检查 |
 | --- | --- | --- |
-| 主包 wheel、sdist | Python 控件、原生桥接源码、构建辅助代码、说明与示例校验清单。不含示例应用、角色素材、Cubism Core、spine-cpp 二进制或第三方 Flutter 包 | 随附 Apache-2.0 文本。编译或使用桥接代码时另须遵守 Spine 条款。依赖项由用户另行安装 |
+| 主包 wheel、sdist | Python 控件、Spine 与 Live2D 的桥接源码、构建辅助代码、说明与示例校验清单。不含示例应用、角色素材、Cubism Core 或其头文件、Cubism Framework、spine-cpp 或第三方 Flutter 包 | 随附 Apache-2.0 文本。编译或使用桥接代码时另须遵守 Spine 与 Live2D 的条款。依赖项由用户另行安装 |
 | 可选示例 | GitHub 固定提交或示例 ZIP 中的源文件、原创演示素材 | 按选取范围复核源码及素材授权。校验文件来源不授予使用权 |
 | Spine 运行时 wheel | 四个已链接 spine-cpp 的本地动态库，分别附上游许可和来源 | 核对开发者和集成方的许可证。面向其他开发者的运行时包与终端应用有不同用途，不直接套用成品分发结论 |
-| Live2D 本地兼容构建 | 从固定发行物在本机构建绑定，单独保存在环境或工作区缓存 | 核对绑定、框架、Core 及实际版本的可再分发清单。主包不会把本地 SDK 打入 wheel |
+| Live2D 本地构建 | 在用户机器上由官方框架与用户自备的 SDK 编译，Core 动态库原样复制。单独保存在环境或工作区缓存，附许可文本与 `source.txt` | 核对所用 SDK 的 `RedistributableFiles.txt`。主包不会把本地 SDK 打入 wheel |
 | Studio | 嵌入 Python、Flutter、Spine、Live2D、Rive、rlottie、演示素材和其他本机组件 | 复核所有打包依赖的许可、告知、源码获取或替换要求，并确认任意模型加载功能属于哪类应用 |
 | 动态网页 | Python 主机运行模型。浏览器接收画面、控件和可见的结构数据。Rive 会下载站点公开的资源 | 检查服务端 SDK 使用条件、图像和元数据展示权、访问权限和并发限制 |
 | 静态网页示例 | Flutter Web、Pyodide、WebAssembly 依赖、不含示例媒体的通用 Python 包、单独导出的 WebP 预览和可选模型结构。未嵌入桌面渲染 SDK | 浏览器可以读取打包文件。复核生成内容、第三方运行时、字体及通知文件。自选模型的导出单独保存 |
@@ -25,9 +25,11 @@
 
 ## Live2D
 
-[Python 绑定的 MIT 许可](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/LICENSE)与 [Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) 的专有授权相互独立。对照 [Live2D 专有软件协议](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)第 5、6 条及[开放软件协议](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html)，确认实际 SDK 版本、允许分发的具体文件、集成形式、下游条款和必要告知。构建工具只对绑定的调试配置和 GL 加载器做本地兼容处理，不改写 Core。
+桥接库包含 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)，适用 [Live2D 开放软件协议](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html)。[Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) 适用[专有软件协议](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)。两者都不属于本库的 Apache-2.0 授权。本库不附带它们，也不代替用户接受许可，`build-live2d` 只使用用户下载的 SDK，或在用户明确传入 `--accept-license` 时从官网下载。
 
-[普通 SDK 发布规则](https://www.live2d.com/en/sdk/license/)与[扩展型应用规则](https://www.live2d.com/en/sdk/license/expandable/)不同。Studio 可载入用户选择的模型。其具体用途、面向人群和功能是否落入后者有待权利方确认，不能只依靠个人或小规模企业身份判断。未经确认不外发 Studio 或含 SDK 的离线包。
+把应用连同桥接库和 Core 发给他人之前，对照专有软件协议第 5、6 条，确认 SDK 版本、`RedistributableFiles.txt` 中允许分发的文件、下游条款和必要告知。Core 的头文件不在允许分发的名单内。上一会计年度营收达到规定数额的企业发布应用前需要与 Live2D 签订发布许可，详见[发布规则](https://www.live2d.com/en/sdk/license/)。构建工具不改写 Core 或官方框架。
+
+普通 SDK 的发布规则与[扩展型应用规则](https://www.live2d.com/en/sdk/license/expandable/)不同。Studio 可载入用户选择的模型。其具体用途、面向人群和功能是否落入后者有待权利方确认，不能只依靠个人或小规模企业身份判断。未经确认不外发 Studio 或含 SDK 的离线包。
 
 ## 其他依赖与素材
 

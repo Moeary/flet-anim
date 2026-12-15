@@ -17,6 +17,7 @@ HEADER = "csmGetRenderOrders(const csmModel* model);"
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("FLET_ANIM_LIVE2D_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("FLET_ANIM_CUBISM_CORE", raising=False)
+    monkeypatch.delenv("CUBISM_SDK", raising=False)
     monkeypatch.setattr(capabilities, "missing_dependencies", lambda _: ())
     return tmp_path / "home"
 

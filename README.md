@@ -106,7 +106,7 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 | `[lottie]` | Lottie via rlottie-python | lottie, dotlottie, tgs |
 | `[rive]` | Rive via the official Flutter extension and a full desktop client | rive |
 | `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1, 4.2 and 4.3 | spine |
-| `[live2d]` | Live2D via live2d-py | Bring a model you have permission to use |
+| `[live2d]` plus the local Cubism bridge | Live2D Cubism 3 to 5 | Bring a model you have permission to use |
 
 The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/guide/installation.md) before upgrading an existing environment.
 
@@ -150,7 +150,15 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 
 ## Live2D and platform checks
 
-On macOS install the Live2D extra and run `python -m flet_anim build-live2d` in the same environment. The stock 1.1.1 binary uses an unavailable OpenGL debug entry point. Linux on older OpenGL also needs the compatibility build. Use `python -m flet_anim doctor --backend live2d --strict` to verify SDK startup, then `python -m flet_anim inspect "/path/to/model.model3.json"` to load a model. The first check uses no model.
+FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). Cubism Core is proprietary, so download the [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) yourself (5-r.5 or newer) and build the bridge once per environment. This needs CMake 3.20+ and a C++17 compiler.
+
+```sh
+python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
+python -m flet_anim doctor --backend live2d --strict
+python -m flet_anim inspect "/path/to/model.model3.json"
+```
+
+The second command checks SDK startup without a model, the third loads one. Cubism 2 models (`.moc`) are not supported.
 
 Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/guide/platforms.md) for client, SDK and compiler requirements.
 

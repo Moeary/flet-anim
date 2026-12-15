@@ -102,4 +102,4 @@ pixi run --locked actions ./skeleton.json
 
 `--action-key` 接受精确键。命令行输出的配对使用 JSON 数组。默认列表含显示名和原生动作值。只读路径支持 `ModelFile`、`Model`、模型控件和已打开的会话。界面中建议用 `await asyncio.to_thread(anim.list_actions, path)` 执行本地读取。原生检查需要保留 Python 的主模块保护。
 
-Spine JSON 和 Live2D 配置列出的动作只代表声明。缺少图集、纹理、动作文件或原生依赖仍可查询 JSON。Spine 二进制读取需要匹配版本且支持结构查询的桥接库，无需 OpenGL 或图集。旧版 Cubism 配置可以读取动作，实际播放能力取决于版本与后端。用 `anim.validate_model(path, check_runtime=True)` 检查依赖，或执行 `python -m flet_anim validate PATH --runtime --render` 进行首帧验证。只打开可信模型，渲染子进程不能隔离文件访问权限。
+Spine JSON 和 Live2D 配置列出的动作只代表声明。缺少图集、纹理、动作文件或原生依赖仍可查询 JSON。Spine 二进制读取需要匹配版本且支持结构查询的桥接库，无需 OpenGL 或图集。Cubism 2 的配置会报告不受支持。用 `anim.validate_model(path, check_runtime=True)` 检查依赖，或执行 `python -m flet_anim validate PATH --runtime --render` 进行首帧验证。只打开可信模型，渲染子进程不能隔离文件访问权限。

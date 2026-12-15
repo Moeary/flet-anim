@@ -9,8 +9,8 @@ FletAnim 0.8 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。
 | 平台 | 已配置的安装路径 | 需要注意 |
 | --- | --- | --- |
 | Windows x64 | Pixi、通用 wheel、独立运行时、本地离线开发包 | 显卡驱动要能创建 OpenGL 上下文。远程会话的能力可能与本机显示器不同 |
-| Apple Silicon，macOS 26+ | Pixi、Mac 验证脚本、单独构建 arm64 运行时 | 使用原生 arm64 终端。Live2D 要单独构建本地绑定 |
-| Intel Mac，macOS 14+ | 可尝试本地兼容构建 | 仅有环境锁和构建配置，未做实机承诺 |
+| Apple Silicon，macOS 26+ | Pixi、Mac 验证脚本、单独构建 arm64 运行时 | 使用原生 arm64 终端 |
+| Intel Mac，macOS 14+ | 可尝试本地构建 | 仅有环境锁和构建配置，未做实机承诺 |
 | Linux x86_64 | Pixi 或 pip、Mesa、X11 或 Wayland | 锁文件以 glibc 2.28 为下限，桌面客户端与本地编译产物另有系统依赖 |
 | Linux aarch64 | Pixi 和源码构建 | 锁文件以 glibc 2.31 为下限，尚未在 ARM Linux 上运行 |
 
@@ -25,11 +25,11 @@ bash scripts/tools/verify_mac.sh
 pixi run --locked demo
 ```
 
-如需检验自己的 Live2D 模型，用 `bash scripts/tools/verify_mac.sh "/Users/me/Models/character.model3.json"` 代替第一行。脚本运行锁定环境、编译四个 Spine 版本和 Live2D 本地绑定、检查图形上下文、运行 pytest、Flet 重挂载、动作浏览器、画廊对比和独立桌宠。打开 Studio 后，从“打开动画”选择同一个 JSON，可手动检查表情、注视、参数和透明边缘。另有 Spine 素材时，用 `export SPINE_MODEL="/path/to/hero.skel"` 和 `export SPINE_ATLAS="/path/to/hero.atlas"` 指定。测试不上传模型或截图。
+需要同时检查 Live2D 时，先用 `export CUBISM_SDK="/Users/me/Downloads/CubismSdkForNative-5-r.5.zip"` 指定官方 SDK，再用 `bash scripts/tools/verify_mac.sh "/Users/me/Models/character.model3.json"` 代替第一行。已经编译过桥接库时不必再设置。后半段检查会打开窗口并占用前台，正在使用电脑时在命令前加 `OFFSCREEN=1`，只做离屏检查。脚本运行锁定环境、编译五个 Spine 版本和 Live2D 桥接库、检查图形上下文、运行 pytest、Flet 重挂载、动作浏览器、画廊对比和独立桌宠。打开 Studio 后，从“打开动画”选择同一个 JSON，可手动检查表情、注视、参数和透明边缘。另有 Spine 素材时，用 `export SPINE_MODEL="/path/to/hero.skel"` 和 `export SPINE_ATLAS="/path/to/hero.atlas"` 指定。测试不上传模型或截图。
 
-上游 [live2d-py 1.1.1](https://pypi.org/project/live2d-py/1.1.1/#files) 的 macOS 文件名中有 universal2。检查其中的 `_live2d.so` 得到 arm64 单架构和最低 macOS 26。0.4 在所有 Mac 上跳过这一上游绑定及 GLFW，使用本地兼容绑定和 CGL。较旧的 Apple Silicon 系统可在独立 venv 运行 `python -m pip install -e ".[spine,lottie]" "flet[desktop]==1.1.4"`，先验证其他组件。此路径没有覆盖所有旧版 macOS。
+较旧的 Apple Silicon 系统可在独立 venv 运行 `python -m pip install -e ".[spine,live2d,lottie]" "flet[desktop]==1.1.4"`，桥接库会按本机系统版本编译。此路径没有覆盖所有旧版 macOS。
 
-[GLFW 在 macOS 的限制](https://www.glfw.org/docs/latest/compat_guide.html)要求区分 OpenGL 上下文。Spine 在 macOS 上使用 4.1 Core，Live2D 1.1.1 的 GLSL 120 着色器使用兼容上下文和 EXT 帧缓冲。通过 [CGL](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGL-MacProgGuide/opengl_pixelformats/opengl_pixelformats.html) 直接创建离屏上下文，先尝试硬件加速，虚拟机可使用系统的软件渲染器。本地构建关闭上游附加调试回调，在仅有 EXT 入口时补齐帧缓冲函数映射。应用打包要求见 [Flet macOS 构建说明](https://flet.dev/docs/publish/macos/)。
+[GLFW 在 macOS 的限制](https://www.glfw.org/docs/latest/compat_guide.html)要求区分 OpenGL 上下文。Spine 在 macOS 上使用 4.1 Core，Live2D 的 GLSL 120 着色器使用兼容上下文和 EXT 帧缓冲。通过 [CGL](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGL-MacProgGuide/opengl_pixelformats/opengl_pixelformats.html) 直接创建离屏上下文，先尝试硬件加速，虚拟机可使用系统的软件渲染器。仅有 EXT 入口时，桥接库会改用对应的帧缓冲函数。应用打包要求见 [Flet macOS 构建说明](https://flet.dev/docs/publish/macos/)。
 
 [macOS 26.7.3 arm64 CI](https://github.com/Moeary/flet-anim/actions/runs/49112049491/job/151073853188) 在 Apple Software Renderer 上完成了上述流程，以及安装后验证和私有仓库示例获取。桌宠检查包含四种窗口模式、隐藏、恢复、布局和客户端退出码。真机仍需核对透明合成、Metal、Retina 与外部模型。
 
@@ -38,6 +38,8 @@ pixi run --locked demo
 推送和拉取请求在 Windows、Ubuntu、macOS 上分别验证安装后的 wheel、原生后端、pytest 和桌面画廊。macOS 额外验证桌宠移动、隐藏后恢复出帧和布局替换。独立环境里的安装顺序、卸载和 README 交互示例在 Ubuntu 集中运行。源码目录中的 `bash scripts/tools/verify_mac.sh` 仍执行完整本机流程。
 
 需要复核各平台独立安装或发布前验收时，可在 [Desktop 工作流](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml) 选择 **Run workflow**。手动运行会额外检查 Mac 的 Pixi 源码环境，并在三端执行独立安装和示例测试。两种模式均不发布包。
+
+Cubism Core 需要接受许可才能下载，所以 CI 默认跳过 Live2D 的原生检查。仓库所有者阅读并接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)后，可把仓库变量 `CUBISM_LICENSE_ACCEPTED` 设为 `true`，三个系统就会下载官方 SDK、编译桥接库并要求 Live2D 检查通过。
 
 ## Windows
 
@@ -97,16 +99,14 @@ pixi run --locked pet-test
 pixi run --locked wayland-test
 ```
 
-## Live2D 兼容构建
+## Live2D 桥接库
 
-在 OpenGL 低于 4.3 的 Linux 或 macOS 上，[1.1.1 绑定的初始化代码](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/Wrapper/Init.cpp)开启调试时会调用不可用的函数。库会在已知组合下给出提示。若出现原生初始化失败、载入模型异常，使用 CMake 3.26+、C++20 编译器和 Python 开发头文件运行以下命令。
+桥接库由官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework) 和本库的 C 接口编译而成，不链接 Cubism Core 或系统 OpenGL。两者的函数都在运行时解析，所以同一份源码用于三个系统，Core 也可以单独更换。编译步骤见[安装说明](installation.md#编译-live2d-桥接库)。
 
-```bash
-pixi run --locked python -m flet_anim build-live2d --jobs 3
-pixi run --locked doctor --strict
-```
-
-命令校验 PyPI 源码和上游同版本的两个 CMake 文件，用 `DEBUG_ENABLE_CALLSTACK=OFF` 构建 Python 绑定。Cubism Core 使用上游自带版本。该命令只在本机生成绑定，不替换已安装的 PyPI 包。第二次可加 `--offline`。Pixi 默认写入 `.native`，venv 写入该环境下的 `share/flet-anim`。可用 `FLET_ANIM_LIVE2D_HOME` 指向自己信任的独立目录，或设 `FLET_ANIM_LIVE2D_STOCK=1` 强制使用安装的包。只在渲染子进程导入绑定。
+- 需要 OpenGL 2.1 以上的兼容上下文，软件渲染器也可以。Linux 无桌面时使用 EGL。
+- Linux 的 x86_64 使用 SDK 的正式 Core，arm64 使用 SDK 中标为 experimental 的 Core，后者没有实机验证。
+- 支持 `.moc3` 的 3.0 至 5.3 格式，包括 Cubism 5.3 的混合模式。混合模式的着色器较多，只在模型用到时编译，首次加载会慢一些。具体上限取决于所用 Core 的版本，`info["moc"]` 给出模型的格式版本。
+- `doctor` 报告 `live2d_runtime_missing` 时，`message` 会指出缺少桥接库还是 Core。`live2d_binary_invalid` 表示桥接库与当前系统或 CPU 不符，请重新编译。
 
 ## 读懂检查结果
 

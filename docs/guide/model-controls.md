@@ -25,7 +25,7 @@ girl = anim.Live2D("girl.model3.json", motion=("Idle", 0), on_animation_event=on
 | Spine | 动画中的事件关键帧 | `name`、`time`、`track`、`animation`，以及 `int`、`float`、`string`、`audio`、`volume`、`balance` |
 | Live2D | `motion3.json` 的 UserData | `name`、`time`、`group`、`index` |
 
-`actor.events` 列出模型声明的事件名。一次更新跨过多个事件时按时间顺序逐个触发。`seek()` 跳过的事件不触发。Cubism 2 的 `.mtn` 没有这类事件。
+`actor.events` 列出模型声明的事件名。一次更新跨过多个事件时按时间顺序逐个触发。`seek()` 跳过的事件不触发。
 
 Spine 另有 `on_track_event`，报告各轨道的 start、interrupt、end 和 complete。这类通知较频繁，只有设置回调或订阅 `"track_event"` 后才会发送。
 
@@ -75,11 +75,12 @@ actor.set_color("#ff8080")                # 整体变红
 actor.set_color((1, 1, 1, 0.4))           # 整体淡出，不会透出内部图层
 actor.set_color(None, screen="#ffffff")   # 纯白剪影，可作受击闪光
 actor.set_part_color("PartArm", "#80ff80")
+actor.set_part_color("PartHair", None, screen="#203040")  # 滤色，只提亮
 actor.set_layer_color("ArtMesh12", (1, 0.5, 0.5))
 actor.set_color(None)
 ```
 
-颜色接受 `#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层只支持正片叠底。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
+颜色接受 `#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层默认正片叠底，用 `screen=` 另加滤色，两者都为 `None` 时恢复模型原色。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
 
 `actor.user_data` 返回在 Cubism Editor 中写入 ArtMesh 的备注。
 

@@ -6,10 +6,10 @@ FletAnim's own code, documentation, examples and original assets are licensed un
 
 | Artifact | Contents | Review before sharing |
 | --- | --- | --- |
-| `flet-anim` portable wheel and source archive | Python code, local build helpers, C++ bridge source, notices and a list of checksums for optional examples. No example apps, artwork, SDK binaries or copied Flutter extensions | Keep the Apache-2.0 text. Building or using the bridge also requires compliance with the Spine terms |
+| `flet-anim` portable wheel and source archive | Python code, local build helpers, C++ source of both bridges, notices and a list of checksums for optional examples. No example apps, artwork, SDK binaries or copied Flutter extensions | Keep the Apache-2.0 text. Building or using the bridges also requires compliance with the Spine and Live2D terms |
 | Optional examples | Selected scripts and original sample files from the pinned source tree or separate examples ZIP | Apache-2.0 |
 | `flet-anim-spine-runtime` local wheel | Five compiled bridges linked with pinned spine-cpp source, each with `LICENSE.spine-runtimes` and `source.txt` | Review the Spine terms for a component intended for other developers. Keep the notices attached |
-| Live2D local build | Installed outside both wheels. Builds a wrapper against the supplied Cubism Core on the user's machine | Check the SDK terms and the exact redistributable list before moving files outside the build environment |
+| Live2D local build | Installed outside both wheels. Compiles our bridge with the official Cubism Native Framework on the user's machine and copies Cubism Core from the SDK the user supplies, with both licenses and `source.txt` | Check the SDK terms and its `RedistributableFiles.txt` before moving files outside the build environment |
 | Dynamic websites | Native rendering runs on the host. The browser receives images and any metadata shown by the app. Rive fetches a public asset and its own engine | Review server-side SDK use, public asset access and permitted use of rendered content |
 | Static preview website | Flutter Web, Pyodide, browser-compatible packages, a rendered animated WebP and optional structure data | Review browser runtime notices, fonts, model-derived data and the rights to distribute all files delivered to the client |
 | Studio and offline developer kit | Include third-party binaries. The kit contains dependency wheels and a Flet client archive. Studio contains the embedded Python and Flutter runtimes, native libraries and selected sample files | Treat the product and the developer kit as separate distributions. Review redistributable lists, notices, source obligations and model rights before release |
@@ -22,11 +22,11 @@ See the [Spine Runtimes License Agreement](https://esotericsoftware.com/spine-ru
 
 ## Live2D
 
-The [live2d-py 1.1.1 wrapper](https://github.com/EasyLive2D/live2d-py/blob/v1.1.1/LICENSE) carries MIT terms. [Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) is proprietary. Review the [proprietary software agreement](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html), [open software agreement](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html) and [SDK release rules](https://www.live2d.com/en/sdk/license/). Check the applicable SDK version and `RedistributableFiles.txt`, downstream terms and notices. Because Studio can open user-selected models, confirm whether the [expandable application rules](https://www.live2d.com/en/sdk/license/expandable/) apply to the intended product. A wrapper license alone does not settle that classification.
+FletAnim contains its own C interface and no Live2D code. `build-live2d` compiles that interface with the [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework), pinned by commit and SHA-256, under the [Live2D Open Software License](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html). [Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) is covered by the [Live2D Proprietary Software License](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html). Users download the SDK themselves, or pass `--accept-license` after reading these terms. Some businesses need a [publication license](https://www.live2d.com/en/sdk/license/) to release an application. Applications that load arbitrary models may fall under the separate [expandable application rules](https://www.live2d.com/en/sdk/license/expandable/).
 
-The optional inventory reader uses the public C API of a trusted Cubism Core library supplied by the application. It does not search model folders for executable libraries, and no such library is packaged with FletAnim.
+The bridge loads the Core library at run time and neither links nor modifies it. FletAnim looks for Core only in its runtime folder or at a path given by the application, never in model folders. The SDK, Core and its headers, the Framework and compiled bridges are excluded from every FletAnim package.
 
-The local compatibility command disables the wrapper's optional OpenGL debug calls and adapts the GL loader's EXT entry points on macOS. It does not modify Cubism Core. Its download cache, local binding, shaders and SDK files are excluded from both distribution wheels.
+Some control features follow ideas from [live2d-py](https://github.com/EasyLive2D/live2d-py). It is not a dependency and no code from it is included.
 
 ## Flet, Rive and rendering
 
