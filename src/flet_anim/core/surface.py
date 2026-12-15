@@ -4,6 +4,7 @@ import ctypes
 import os
 import sys
 from contextlib import closing, contextmanager
+from typing import Any
 
 import numpy as np
 from OpenGL import GL
@@ -44,7 +45,9 @@ def proc_address(name: str) -> int | None:
         return None
     import glfw
 
-    return glfw.get_proc_address(name)
+    # ctypes converts a c_void_p result to int or None.
+    pointer: Any = glfw.get_proc_address(name)
+    return pointer
 
 
 def _string(token):

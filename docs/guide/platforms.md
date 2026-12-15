@@ -39,7 +39,7 @@ pixi run --locked demo
 
 需要复核各平台独立安装或发布前验收时，可在 [Desktop 工作流](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml) 选择 **Run workflow**。手动运行会额外检查 Mac 的 Pixi 源码环境，并在三端执行独立安装和示例测试。两种模式均不发布包。
 
-Cubism Core 需要接受许可才能下载，所以 CI 默认跳过 Live2D 的原生检查。仓库所有者阅读并接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)后，可把仓库变量 `CUBISM_LICENSE_ACCEPTED` 设为 `true`，三个系统就会下载官方 SDK、编译桥接库并要求 Live2D 检查通过。
+Cubism Core 需要接受许可才能下载，所以 CI 默认跳过 Live2D 的原生检查。仓库所有者阅读并接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)后，可把仓库变量 `CUBISM_LICENSE_ACCEPTED` 设为 `true`，三个系统就会下载官方 SDK、编译桥接库并要求 Live2D 检查通过。专有软件协议第 3.1 条禁止把 Core 装到第三方的计算机上，没有说明 GitHub 托管的运行器是否算在内，开启前请先向 Live2D 确认，或改用自己的运行器。
 
 ## Windows
 

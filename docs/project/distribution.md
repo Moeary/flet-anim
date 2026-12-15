@@ -27,9 +27,11 @@
 
 桥接库包含 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)，适用 [Live2D 开放软件协议](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html)。[Cubism Core](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) 适用[专有软件协议](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)。两者都不属于本库的 Apache-2.0 授权。本库不附带它们，也不代替用户接受许可，`build-live2d` 只使用用户下载的 SDK，或在用户明确传入 `--accept-license` 时从官网下载。
 
-把应用连同桥接库和 Core 发给他人之前，对照专有软件协议第 5、6 条，确认 SDK 版本、`RedistributableFiles.txt` 中允许分发的文件、下游条款和必要告知。Core 的头文件不在允许分发的名单内。上一会计年度营收达到规定数额的企业发布应用前需要与 Live2D 签订发布许可，详见[发布规则](https://www.live2d.com/en/sdk/license/)。构建工具不改写 Core 或官方框架。
+两份协议都规定，勾选同意、下载、安装或使用即视为接受，授权不可转让，也不可再授权（专有软件协议第 2.1、6.5 条，开放软件协议第 2.1 条）。因此 FletAnim 不能把授权转给使用者，每位开发者都要自己与 Live2D 订立协议。`build-live2d` 会在下载官方框架前显示两份协议的链接。
 
-普通 SDK 的发布规则与[扩展型应用规则](https://www.live2d.com/en/sdk/license/expandable/)不同。Studio 可载入用户选择的模型。其具体用途、面向人群和功能是否落入后者有待权利方确认，不能只依靠个人或小规模企业身份判断。未经确认不外发 Studio 或含 SDK 的离线包。
+把应用连同桥接库和 Core 发给他人之前，对照专有软件协议第 5、6 条，确认 SDK 版本、`RedistributableFiles.txt` 中允许分发的文件、下游条款和必要告知。Core 的头文件不在允许分发的名单内。应用分发 Core 时，还要让最终用户同意对它的同等保护条款（第 5.2.2 条）。上一会计年度销售额达到 1000 万日元的主体，发布应用前需要与 Live2D 签订发布许可，详见[发布规则](https://www.live2d.com/en/sdk/license/)。构建工具不改写 Core 或官方框架。
+
+能载入任意模型的应用可能属于扩展型应用，不论规模大小，发布前都要申请并获得批准。普通 SDK 的发布规则与[扩展型应用规则](https://www.live2d.com/en/sdk/license/expandable/)不同。Studio 可载入用户选择的模型。其具体用途、面向人群和功能是否落入后者有待权利方确认，不能只依靠个人或小规模企业身份判断。未经确认不外发 Studio 或含 SDK 的离线包。
 
 ## 其他依赖与素材
 

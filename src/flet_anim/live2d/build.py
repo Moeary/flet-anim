@@ -221,10 +221,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.sdk is None and not args.accept_license:
+        parser.error(f"Download the Cubism SDK for Native from {SDK_PAGE} and pass it with --sdk")
+    # Live2D treats downloading, installing and using its software as acceptance.
+    print("The Cubism Core and Framework are licensed to you by Live2D Inc.", flush=True)
+    print("Continuing accepts their agreements:", *LICENSES, sep="\n  ", flush=True)
     if args.accept_license:
         args.sdk = fetch(SDK_URL, args.cache / SDK_URL.rsplit("/", 1)[1], args.offline)
-    elif args.sdk is None:
-        parser.error(f"Download the Cubism SDK for Native from {SDK_PAGE} and pass it with --sdk")
     print("Live2D runtime installed at", build(Path(args.sdk), args.cache, args.offline, args.jobs))
 
 

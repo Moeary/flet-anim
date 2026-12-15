@@ -59,7 +59,9 @@ async def test_render_animation_skin_seek_and_hit(tmp_path, family, assert_same_
 
 async def test_failed_renderer_is_closed(tmp_path):
     session = Live2D(tmp_path / "missing.model3.json").session()
-    expected = "missing.model3.json" if available("live2d") else "flet-anim\\[live2d\\]"
+    expected = (
+        "missing.model3.json" if available("live2d") else "flet-anim\\[live2d\\]|build-live2d"
+    )
     with pytest.raises(RenderError, match=expected):
         async with session:
             pass
