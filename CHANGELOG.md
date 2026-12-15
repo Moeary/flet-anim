@@ -26,6 +26,7 @@
 - Report a rejected command through `on_error` without ending playback. Values that cannot reach the renderer raise `ValueError` in the calling method. Commands now keep their call order.
 - Restart a renderer once by itself, with the current look, if it fails after running for ten seconds, such as after a graphics driver reset.
 - End `python -m flet_anim inspect` with a short message instead of a traceback when a file cannot be loaded.
+- Refuse to export over a texture, atlas, sequence frame or other file that the player reads, even with `overwrite=True`.
 - Suggest the Flet extra that matches the installed Flet instead of always naming 1.1.4.
 - Name the model in errors about damaged files, and the signal when a native renderer crashes.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.

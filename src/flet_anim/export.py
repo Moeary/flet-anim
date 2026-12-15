@@ -3,11 +3,14 @@
 import asyncio
 import math
 import os
+import struct
 import sys
 import tempfile
 from pathlib import Path
 
 from PIL import Image
+
+from ._sources import is_source
 
 
 def _gif_frame(image: Image.Image) -> Image.Image:
@@ -43,14 +46,19 @@ def _save(output, frames, timings, overwrite, loop):
         tmp = Path(work) / output.name
 
         def encode():
-            frames[0].save(
-                tmp,
-                format=fmt,
-                save_all=True,
-                append_images=frames[1:],
-                duration=timings,
-                **opts,
-            )
+            try:
+                frames[0].save(
+                    tmp,
+                    format=fmt,
+                    save_all=True,
+                    append_images=frames[1:],
+                    duration=timings,
+                    **opts,
+                )
+            except (OverflowError, struct.error) as exc:
+                raise ValueError(
+                    f"A frame lasts too long for {fmt}. Use a higher fps or speed"
+                ) from exc
 
         encode()
         if fmt == "WEBP" and len(frames) > 1:
@@ -82,6 +90,21 @@ def _save(output, frames, timings, overwrite, loop):
                     shutil.copyfileobj(src, dest)
 
 
+async def _run(fn, *args):
+    if sys.platform == "emscripten":  # No threads in the browser.
+        return fn(*args)
+    return await asyncio.to_thread(fn, *args)
+
+
+def _number(value):
+    if isinstance(value, (str, bytes)):
+        raise TypeError("Duration, frame rate and speed are numbers")
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError("Duration, frame rate or speed is too large") from None
+
+
 async def export_animation(
     player,
     path,
@@ -101,9 +124,14 @@ async def export_animation(
         raise ValueError("Use .webp, .gif, .png or .apng")
     if not hasattr(player, "session"):
         raise TypeError("This control is displayed by Flutter and has no offscreen frame API")
-    if output == Path(player.src) or (output.exists() and not overwrite):
-        raise FileExistsError(output)
+    if output.exists():
+        if not overwrite:
+            raise FileExistsError(f"{output} exists. Pass overwrite=True to replace it")
+        if await _run(is_source, output, Path(player.src), player._options):
+            raise FileExistsError(f"{output} is a source file of this player. Choose another name")
     speed = player.speed if speed is None else speed
+    speed, fps = _number(speed), _number(fps)
+    duration = None if duration is None else _number(duration)
     if not math.isfinite(speed) or not 0 < speed <= 16 or not 1 <= fps <= 120:
         raise ValueError("Invalid frame rate or playback speed")
     if output.suffix.lower() == ".gif" and fps > 100:
@@ -137,8 +165,5 @@ async def export_animation(
     ends = [round(i * length * 1000 / count / unit) * unit for i in range(count + 1)]
     timings = [max(unit, b - a) for a, b in zip(ends[:-1], ends[1:], strict=True)]
     repeat = first.state.get("loop", player.loop) if loop is None else bool(loop)
-    if sys.platform == "emscripten":
-        _save(output, frames, timings, overwrite, repeat)
-    else:
-        await asyncio.to_thread(_save, output, frames, timings, overwrite, repeat)
+    await _run(_save, output, frames, timings, overwrite, repeat)
     return output

@@ -181,7 +181,7 @@ if __name__ == "__main__":
 
 `session()` 返回实现 `Session` 协议的单次使用会话，配合 `async with` 使用。需要重新打开时请创建新会话。`close()` 可重复等待。`frame(delta, *commands)` 先处理命令，再推进 0 至 60 秒。每个命令是以非空名称开头的元组或列表，只传入可序列化的有限值。结构错误会直接抛出 `ValueError`，不会关闭会话。后端拒绝动作或参数时，请检查 `Frame.events` 中的 `["error", 消息]`。取消已提交的请求、超时或渲染器退出后请重新创建会话。返回的 `Frame.pixels` 是紧密排列的预乘 RGBA8888。`Frame.image()` 转为普通 RGBA。原生模型仍需桌面 OpenGL 上下文。
 
-`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), current=False, overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
+`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), current=False, overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`overwrite=True` 也不会覆盖播放器正在读取的模型、贴图、图集或序列帧。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
 
 ## 平台
 
