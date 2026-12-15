@@ -21,6 +21,7 @@ def frame(byte=2):
 
 async def client(monkeypatch, *, visible=True):
     monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(_macos, "screen_of", lambda _: (0, 0, 1024, 768))
     notify = Mock()
     surface = _flet.FletWindow((192, 192), notify)
     surface._options = anim.PetSettings(x=64, y=100, opacity=0.35, visible=visible)
@@ -476,7 +477,7 @@ async def test_auto_corner_is_read_before_zoom_without_an_initial_moved_event(mo
     )
     snapshots = [
         None,
-        *[replace(native(832, 546), height=160)] * 25,
+        *[replace(native(832, 546), height=160)] * 40,
         native(728, 410),
         replace(native(728, 410), width=272, height=272),
     ]
@@ -484,7 +485,7 @@ async def test_auto_corner_is_read_before_zoom_without_an_initial_moved_event(mo
     monkeypatch.setattr(_macos, "window_info", read)
     monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
     await pet.configure(scale=0.85)
-    assert [call.args[1] for call in read.call_args_list] == [(192, 192)] * 27 + [(272, 272)]
+    assert [call.args[1] for call in read.call_args_list] == [(192, 192)] * 42 + [(272, 272)]
     assert (pet.settings.x, pet.settings.y) == (728, 410)
     assert pet.size == (272, 272)
 
@@ -508,6 +509,38 @@ async def test_zoom_ignores_transient_frames_during_native_alignment(monkeypatch
     assert await surface.mac_corner() == (1024, 708)
     assert surface._window_number == 1011
     assert read.call_count == len(snapshots)
+
+
+async def test_resting_startup_window_is_not_the_aligned_corner(monkeypatch):
+    surface, _, _, _, _ = await client(monkeypatch)
+    surface._window_number = None
+    # The final size was already there, but alignment had not started yet.
+    snapshots = [*[native(88, 27)] * 20, native(112, 51), *[native(816, 500)] * 6]
+    monkeypatch.setattr(_macos, "window_info", Mock(side_effect=snapshots))
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    assert await surface.mac_corner() == (1008, 692)
+
+
+@pytest.mark.parametrize("top", [31, 300])
+async def test_menu_bar_limits_a_window_growing_upward(monkeypatch, top):
+    surface, win, _, _, _ = await client(monkeypatch)
+    monkeypatch.setattr(_macos, "window_info", Mock(return_value=native(64, top)))
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    change = surface.apply(replace(surface._options, y=-53))
+    if top == 31:
+        assert (await change).y == 31 and surface._options.y == 31 and win.top == 31
+    else:
+        # Any other position means that the move was ignored.
+        with pytest.raises(RuntimeError, match="did not confirm move"):
+            await change
+
+
+def test_screen_of_uses_the_window_center(monkeypatch):
+    screens = [(0, 0, 1440, 900), (-1920, -200, 0, 880)]
+    monkeypatch.setattr(_macos, "_api", lambda: SimpleNamespace(screens=lambda: screens))
+    assert _macos.screen_of(native(1300, 10)) == screens[0]
+    assert _macos.screen_of(native(-150, -190)) == screens[1]
+    assert _macos.screen_of(native(1400, 10)) is None
 
 
 async def test_continuous_auto_motion_does_not_save_a_bad_anchor(monkeypatch):

@@ -18,6 +18,29 @@ from ..core.view import _FrameImage
 from ._window import Notify, PetMode, PetSettings, Point
 
 
+# Tallest menu bar in points, next to the camera of a scaled display, plus a margin.
+MENU_BAR = 64
+
+
+def _lower_right(info: Any) -> bool:
+    """Whether a window reaches into the lower right quarter of its display."""
+    from ._macos import screen_of
+
+    screen = screen_of(info)
+    if screen is None:
+        return False
+    left, top, right, bottom = screen
+    return info.x + info.width > (left + right) / 2 and info.y + info.height > (top + bottom) / 2
+
+
+def _below_menu_bar(info: Any, requested: int) -> bool:
+    """Whether macOS stopped a window that was asked to cover the menu bar."""
+    from ._macos import screen_of
+
+    screen = screen_of(info)
+    return screen is not None and requested < info.y <= screen[1] + MENU_BAR
+
+
 class FletWindow:
     """Keep desktop-client integration isolated from renderer and page lifetimes."""
 
@@ -363,7 +386,7 @@ class FletWindow:
         width, height = self._options.size(self._logical)
         previous = None
         stable = 0
-        for attempt in range(75):
+        for attempt in range(100):
             if attempt:
                 await asyncio.sleep(0.04)
             info = await self._read_mac_window(self._options, settling=True)
@@ -377,10 +400,12 @@ class FletWindow:
             bounds = info.number, info.x, info.y, info.width, info.height
             stable = stable + 1 if bounds == previous else 1
             previous = bounds
-            # A decorated frame is usually the window before alignment starts. On
-            # a busy machine it can rest there for longer than six samples. Accept
-            # it only after a full second without any sign of the final size.
-            if stable >= (6 if info.height == height else 25):
+            # On a busy machine the window can rest at its startup place, with or
+            # without its final height, for longer than six samples. Alignment
+            # ends in the lower right of the display. Accept any other place
+            # only when nothing has moved for much longer.
+            settled = info.height == height and await asyncio.to_thread(_lower_right, info)
+            if stable >= (6 if settled else 40):
                 # This is the edge to preserve, not a size acknowledgement.
                 # Both the subsequent move and resize still require exact bounds.
                 self._window_number = info.number
@@ -458,6 +483,19 @@ class FletWindow:
                 win.opacity = settings.opacity if settings.visible else 0
                 win.visible = True
                 page.update()
+            if (
+                info is not None
+                and (info.width, info.height) == expected_size
+                and info.x == target[0]
+                and await asyncio.to_thread(_below_menu_bar, info, target[1])
+            ):
+                # AppKit never lets a window cover the menu bar. Growing upward
+                # from a fixed corner can ask for that, and this is as far as
+                # the window goes.
+                self._window_number = info.number
+                win.left, win.top = info.x, info.y
+                win.width, win.height = expected_size
+                return replace(settings, y=info.y)
             if info is not None:
                 win.left, win.top = info.x, info.y
                 self._options = replace(self._options, x=info.x, y=info.y)

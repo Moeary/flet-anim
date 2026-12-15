@@ -75,6 +75,9 @@ class _WindowServer:
             cg, "CGRectMakeWithDictionaryRepresentation", c.c_bool, ptr, c.POINTER(_Rect)
         )
         self.release = _bind(cf, "CFRelease", None, ptr)
+        count = c.POINTER(c.c_uint32)
+        self.displays = _bind(cg, "CGGetActiveDisplayList", c.c_int32, c.c_uint32, count, count)
+        self.display = _bind(cg, "CGDisplayBounds", _Rect, c.c_uint32)
         self.keys = {
             name: ptr.in_dll(cg, f"kCGWindow{name}").value
             for name in ("Number", "OwnerPID", "Bounds", "Alpha", "IsOnscreen")
@@ -86,6 +89,16 @@ class _WindowServer:
         if not obj or not self.number(obj, 4, c.byref(value)):  # kCFNumberSInt64Type
             raise RuntimeError(f"WindowServer did not supply {field}")
         return value.value
+
+    def screens(self) -> list[tuple[int, int, int, int]]:
+        """Left, top, right and bottom of every display, in the points of window bounds."""
+        identifiers, count = (c.c_uint32 * 32)(), c.c_uint32()
+        if self.displays(len(identifiers), identifiers, c.byref(count)):
+            raise RuntimeError("WindowServer did not list the displays")
+        rects = [self.display(identifiers[i]) for i in range(count.value)]
+        return [
+            (round(r.x), round(r.y), round(r.x + r.width), round(r.y + r.height)) for r in rects
+        ]
 
     def windows(self, pid: int, *, onscreen_only: bool = False) -> list[WindowInfo]:
         # All includes transparent windows. Discard other processes before
@@ -131,6 +144,15 @@ def is_onscreen(window: WindowInfo) -> bool:
         return window.onscreen
     return any(
         item.number == window.number for item in _api().windows(window.pid, onscreen_only=True)
+    )
+
+
+def screen_of(window: WindowInfo) -> tuple[int, int, int, int] | None:
+    """Bounds of the display that holds the center of a window."""
+    x, y = window.x + window.width / 2, window.y + window.height / 2
+    return next(
+        (s for s in _api().screens() if s[0] <= x < s[2] and s[1] <= y < s[3]),
+        None,
     )
 
 
