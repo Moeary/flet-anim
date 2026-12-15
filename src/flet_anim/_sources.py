@@ -1,6 +1,7 @@
 """Find out whether a file belongs to the model or animation a player reads."""
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -31,7 +32,7 @@ def _documents(source: Path, named: list[Path]) -> Iterator[Path]:
     with suppress(OSError):
         for path in source.parent.iterdir():
             name = path.name.lower()
-            if name.endswith(_ATLAS) or name.endswith("tex.json"):
+            if name.endswith(_ATLAS) or re.search(r"tex(ture)?(_\d+)?\.json$", name):
                 yield path
 
 

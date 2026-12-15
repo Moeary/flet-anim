@@ -239,3 +239,23 @@ async def test_a_damaged_region_does_not_claim_memory(scene):
     scene.atlas["SubTexture"][0]["width"] = 10**9
     with pytest.raises(anim.RenderError, match="'red' is outside its texture"):
         await scene()
+
+
+@pytest.mark.parametrize("named", [True, False])
+async def test_numbered_atlases(scene, named):
+    await scene()
+    folder = scene.path.parent
+    red, blue = scene.atlas["SubTexture"]
+    for index, region in enumerate((red, blue)):
+        page = {"imagePath": "a.png", "SubTexture": [region]}
+        (folder / f"a_tex_{index}.json").write_text(json.dumps(page))
+    (folder / "a_tex.json").unlink()
+    scene.display({"name": "blue", "pivot": {}})
+    document = {"frameRate": 24, "armature": scene.arms}
+    scene.path.write_text(json.dumps(document))
+    atlas = [folder / f"a_tex_{index}.json" for index in (0, 1)] if named else None
+    view = anim.DragonBones(scene.path, atlas=atlas, width=40, height=40)
+    async with view.session() as session:
+        assert (await session.frame()).image().getpixel((1, 1)) == BLUE
+    with pytest.raises(FileExistsError, match="source file of this player"):
+        await view.export(folder / "a.png", overwrite=True)

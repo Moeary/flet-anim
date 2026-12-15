@@ -301,7 +301,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
                 value = {name: _file(base, p) for name, p in value.items()}
         elif key == "lip_sync_ids":
             valid = isinstance(value, list) and bool(value) and all(map(_string, value))
-        elif key == "atlas" and isinstance(value, list) and kind == "spine":
+        elif key == "atlas" and isinstance(value, list) and kind != "live2d":
             valid = bool(value)
             value = [_file(base, v) for v in value]
         elif key in ("atlas", "metadata"):

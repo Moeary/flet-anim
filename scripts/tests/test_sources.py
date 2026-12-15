@@ -78,6 +78,7 @@ def test_links_are_recognized_by_their_own_name(tmp_path):
     assert anim.detect(tmp_path / "a.json") == "lottie"
 
 
+@pytest.mark.skipif(not anim.available("lottie"), reason="Needs rlottie")
 async def test_other_files_are_not_lottie():
     with pytest.raises(anim.RenderError, match="does not contain Lottie JSON"):
         async with anim.Lottie(anim.sample("gif")).session():

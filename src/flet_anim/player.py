@@ -2,6 +2,7 @@
 
 import errno
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
 
@@ -103,7 +104,7 @@ def _advice(name: str) -> str:
         return "Cubism 2 models are not supported"
     if name.endswith((".atlas", ".atlas.txt")):
         return "Open the skeleton next to it, a .json or .skel file"
-    if name.endswith(("_tex.json", ".tex.json")):
+    if re.search(r"[._]tex(_\d+)?\.json$", name):
         return "Open the skeleton next to it, a _ske.json file"
     if name.endswith((".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v")):
         return "Videos need a video control, such as flet-video"

@@ -10,6 +10,7 @@ from typing import Any
 from PIL import Image, ImageChops, ImageDraw
 
 from .core._names import unknown
+from .core._paths import local_path
 from .core.blend import composite
 from .core.raster import RasterView, rate
 from .core.session import Command
@@ -275,13 +276,19 @@ def _mesh(target, part, display, bones, bone_names, matrix, projection):
     target.alpha_composite(layer)
 
 
-def _atlas(path, atlas):
+def _atlases(path, atlas):
+    """The texture files, in their order. Exporters split large ones and number them."""
     if atlas:
-        return Path(atlas)
+        return [Path(p) for p in ([atlas] if isinstance(atlas, str) else atlas)]
     stem = path.stem.removesuffix("_ske").removesuffix(".ske")
-    for candidate in (stem + "_tex.json", stem + ".tex.json", "texture.json"):
-        if (path.parent / candidate).is_file():
-            return path.parent / candidate
+    for name in (stem + "_tex", stem + ".tex", "texture"):
+        if (path.parent / f"{name}.json").is_file():
+            return [path.parent / f"{name}.json"]
+        pages: list[Path] = []
+        while (page := path.parent / f"{name}_{len(pages)}.json").is_file():
+            pages.append(page)
+        if pages:
+            return pages
     raise ValueError("Pass atlas=... pointing to the DragonBones texture JSON")
 
 
@@ -456,16 +463,20 @@ class DragonSource:
         self.skin: str = skin or self.default_skin
         if self.skin not in self.skins:
             raise unknown("skin", self.skin, self.skins)
-        spec = _atlas(path, atlas)
-        meta = json.loads(spec.read_text(encoding="utf-8-sig"))
-        self.regions = {r["name"]: r for r in meta["SubTexture"]}
-        self.texture_scale = 1 / (_number(meta, "scale", 1) or 1)
-        with Image.open(spec.parent / meta["imagePath"]) as im:
-            self.sheet = im.convert("RGBA")
+        self.sheets: list[Image.Image] = []
+        self.regions: dict[str, tuple[Image.Image, float, dict]] = {}
+        for spec in _atlases(path, atlas):
+            meta = json.loads(spec.read_text(encoding="utf-8-sig"))
+            with Image.open(spec.parent / meta["imagePath"]) as im:
+                sheet = im.convert("RGBA")
+            self.sheets.append(sheet)
+            scale = 1 / (_number(meta, "scale", 1) or 1)
+            for region in meta["SubTexture"]:
+                self.regions.setdefault(region["name"], (sheet, scale, region))
         bounds = self.arm.get("aabb", {})
         w, h = canvas_size or (
-            bounds.get("width") or self.sheet.width,
-            bounds.get("height") or self.sheet.height,
+            bounds.get("width") or self.sheets[0].width,
+            bounds.get("height") or self.sheets[0].height,
         )
         self.size = math.ceil(w), math.ceil(h)
         if not all(1 <= n <= 8192 for n in self.size):
@@ -519,13 +530,14 @@ class DragonSource:
         return self.children[key]
 
     def _crop(self, name):
-        spec = self.regions.get(name)
-        if spec is None:
+        """The picture of a region and the factor to its original size."""
+        if name not in self.regions:
             raise ValueError(f"The DragonBones texture has no region {name!r}")
+        sheet, scale, spec = self.regions[name]
         x, y, w, h = (_number(spec, key) for key in ("x", "y", "width", "height"))
-        if min(x, y) < 0 or min(w, h) <= 0 or x + w > self.sheet.width or y + h > self.sheet.height:
+        if min(x, y) < 0 or min(w, h) <= 0 or x + w > sheet.width or y + h > sheet.height:
             raise ValueError(f"DragonBones region {name!r} is outside its texture")
-        pixels = self.sheet.crop((x, y, x + w, y + h))
+        pixels = sheet.crop((x, y, x + w, y + h))
         if spec.get("rotated"):
             pixels = pixels.transpose(Image.Transpose.ROTATE_90)
         if "frameWidth" in spec:
@@ -533,8 +545,8 @@ class DragonSource:
                 raise ValueError("Invalid DragonBones frame size")
             canvas = Image.new("RGBA", (spec["frameWidth"], spec["frameHeight"]))
             canvas.paste(pixels, (-spec.get("frameX", 0), -spec.get("frameY", 0)))
-            return canvas
-        return pixels
+            return canvas, scale
+        return pixels, scale
 
     def select(self, name):
         if name is None:
@@ -651,7 +663,7 @@ class DragonSource:
                 time = seconds % child.duration if endless else min(seconds, child.duration)
                 child._draw(target, _product(projection, transform), time, endless)
                 continue
-            part = self.region(display.get("path") or display["name"])
+            part, scale = self.region(display.get("path") or display["name"])
             color = slot.get("color") or {}
             frames = track.get("colorFrame", track.get("frame"))
             if frames:
@@ -685,7 +697,6 @@ class DragonSource:
             else:
                 # Without a pivot it is the center. Coordinates left out of one are zero.
                 pivot = display.get("pivot", {"x": 0.5, "y": 0.5})
-                scale = self.texture_scale
                 offset = (
                     scale,
                     0,
@@ -700,11 +711,12 @@ class DragonSource:
 
     def close(self):
         self.region.cache_clear()
-        self.sheet.close()
+        for sheet in self.sheets:
+            sheet.close()
 
 
 class DragonBones(RasterView):
-    """DragonBones JSON armature and one texture atlas."""
+    """DragonBones JSON armature. atlas accepts one texture JSON or a list of them."""
 
     def __init__(
         self,
@@ -721,7 +733,11 @@ class DragonBones(RasterView):
             src,
             DragonSource,
             options={
-                "atlas": str(Path(atlas).resolve()) if atlas else None,
+                "atlas": [str(local_path(p).resolve()) for p in atlas]
+                if isinstance(atlas, (list, tuple))
+                else str(local_path(atlas).resolve())
+                if atlas
+                else None,
                 "armature": armature,
                 "animation": animation,
                 "skin": skin,
