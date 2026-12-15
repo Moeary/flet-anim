@@ -1,6 +1,7 @@
 """FletAnim local diagnostics and animation preview."""
 
 import argparse
+import io
 import json
 import math
 import os
@@ -172,6 +173,9 @@ async def _pet(args):
 
 
 def main():
+    # Model names may not fit the encoding of a console. Escape them instead of stopping.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="flet-anim", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="cmd", required=True)

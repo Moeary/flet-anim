@@ -1,9 +1,12 @@
 """Public behavior of playback sessions, cancellation, events and reloads."""
 
 import asyncio
+import json
 import multiprocessing as mp
 import os
 import signal
+import subprocess
+import sys
 
 import pytest
 from PIL import Image
@@ -231,3 +234,17 @@ def test_command_line_ends_tidily_on_unusable_files(
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code and expected in capsys.readouterr().err
+
+
+def test_command_line_escapes_names_the_console_cannot_show(tmp_path):
+    path = tmp_path / "rig.json"
+    skeleton = {"skeleton": {"spine": "4.2.0"}, "bones": [{"name": "\u2665 hand"}]}
+    path.write_text(json.dumps(skeleton), encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, "-m", "flet_anim", "inspect", str(path), "--tree"],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "gbk"},
+        timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    assert b"\\u2665 hand" in run.stdout
