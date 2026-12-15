@@ -20,7 +20,7 @@ from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 import flet as ft
 from PIL import Image
 
-from .session import Command, Frame, RenderSession, Session, frame_size
+from .session import Command, Frame, RenderSession, Session, frame_size, validate_command
 
 log = logging.getLogger(__name__)
 
@@ -204,8 +204,8 @@ class AnimationView(ft.Container):
         # of one control without preventing two distinct models from running.
         self._lifecycle = asyncio.Lock()
         self._active_session: Session | None = None
-        self._commands: list[Command] = []
-        self._coalesced: dict[object, Command] = {}
+        # In call order. A keyed command replaces its pending predecessor.
+        self._commands: dict[object, Command] = {}
         self._waiters: list[Future[Frame]] = []
         self._render_task: asyncio.Task[Any] | None = None
         self._paused = not autoplay
@@ -219,8 +219,17 @@ class AnimationView(ft.Container):
         self._view_transform: tuple[float, float, float] | None = None
         self.fps = fps
         self.speed = speed
+        # The client opens the image channel when it builds the control and closes it
+        # when the control leaves the screen: a list scrolled on, another tab, a
+        # hidden parent or window. None of these is an error, so wait without a limit.
+        # A new channel replays the last frame and completes the pending upload.
+        # Removing or reloading the player cancels the wait.
         self._image = _FrameImage(
-            width=width, height=height, fit=ft.BoxFit.CONTAIN, ready_timeout=20
+            width=width,
+            height=height,
+            fit=ft.BoxFit.CONTAIN,
+            ready_timeout=None,
+            ack_timeout=None,
         )
         # The Flet desktop client doesn't build the gesture child if there
         # are no listeners. A passive player needs only the RawImage.
@@ -347,6 +356,11 @@ class AnimationView(ft.Container):
         self._wake()
         try:
             return await asyncio.wait_for(asyncio.wrap_future(future), timeout)
+        except TimeoutError:
+            raise TimeoutError(
+                f"No frame was shown within {timeout:g}s. A player that is hidden, "
+                "scrolled out of view or on another tab continues once it is visible."
+            ) from None
         finally:
             with self._guard:
                 if future in self._waiters:
@@ -424,21 +438,26 @@ class AnimationView(ft.Container):
                 loop.call_soon_threadsafe(wake.set)
 
     def _send(self, name, *args, key=None):
+        # A bad value must fail in the caller, not end playback on the next frame.
+        validate_command((name, *args))
         with self._guard:
-            if key is not None:
-                self._coalesced[key] = (name, *args)
-            else:
-                self._commands.append((name, *args))
+            self._enqueue((name, *args), key)
         self._wake()
+
+    def _enqueue(self, command, key=None):
+        if key is None:
+            key = object()
+        else:
+            self._commands.pop(key, None)
+        self._commands[key] = command
 
     def _take_commands(self):
         with self._guard:
             return self._drain_commands()
 
     def _drain_commands(self):
-        commands = self._commands + list(self._coalesced.values())
+        commands = list(self._commands.values())
         self._commands.clear()
-        self._coalesced.clear()
         return commands
 
     def set_view(self, zoom: float = 1, x: float = 0, y: float = 0) -> None:
@@ -757,54 +776,29 @@ class AnimationView(ft.Container):
         if self._output is not None:
             await self._output.present(frame)
             return
-        image = self._image
-        if self._remote:
-            # Flet sends premultiplied translucent RGBA uncompressed over
-            # WebSocket. Keep one encoded packet in flight and await its ACK.
-            packet = await asyncio.to_thread(_encode_web_frame, frame, self._web_format)
-            await image.render_encoded(packet)
-        else:
-            await self._present_local(frame)
-
-    async def _present_local(self, frame: Frame) -> None:
-        """Upload a frame, allowing for a window that has not painted its new control.
-
-        The client opens the image channel while it builds the control. A hidden or
-        covered window does not paint, so that can take until the user shows it.
-        """
-        generation, retried = self._generation, False
-        while True:
-            image = self._image
-            try:
+        image, channel = self._image, self._image._bound
+        notice = None
+        if not self._count:
+            notice = asyncio.get_running_loop().call_later(
+                20,
+                log.info,
+                "%s has waited 20 s for the page to show it. It starts once it is visible.",
+                type(self).__name__,
+            )
+        try:
+            if self._remote:
+                # Flet sends premultiplied translucent RGBA uncompressed over
+                # WebSocket. Keep one encoded packet in flight and await its ACK.
+                packet = await asyncio.to_thread(_encode_web_frame, frame, self._web_format)
+                await image.render_encoded(packet)
+            else:
                 await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
-                return
-            except TimeoutError as exc:
-                # An open channel that stops answering is a lost client.
-                if image._ready.is_set() or not self._mounted:
-                    raise
-                if generation != self._generation:
-                    return
-                page = self.page
-                if not page.app_visible:
-                    await page.wait_until_visible()
-                    if generation != self._generation:
-                        return
-                elif page.window.visible is False:
-                    # A hidden window leaves app_visible unchanged, like a minimized one.
-                    while page.window.visible is False:
-                        await asyncio.sleep(0.15)
-                        if generation != self._generation:
-                            return
-                elif retried:
-                    raise TimeoutError(
-                        "The Flet window did not display the player. "
-                        f"Window minimized: {page.window.minimized}"
-                    ) from exc
-                else:
-                    log.warning("The Flet window did not open the image channel. Trying again.")
-                    retried = True
-                    self._renew_image()
-                    self.update()
+        finally:
+            if notice is not None:
+                notice.cancel()
+        if image._bound is not channel:
+            # Continue from this pose instead of skipping the time spent out of view.
+            self._reset_clock = True
 
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         """Model players can schedule interactions without a separate background task."""
