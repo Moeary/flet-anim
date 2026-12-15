@@ -1,0 +1,173 @@
+# 使用指南
+
+本页带你从安装走到播放自己的模型。只需要 Python 基础和一个 [Flet](https://flet.dev/) 应用。
+
+## 1. 安装
+
+使用 64 位 CPython 3.11 至 3.14，建议新建虚拟环境。0.8.0 还没有发布到 PyPI，先从 GitHub 安装。
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows 用 .venv\Scripts\activate
+python -m pip install "flet-anim @ git+https://github.com/Moeary/flet-anim" "flet[desktop]==1.1.4"
+python -m flet_anim doctor --backend gif --strict
+```
+
+最后一条输出 JSON 并正常退出，就说明基础安装可用。基础包已经支持 GIF、APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。
+
+其他格式按需加选项，写法为 `"flet-anim[spine] @ git+https://github.com/Moeary/flet-anim"`，多个选项用逗号隔开。
+
+| 选项 | 格式 | 还需要什么 |
+| --- | --- | --- |
+| `[spine]` | Spine 3.8、4.0、4.1、4.2 | 编译对应版本的运行时，见第 3 步 |
+| `[live2d]` | Live2D Cubism | macOS 需要在本机编译绑定，见第 3 步 |
+| `[lottie]` | Lottie JSON、TGS、dotLottie | 无 |
+| `[rive]` | Rive | 完整的 Flet 桌面客户端 |
+
+## 2. 播放第一个动画
+
+把一张 `animation.gif` 放在 `main.py` 旁边，然后运行 `python main.py`。
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+def main(page: ft.Page) -> None:
+    player = anim.Player("animation.gif", width=320, height=320)
+    page.add(
+        player,
+        ft.Row(
+            [
+                ft.Button("播放", on_click=lambda e: player.play()),
+                ft.Button("暂停", on_click=lambda e: player.pause()),
+            ]
+        ),
+    )
+
+
+if __name__ == "__main__":
+    anim.run_desktop(main)
+```
+
+`anim.Player` 会按文件内容选择播放器。请保留 `if __name__ == "__main__":`，Live2D 和 Spine 的渲染进程依赖它。
+
+## 3. 加载 Live2D 或 Spine 模型
+
+先准备后端。编译需要 CMake 和 C++ 编译器，macOS 上安装 Xcode Command Line Tools，Windows 上安装 Visual Studio 的 C++ 工具。
+
+```bash
+python -m flet_anim build-spine 4.2     # Spine，版本要与模型的导出版本一致
+python -m flet_anim build-live2d        # 仅 macOS 和 OpenGL 较旧的 Linux 需要
+```
+
+再检查模型。第一条列出动作，第二条验证素材、运行时和首帧。
+
+```bash
+python -m flet_anim actions ./character.model3.json
+python -m flet_anim validate ./character.model3.json --runtime --render
+```
+
+Live2D 选择 `.model3.json`，Spine 选择骨架 `.json` 或 `.skel`，图集和贴图放在同一目录。下面的程序对两者都适用。
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+def main(page: ft.Page) -> None:
+    model = anim.Model.load("character.model3.json")
+    actor = model.player(action=0 if model.actions else None, loop=True, width=420, height=560)
+    page.add(
+        actor,
+        anim.MotionPlayer(actor),  # 动作下拉框
+        anim.SkinSelector(actor),  # Spine 皮肤或 Live2D 表情
+    )
+
+
+if __name__ == "__main__":
+    anim.run_desktop(main)
+```
+
+## 4. 控制与互动
+
+```python
+import flet_anim as anim
+
+
+def setup(actor: anim.Live2D | anim.Spine) -> None:
+    actions = actor.actions
+    if len(actions) > 1:
+        actor.play_action(1, once=True)  # 播放一次，再回到原来的循环
+        actor.on_tap("*", motion=actions[1])  # 点击角色时的反应
+    actor.subscribe("error", lambda e: print("错误", e.data))
+
+    if isinstance(actor, anim.Live2D):
+        actor.look_at(0.2, 0.5)  # 视线，左上角为 (0, 0)
+        actor.set_lip_sync(0.6)  # 口型开合，0 至 1
+    else:
+        actor.set_animation(actor.animations[0], mix=0.2)  # 0.2 秒过渡
+```
+
+模型专属信息在首帧后才齐全。请在 `on_ready` 回调或 `actor.subscribe("ready", ...)` 中调用这类设置。完整列表见 [API](../reference/api.md)。
+
+## 5. 放到桌面上
+
+在异步事件中召唤桌宠。左键拖动，滚轮缩放，右键收回。
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+def main(page: ft.Page) -> None:
+    actor = anim.Player("animation.gif", width=240, height=240)
+
+    async def show(e) -> None:
+        await anim.summon("animation.gif", page=page, width=240, height=240)
+
+    page.add(actor, ft.Button("召唤", on_click=show))
+
+
+if __name__ == "__main__":
+    anim.run_desktop(main)
+```
+
+也可以不写代码，直接运行 `python -m flet_anim pet ./character.model3.json`。窗口模式、布局保存和平台差异见[桌宠](pets.md)。
+
+## 6. 网页与导出
+
+网页把入口换成 `anim.run_web(main)`，并安装 `flet[web]==1.1.4`。模型仍在运行 Python 的主机上渲染，详见[网页](web.md)。
+
+导出不需要打开窗口。
+
+```python
+import asyncio
+import flet_anim as anim
+
+
+async def main() -> None:
+    player = anim.Player("skeleton.json", width=320, height=320)
+    if not isinstance(player, anim.Rive):
+        await player.export("preview.webp", duration=2, fps=25)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+## 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 提示缺少运行时或依赖 | 运行 `python -m flet_anim doctor --probe`，按输出中的 `hint` 处理 |
+| `Unsupported Spine version` | 目前支持 3.8 至 4.2。请用 Spine 编辑器导出受支持的版本 |
+| macOS 上 Live2D 无法启动 | 在同一个虚拟环境中运行 `python -m flet_anim build-live2d` |
+| 窗口空白 | 先用 `validate PATH --runtime --render` 判断是模型问题还是界面问题 |
+| `sample()` 找不到文件 | 安装包不含素材，先运行 `python -m flet_anim examples fetch spine` |
+| Spine 边缘发黑或发白 | 图集的预乘设置不符，试试 `anim.Spine(path, pma=True)` 或 `pma=False` |
+
+## 使用前须知
+
+- 只打开可信的本地模型。渲染进程不限制文件访问。
+- FletAnim 采用 Apache-2.0。Spine 运行时、Cubism Core 和模型素材各有授权，发布应用前请看[分发与授权](../project/distribution.md)。

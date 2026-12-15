@@ -1,4 +1,4 @@
-"""A Flet page for Pyodide. Run scripts/build_static.py on the native host first."""
+"""A Flet page for Pyodide. Run scripts/tools/build_static.py on the native host first."""
 
 import asyncio
 import json

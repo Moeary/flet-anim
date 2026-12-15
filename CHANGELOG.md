@@ -1,7 +1,12 @@
 # Changelog
 
-## 0.8.0 · On-demand examples and model actions, local preview
+## 0.8.0 · On-demand examples and model actions
 
+- License FletAnim's own code, documentation and original samples under Apache-2.0.
+- Example downloads now work without signing in to GitHub.
+- Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
+- Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
+- Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.
 - List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
 - Keep JSON action enumeration independent of graphics drivers, textures and motion files. Inspect binary Spine skeletons through the matching native bridge.
 - Remove bundled artwork and demo projects from the portable wheel, sdist and developer kit. Existing `sample()` and `--sample` calls now need a local example directory or an explicit `examples fetch` step. Diagnostics generate their own tiny fixtures.
@@ -39,7 +44,7 @@
 ## 0.4.0 · Local preview, unreleased
 
 - Move platform-specific Spine libraries into the independently installable `flet-anim-spine-runtime` wheel. Only the portable wheel uses the `flet-anim` name. Existing source builds and ABI 2 caches remain supported.
-- Leave Flutter file ownership to official flet-rive, selected by the `rive` and `all` extras. See [migration notes](docs/installation.md) to repair an old shared RECORD after upgrading.
+- Leave Flutter file ownership to official flet-rive, selected by the `rive` and `all` extras. See [migration notes](docs/guide/installation.md) to repair an old shared RECORD after upgrading.
 - Add backend-specific JSON diagnostics, actionable macOS SDK checks and named callback snapshots. Support typed factory calls with explicit kinds.
 - Serialize rapid reloads of a single view. Wait for teardown with `wait_closed()`. Recover from malformed frame requests and accept ordered image lists on reload.
 - Make GIF palette and disposal behavior consistent across Pillow 11 and 13. Preserve transparent animated WebP margins. Honor dotLottie manifest order and nested image paths.

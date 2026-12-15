@@ -50,8 +50,8 @@ playwright = ">=1.51,<2"
 
 [feature.web.tasks]
 web = "python examples/web.py"
-web-test = "python scripts/check_web.py"
-static-test = "python scripts/check_static.py"
+web-test = "python scripts/tools/check_web.py"
+static-test = "python scripts/tools/check_static.py"
 
 [feature.quality.pypi-dependencies]
 mypy = "==2.4.1"
@@ -59,9 +59,9 @@ twine = "==7.0.0"
 
 [feature.quality.tasks]
 typecheck = "python -m mypy src/flet_anim"
-examples-test = "python scripts/check_examples.py"
-release-check = "python scripts/check_release.py"
-pypi-check = { cmd = "python scripts/check_pypi.py", depends-on = ["build"] }
+examples-test = "python scripts/tools/check_examples.py"
+release-check = "python scripts/tools/check_release.py"
+pypi-check = { cmd = "python scripts/tools/check_pypi.py", depends-on = ["build"] }
 
 [feature.py311.dependencies]
 python = "3.11.*"
@@ -84,39 +84,39 @@ web = ["py313", "models", "web"]
 
 [tasks]
 test = "python -m pytest -q"
-check = "ruff check src tests examples scripts runtime"
-format = "ruff format src tests examples scripts runtime"
-build = "python scripts/build.py"
+check = "ruff check src examples scripts runtime"
+format = "ruff format src examples scripts runtime"
+build = "python scripts/tools/build.py"
 native = "python -m flet_anim.spine.build all"
 demo = "python examples/studio.py"
 pet = "python examples/pet.py"
 companion = "python examples/companion.py"
 actions = "python examples/actions.py"
-actions-test = "python scripts/check_actions.py"
-pin-examples = "python scripts/pin_examples.py"
-examples-zip = "python scripts/archive_examples.py"
+actions-test = "python scripts/tools/check_actions.py"
+pin-examples = "python scripts/tools/pin_examples.py"
+examples-zip = "python scripts/tools/archive_examples.py"
 validate = "python -m flet_anim validate"
 summon = "python -m flet_anim pet"
-pet-test = "python scripts/check_pet.py"
-pet-move-test = "python scripts/check_pet_move.py"
-web-build = "python scripts/build_static.py"
-web-preview = "python scripts/build_static.py --serve"
-verify = "python scripts/verify.py"
-matrix = "python scripts/matrix.py"
-desktop-test = "python scripts/desktop_smoke.py"
-egl-test = "python scripts/check_egl.py"
-wayland-test = "python scripts/check_wayland.py"
-studio-test = "python scripts/check_studio.py"
-native-wheel = "python scripts/build.py --native"
-wheel-test = { cmd = "python scripts/check_wheels.py", depends-on = ["native-wheel"] }
-install-test = "python scripts/check_installation.py"
+pet-test = "python scripts/tools/check_pet.py"
+pet-move-test = "python scripts/tools/check_pet_move.py"
+web-build = "python scripts/tools/build_static.py"
+web-preview = "python scripts/tools/build_static.py --serve"
+verify = "python scripts/tools/verify.py"
+matrix = "python scripts/tools/matrix.py"
+desktop-test = "python scripts/tools/desktop_smoke.py"
+egl-test = "python scripts/tools/check_egl.py"
+wayland-test = "python scripts/tools/check_wayland.py"
+studio-test = "python scripts/tools/check_studio.py"
+native-wheel = "python scripts/tools/build.py --native"
+wheel-test = { cmd = "python scripts/tools/check_wheels.py", depends-on = ["native-wheel"] }
+install-test = "python scripts/tools/check_installation.py"
 gallery-test = "python examples/gallery_check.py"
 preview = "python examples/export_preview.py"
-lint = { cmd = "ruff format --check src tests examples scripts runtime", depends-on = ["check"] }
+lint = { cmd = "ruff format --check src examples scripts runtime", depends-on = ["check"] }
 doctor = "python -m flet_anim doctor"
 inspect = "python -m flet_anim inspect"
-offline = { cmd = "python scripts/offline.py", depends-on = ["native-wheel"] }
-offline-test = "python scripts/check_offline.py"
-windows = { cmd = "python scripts/windows.py", depends-on = ["native-wheel"] }
-windows-test = "python scripts/check_windows.py"
-bundle = "python scripts/bundle.py"
+offline = { cmd = "python scripts/tools/offline.py", depends-on = ["native-wheel"] }
+offline-test = "python scripts/tools/check_offline.py"
+windows = { cmd = "python scripts/tools/windows.py", depends-on = ["native-wheel"] }
+windows-test = "python scripts/tools/check_windows.py"
+bundle = "python scripts/tools/bundle.py"

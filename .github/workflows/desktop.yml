@@ -3,7 +3,7 @@ name: Desktop
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**"]
+    paths-ignore: ["docs/**", "*.md", ".github/workflows/release.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -78,7 +78,7 @@ jobs:
           pixi run --locked python -m flet_anim build-live2d --jobs 3
       - name: Verify the complete Apple Silicon source checkout
         if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
-        run: bash scripts/verify_mac.sh
+        run: bash scripts/tools/verify_mac.sh
       - name: Test the supported Pillow floor in the locked lightweight environment
         if: runner.os == 'macOS'
         env:
@@ -89,22 +89,22 @@ jobs:
         run: python -m flet_anim build-spine all --jobs 3
       - name: Check code style
         run: |
-          python -m ruff check src scripts examples tests runtime
+          python -m ruff check src scripts examples runtime
           python -m mypy src/flet_anim
       - name: Build and inspect local wheels and optional examples
         run: |
-          python scripts/archive_examples.py
-          python scripts/build.py --native
+          python scripts/tools/archive_examples.py
+          python scripts/tools/build.py --native
       - name: Validate local distribution metadata
         shell: bash
         run: |
-          python scripts/check_pypi.py
+          python scripts/tools/check_pypi.py
           python -m twine check --strict dist/flet_anim_spine_runtime-*.whl
       - name: Check independent installs, package ownership and README examples
         if: runner.os == 'Linux' || github.event_name == 'workflow_dispatch'
         run: |
-          python scripts/check_installation.py --desktop
-          python scripts/check_examples.py
+          python scripts/tools/check_installation.py --desktop
+          python scripts/tools/check_examples.py
       - name: Install portable and runtime wheels outside editable mode
         shell: bash
         run: |
@@ -113,22 +113,20 @@ jobs:
           python -I -c "import sys, pathlib, flet_anim as a; print(a.__file__); assert pathlib.Path(a.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())"
           python -m flet_anim examples fetch all --source dist/FletAnim-Examples-*.zip
           python -m flet_anim actions --sample spine --format pairs
-      - name: Verify selective GitHub downloads with repository read access
+      - name: Verify selective anonymous downloads from GitHub
         if: github.event_name != 'pull_request' && github.repository == 'Moeary/flet-anim'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python -I -X utf8 scripts/check_github_examples.py
+        run: python -I -X utf8 scripts/tools/check_github_examples.py
       - name: Verify macOS companion movement, hiding and layout restoration
         if: runner.os == 'macOS' && github.event_name != 'workflow_dispatch'
         env:
           FLET_SPINE_HOME: ""
         run: |
-          python scripts/check_pet_move.py
-          python scripts/check_pet.py
+          python scripts/tools/check_pet_move.py
+          python scripts/tools/check_pet.py
       - name: Check the optional action browser with the installed wheel
         env:
           FLET_SPINE_HOME: ""
-        run: python scripts/check_actions.py
+        run: python scripts/tools/check_actions.py
       - name: Probe the native backends
         env:
           FLET_SPINE_HOME: ""
@@ -137,7 +135,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           FLET_SPINE_HOME: ""
-        run: python scripts/check_egl.py
+        run: python scripts/tools/check_egl.py
       - name: Run tests with the separately installed runtime wheel
         env:
           FLET_SPINE_HOME: ""
@@ -145,19 +143,19 @@ jobs:
       - name: Exercise real desktop controls
         env:
           FLET_SPINE_HOME: ""
-        run: python scripts/desktop_smoke.py
+        run: python scripts/tools/desktop_smoke.py
       - name: Check Linux X11 animations and companion windows
         if: runner.os == 'Linux'
         env:
           FLET_SPINE_HOME: ""
         run: |
           python examples/gallery_check.py --without-rive
-          python scripts/check_pet.py
+          python scripts/tools/check_pet.py
       - name: Check the full Linux gallery including Rive with Wayland clients
         if: runner.os == 'Linux'
         env:
           FLET_SPINE_HOME: ""
-        run: python scripts/check_wayland.py
+        run: python scripts/tools/check_wayland.py
       - name: Compare all Studio animations on screen
         if: runner.os != 'Linux'
         env:

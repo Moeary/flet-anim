@@ -1,0 +1,32 @@
+# FletAnim 文档
+
+第一次使用，请从[使用指南](guide/getting-started.md)开始。
+
+## 使用
+
+| 文档 | 内容 |
+| --- | --- |
+| [使用指南](guide/getting-started.md) | 安装、播放第一个动画、加载自己的模型、互动、桌宠、导出和常见问题 |
+| [安装与迁移](guide/installation.md) | 各格式的依赖、离线安装、旧版升级和诊断 |
+| [平台说明](guide/platforms.md) | Windows、macOS、Linux 的系统要求与已知限制 |
+| [动作表](guide/actions.md) | 按下标、名称或键选择模型动作 |
+| [透明桌宠](guide/pets.md) | 独立窗口、点击反应、多窗口管理和布局 |
+| [模型结构](guide/inspection.md) | 图层、骨骼、网格和实时姿态 |
+| [网页](guide/web.md) | 动态网页和静态 Pyodide 站点 |
+| [示例](guide/examples.md) | 按需获取示例程序和素材 |
+
+## 参考
+
+- [API 与格式边界](reference/api.md)
+
+## 项目
+
+| 文档 | 内容 |
+| --- | --- |
+| [开发说明](project/development.md) | 目录结构、环境和常用命令 |
+| [发布流程](project/releasing.md) | 版本号、TestPyPI 预演和正式发布 |
+| [分发与授权](project/distribution.md) | 各产物包含的内容和第三方条款 |
+| [验证记录](project/verification.md) | 各版本的实测结果 |
+| [同类库对照](project/comparison.md) | 设计取舍与后续方向 |
+
+截图统一放在 `docs/images/`。

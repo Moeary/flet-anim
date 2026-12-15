@@ -4,6 +4,10 @@ Python controls for Live2D, Spine and frame-based animations in Flet desktop and
 
 ## Work with your own files
 
+```shell
+python -m pip install flet-anim "flet[desktop]==1.1.4"
+```
+
 Use standard CPython 3.11–3.14. Install the scope you need. `flet-anim[live2d]` and `flet-anim[spine]` add model dependencies. Desktop applications also need a matching desktop client, tested with `flet[desktop]==1.1.4`. For Spine, install the matching local runtime wheel or build the version you need with `python -m flet_anim build-spine 4.2`. macOS Live2D needs a local compatibility build. List the actions in your model before opening a window.
 
 ```shell
@@ -34,7 +38,7 @@ The same interface works for Spine JSON and binary skeletons. Use `anim.list_act
 
 ## Optional examples
 
-`python -m flet_anim examples list` shows the available components. Only an explicit `examples fetch` request downloads example files from the [project repository](https://github.com/Moeary/flet-anim), pinned to a commit with SHA-256 checks. You can also import from a matching local checkout with `--source`. Run a fetched example separately with `python -m flet_anim examples run actions`. For a private repository, pass `--github-auth` to use a signed-in GitHub CLI (`gh`) with repository read access. Omit both flags only when the pinned revision is public. The example below works offline with a matching ZIP.
+`python -m flet_anim examples list` shows the available components. Only an explicit `examples fetch` request downloads example files from the [project repository](https://github.com/Moeary/flet-anim), pinned to a commit with SHA-256 checks. You can also import from a matching local checkout with `--source`. Run a fetched example separately with `python -m flet_anim examples run actions`. No sign-in is needed. The example below works offline with a matching ZIP.
 
 ```shell
 python -m flet_anim examples fetch actions --source ./FletAnim-Examples-0.8.0.zip
@@ -42,3 +46,7 @@ python -m flet_anim examples run actions
 ```
 
 The base package also supports GIF, WebP, APNG, image sequences, sprite sheets, Aseprite and a DragonBones subset. Lottie and Rive are optional. The Rive build extra uses the official Flet 1.1.4 extension. Native SDKs, third-party runtimes and model files have separate distribution requirements. See the notices shipped with this package before redistributing an app.
+
+## Documentation and license
+
+Read the [user guide](https://github.com/Moeary/flet-anim/blob/main/docs/guide/getting-started.md) and [API reference](https://github.com/Moeary/flet-anim/blob/main/docs/reference/api.md), both in Chinese, or the [English README](https://github.com/Moeary/flet-anim#readme). FletAnim is licensed under Apache-2.0. The Spine Runtimes and Live2D Cubism have their own terms.

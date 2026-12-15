@@ -7,6 +7,9 @@ name = "flet-anim"
 version = "0.8.0"
 description = "Interactive Live2D, Spine, sprite sheet and animated image players for Flet."
 readme = "PYPI.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Moeary" }]
 requires-python = ">=3.11"
 keywords = ["flet", "animation", "live2d", "spine", "spritesheet", "gif", "webp", "apng"]
 classifiers = [
@@ -32,6 +35,8 @@ all = ["flet-anim[live2d,spine,lottie,rive]"]
 
 [project.urls]
 Repository = "https://github.com/Moeary/flet-anim"
+Documentation = "https://github.com/Moeary/flet-anim/tree/main/docs"
+Changelog = "https://github.com/Moeary/flet-anim/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Moeary/flet-anim/issues"
 
 [project.scripts]
@@ -42,16 +47,16 @@ packages = ["src/flet_anim"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "THIRD_PARTY.md" = "flet_anim/THIRD_PARTY.md"
-"docs/distribution.md" = "flet_anim/docs/distribution.md"
+"docs/project/distribution.md" = "flet_anim/docs/project/distribution.md"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/flet_anim", "/PYPI.md", "/CHANGELOG.md", "/THIRD_PARTY.md", "/pyproject.toml", "/docs/distribution.md"]
+include = ["/src/flet_anim", "/PYPI.md", "/CHANGELOG.md", "/LICENSE", "/THIRD_PARTY.md", "/pyproject.toml", "/docs/project/distribution.md"]
 
 [tool.flet]
 desktop_flavor = "full"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["scripts/tests"]
 addopts = "-ra"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

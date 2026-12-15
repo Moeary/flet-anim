@@ -2,20 +2,20 @@
 
 FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps and Python-backed websites. Static Pyodide pages can play lightweight formats and pre-rendered previews.
 
-[简体中文](README.zh-CN.md) · [Actions](docs/actions.md) · [Examples](docs/examples.md) · [API](docs/api.md) · [Desktop pets](docs/pets.md) · [Model inspection](docs/inspection.md) · [Web](docs/web.md) · [Platforms](docs/platforms.md) · [Verification](docs/verification.md) · [Third-party notices](THIRD_PARTY.md)
+[简体中文](README.zh-CN.md) · [User guide (Chinese)](docs/guide/getting-started.md) · [All docs](docs/README.md) · [API](docs/reference/api.md) · [Platforms](docs/guide/platforms.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY.md)
 
-![FletAnim Studio inspecting the original Lumi skeleton](docs/inspector.png)
+![FletAnim Studio inspecting the original Lumi skeleton](docs/images/inspector.png)
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.8.0 development preview**. It has not been published to PyPI. From the source checkout run the following, or replace `.` with the path to the portable wheel. The Flet version shown here matches the tested desktop client.
+Use a new CPython 3.11–3.14 environment. This is the **0.8.0 beta**. It is not on PyPI yet, so install it from GitHub. In a source checkout, use `.` in place of the `flet-anim @ ...` requirement. The Flet version shown here matches the tested desktop client.
 
 ```sh
-python -m pip install . "flet[desktop]==1.1.4"
+python -m pip install "flet-anim @ git+https://github.com/Moeary/flet-anim" "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
-Place your own animated GIF next to `main.py` as `animation.gif`, or explicitly import the optional GIF with `python -m flet_anim examples fetch gif --source .` and use `anim.sample("gif")` below. Run `python main.py`.
+Place your own animated GIF next to `main.py` as `animation.gif`, or explicitly import the optional GIF with `python -m flet_anim examples fetch gif` and use `anim.sample("gif")` below. Run `python main.py`.
 
 ```python
 import flet as ft
@@ -47,9 +47,9 @@ python -m flet_anim actions ./skeleton.json --format dict
 pixi run --locked actions
 ```
 
-![Filter model actions and copy Python calls in the action browser](docs/actions.png)
+![Filter model actions and copy Python calls in the action browser](docs/images/actions.png)
 
-See the [action reference](docs/actions.md) and [standalone selector](examples/minimal.py). The base install reads JSON action names even when textures are missing. A binary Spine skeleton needs its matching bridge. Rendering requires the model files and backend.
+See the [action reference](docs/guide/actions.md) and [standalone selector](examples/minimal.py). The base install reads JSON action names even when textures are missing. A binary Spine skeleton needs its matching bridge. Rendering requires the model files and backend.
 
 ## Get just the examples you want
 
@@ -57,17 +57,17 @@ The portable package contains no example apps or character assets. The API for i
 
 ```sh
 python -m flet_anim examples list
-python -m flet_anim examples fetch actions --github-auth
+python -m flet_anim examples fetch actions
 python -m flet_anim examples run actions
 ```
 
-For this private repository, `--github-auth` uses a signed-in GitHub CLI (`gh`) with read access. If you already have the source tree or the matching examples ZIP, use `--source PATH` instead. With neither option, the request is anonymous and requires a public revision. Files are checked against a packaged SHA-256 manifest. Importing the library, looking up samples and probing backends never fetch examples. See [components, local paths and migration](docs/examples.md).
+Files come from a pinned commit of this repository, without signing in. If you already have the source tree or the matching examples ZIP, use `--source PATH` to stay offline. Files are checked against a packaged SHA-256 manifest. Importing the library, looking up samples and probing backends never fetch examples. See [components, local paths and migration](docs/guide/examples.md).
 
 ## Summon a desktop pet
 
-Run `pixi run --locked pet` for the Flet controller. On Windows, the default pet uses a non-activating layered window with per-pixel transparency. Linux and macOS use a separate local Flet client. See [examples, interaction and platform limits](docs/pets.md).
+Run `pixi run --locked pet` for the Flet controller. On Windows, the default pet uses a non-activating layered window with per-pixel transparency. Linux and macOS use a separate local Flet client. See [examples, interaction and platform limits](docs/guide/pets.md).
 
-![Two separate desktop pets alongside Studio](docs/pets.png)
+![Two separate desktop pets alongside Studio](docs/images/pets.png)
 
 Inside an async Flet handler, `pet = await anim.summon(actor)` opens an independent copy of a mounted Spine or Live2D control. You can also pass a trusted model path. Right-click to dismiss or call `await pet.close()`. The optional GIF requires no model SDK.
 
@@ -85,7 +85,7 @@ Run `pixi run --locked companion` for a small [standalone app](examples/companio
 - Set up `actor.on_tap("*", motion=actor.actions[1])` on a model with at least two actions. Use `actor.behavior` to select idle motions and schedule reactions while the player is visible.
 - Keep an `anim.PetManager(page)` with your app and add `anim.PetController(pets)` to the page. Use `await pets.summon("Lumi", actor)`, `await pets.save(path)` and `await pets.restore(path, replace=True)`. Load trusted local layouts only. Close the manager on application exit.
 
-On Linux, `anim.run_desktop(main)` also handles a Wayland-only GTK session. Offscreen model rendering can use desktop OpenGL through EGL on Mesa without a display server. See the [platform notes](docs/platforms.md) for requirements and test commands.
+On Linux, `anim.run_desktop(main)` also handles a Wayland-only GTK session. Offscreen model rendering can use desktop OpenGL through EGL on Mesa without a display server. See the [platform notes](docs/guide/platforms.md) for requirements and test commands.
 
 ## Try it in a browser
 
@@ -96,7 +96,7 @@ pixi run --locked python -m flet_anim build-spine 4.2
 pixi run --locked -e web web
 ```
 
-For a static site, run `pixi run --locked web-build` with Flutter available, then `pixi run --locked web-preview`. The demo uses Pyodide, an animated WebP and a read-only model inventory. Live2D and Spine need a native host for interactive rendering. See the [web guide](docs/web.md) and [dynamic](examples/web.py) and [static](examples/static_web.py) examples for browser setup and tests.
+For a static site, run `pixi run --locked web-build` with Flutter available, then `pixi run --locked web-preview`. The demo uses Pyodide, an animated WebP and a read-only model inventory. Live2D and Spine need a native host for interactive rendering. See the [web guide](docs/guide/web.md) and [dynamic](examples/web.py) and [static](examples/static_web.py) examples for browser setup and tests.
 
 ## Choose a backend
 
@@ -108,13 +108,13 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 | `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1 and 4.2 | spine |
 | `[live2d]` | Live2D via live2d-py | Bring a model you have permission to use |
 
-The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/installation.md) before upgrading an existing environment.
+The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/guide/installation.md) before upgrading an existing environment.
 
 ## Explore a rig
 
 Run `python -m flet_anim inspect --sample spine --tree` or use `anim.inspect_model(path)`. Spine JSON and Cubism display-info files require only the base package. A matching runtime can inspect a standalone Spine binary without an atlas, textures or OpenGL. Live2D lists parts and ArtMeshes separately, and a trusted Cubism Core library can add setup order, parent links and masks.
 
-Add `anim.ModelInspector` to a Flet page or open the structure panel in Studio. The tree icon in the Studio toolbar opens a detached file without replacing the player. Select a joint or mesh to highlight it, hide a bone subtree, or use `await player.get_pose()` to locate a bone on the current frame. The [inspection guide](docs/inspection.md) includes executable examples. Existing ABI 2 runtime builds still play, but the new queries need a refreshed 0.5 bridge.
+Add `anim.ModelInspector` to a Flet page or open the structure panel in Studio. The tree icon in the Studio toolbar opens a detached file without replacing the player. Select a joint or mesh to highlight it, hide a bone subtree, or use `await player.get_pose()` to locate a bone on the current frame. The [inspection guide](docs/guide/inspection.md) includes executable examples. Existing ABI 2 runtime builds still play, but the new queries need a refreshed 0.5 bridge.
 
 ## A Spine app
 
@@ -152,11 +152,11 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 
 On macOS install the Live2D extra and run `python -m flet_anim build-live2d` in the same environment. The stock 1.1.1 binary uses an unavailable OpenGL debug entry point. Linux on older OpenGL also needs the compatibility build. Use `python -m flet_anim doctor --backend live2d --strict` to verify SDK startup, then `python -m flet_anim inspect "/path/to/model.model3.json"` to load a model. The first check uses no model.
 
-Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/platforms.md) for client, SDK and compiler requirements.
+Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/guide/platforms.md) for client, SDK and compiler requirements.
 
 ## Development
 
-Use Pixi 0.86.0 or newer. On Apple Silicon with macOS 26+ and Xcode Command Line Tools, `bash scripts/verify_mac.sh` runs the Mac checks. For the desktop matrix use these tasks from the checkout.
+Use Pixi 0.86.0 or newer. On Apple Silicon with macOS 26+ and Xcode Command Line Tools, `bash scripts/tools/verify_mac.sh` runs the Mac checks. For the desktop matrix use these tasks from the checkout.
 
 ```sh
 pixi install --locked --all
@@ -173,4 +173,8 @@ The local `pypi-check` task verifies the package contents, wheel hashes and meta
 
 The matrix also checks two lightweight environments. The `minimum` environment uses the fixtures in the source tree with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client. Browser dependencies are isolated in the `web` Pixi environment.
 
-The project is independent of Flet, Live2D and Esoteric Software. No license has been selected for the project's own code. Check [distribution boundaries](THIRD_PARTY.md) before sharing the library, optional runtimes or Studio.
+See the [development notes](docs/project/development.md) for the repository layout and the [release process](docs/project/releasing.md) for publishing.
+
+## License
+
+FletAnim's own code, documentation and original sample assets are available under the [Apache License 2.0](LICENSE). That license does not cover the Spine Runtimes, Live2D Cubism or other third-party components. Developers who integrate Spine need their own Spine Editor license. Check the [third-party notices](THIRD_PARTY.md) before shipping an app. The project is independent of Flet, Live2D and Esoteric Software.
