@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 import pytest
@@ -315,7 +316,7 @@ async def test_control_commands_and_validation(tmp_path):
     view.set_animation("slide", speed=2)
     view.set_overlay(1, "lift", additive=True, speed=0.5)
     commands = view._take_commands()
-    assert commands[:3] == [
+    assert commands[3:] == [
         ("animation", "still", True),
         ("animation", "slide", True, None, 2.0, False),
         ("overlay", 1, "lift", True, 0.0, 1.0, {"speed": 0.5, "additive": True}),
@@ -323,7 +324,13 @@ async def test_control_commands_and_validation(tmp_path):
     assert ("bone", "left", {"rotation": 30.0}, "add") in commands
     assert ("tint", "left", pytest.approx([1, 0, 0, 128 / 255]), None) in commands
     assert ("tint", None, [1, 1, 1, 1], [1, 1, 1]) in commands
+    # An attachment belongs to the skin that was selected before it.
+    view.set_attachment("left", "box")
+    view.set_skin("left-red")
+    assert [name for name, *_ in view._take_commands()] == ["attachment", "skin"]
     for invalid in (
+        lambda: view.set_attachment("left", Path("box")),
+        lambda: view.follow_pointer(object()),
         lambda: view.set_bone("left"),
         lambda: view.set_bone("left", x=float("nan")),
         lambda: view.set_color("red"),

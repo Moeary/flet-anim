@@ -193,3 +193,17 @@ async def test_paused_spine_scrub_completes_mix_without_advancing_queue(
         assert (await session.frame(0, ("seek", 0.93))).pixels != seek.pixels
         reference = await session.frame(0, ("animation", "wave", True), ("seek", 0.52))
         assert_same_pose(seek, reference)
+
+
+async def test_rejected_command_keeps_the_renderer_alive():
+    """One bad request is reported. It must not end playback."""
+    view = anim.Gif(anim.sample("gif"), width=32, height=32)
+    with pytest.raises(ValueError, match="animation accepts only finite"):
+        view._send("animation", float("nan"), True)
+    assert view._take_commands() == []
+    async with view.session() as session:
+        for command in (("animation", ["tag"], True), ("seek", "soon"), ("seek",), ("unknown", 1)):
+            frame = await session.frame(0.05, command)
+            assert [name for name, _ in frame.events] == ["error"]
+            assert frame.events[0][1]
+        assert not (await session.frame(0.05)).events

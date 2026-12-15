@@ -452,13 +452,14 @@ async def test_both_cleanup_errors_do_not_mask_body_failure(monkeypatch, display
     actor = anim.Gif(anim.sample("gif"), autoplay=False)
     pet = await anim.summon(actor)
     renderer = actor._active_session
-    original = renderer.close
+    original = renderer._release
 
-    async def fail_renderer():
-        await original()
+    def fail_renderer():
+        original()
         raise OSError("renderer close failed")
 
-    monkeypatch.setattr(renderer, "close", fail_renderer)
+    # Fail inside the cleanup that a late cancellation cannot interrupt.
+    monkeypatch.setattr(renderer, "_release", fail_renderer)
     displays[0].exit_code = -6
     with pytest.raises(LookupError, match="application") as primary:
         async with pet:

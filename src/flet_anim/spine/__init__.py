@@ -336,7 +336,7 @@ class Spine(ModelView):
         """Keep a bone under the pointer, or release it with None."""
         self._options["follow"] = bone
         with self._guard:
-            self._coalesced.pop("drag", None)
+            self._commands.pop("drag", None)
         self._pointers(tracking=bone is not None)
         self._send("follow", bone, key="follow")
 
@@ -396,12 +396,7 @@ class Spine(ModelView):
 
     def reset_visibility(self) -> None:
         """Clear per-slot and per-bone visibility overrides together."""
-        with self._guard:
-            for key in list(self._coalesced):
-                if isinstance(key, tuple) and key[0] in ("slot", "bone_visible"):
-                    del self._coalesced[key]
-            self._commands.append(("reset_visibility",))
-        self._wake()
+        self._send("reset_visibility")
 
     def refit(self) -> None:
         """Fit to the next pose, then keep those bounds during playback."""

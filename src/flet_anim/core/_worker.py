@@ -8,6 +8,8 @@ from contextlib import ExitStack, closing
 from dataclasses import asdict
 from multiprocessing.shared_memory import SharedMemory
 
+from .session import describe
+
 
 def redirect_native_logs() -> None:
     # Only a spawned renderer may redirect these descriptors. Python-level
@@ -126,14 +128,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                                     reply(value=renderer.get_parameters())
                                 else:
                                     raise ValueError("Unknown model query")
-                            except (
-                                ValueError,
-                                TypeError,
-                                KeyError,
-                                IndexError,
-                                RuntimeError,
-                            ) as exc:
-                                reply(invalid=str(exc))
+                            except Exception as exc:
+                                reply(invalid=describe(exc))
                             continue
                         events = []
                         for command, *args in message["commands"]:
@@ -141,8 +137,9 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                                 event = renderer.command(command, *args)
                                 if event is not None:
                                     events.append([command, event])
-                            except (ValueError, TypeError, KeyError, IndexError) as exc:
-                                events.append(["error", str(exc)])
+                            except Exception as exc:
+                                # One rejected command does not end playback.
+                                events.append(["error", describe(exc)])
                         target.begin()
                         state = renderer.draw(message["delta"])
                         # Windows rounds an attached mapping to a page boundary.

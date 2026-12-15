@@ -10,7 +10,15 @@ from typing import Any, Self
 
 from PIL import Image
 
-from .session import Command, Frame, RenderError, finish_cleanup, frame_size, validate_frame
+from .session import (
+    Command,
+    Frame,
+    RenderError,
+    describe,
+    finish_cleanup,
+    frame_size,
+    validate_frame,
+)
 from .view import AnimationView
 
 
@@ -115,7 +123,7 @@ class RasterSession:
         self.timeout = timeout
         self.source_type = source_type
         self.options = dict(options)
-        self.loop = self.options.pop("loop")
+        self.loop = bool(self.options.pop("loop"))
         self.filter = self.options.pop("filtering")
         self.mirrored = bool(self.options.pop("mirrored", False))
         self.info = {}
@@ -179,7 +187,7 @@ class RasterSession:
                 elif name == "animation":
                     source.select(values[0])
                     self.info = source.info
-                    self.loop = values[1]
+                    self.loop = bool(values[1])
                     self._clock = 0.0
                     self._iterations = 0
                 elif name == "restart":
@@ -194,8 +202,8 @@ class RasterSession:
                     source.command(name, *values)
                 else:
                     raise ValueError(f"Unsupported command: {name}")
-            except (ValueError, IndexError, KeyError, TypeError) as error:
-                events.append(["error", str(error)])
+            except Exception as error:
+                events.append(["error", describe(error)])
         duration = source.duration
         value = self._clock + delta
         finished = not self.loop and value >= duration - 1e-10

@@ -29,10 +29,27 @@ class RenderError(RuntimeError):
     """A model failed to load, render, or respond."""
 
 
+def describe(exc: Exception) -> str:
+    """Own messages are complete. Name the type of everything else."""
+    if type(exc) in (ValueError, RuntimeError) and str(exc):
+        return str(exc)
+    return f"{type(exc).__name__}: {exc}"
+
+
 def frame_size(width: int, height: int) -> tuple[int, int]:
     if not all(type(x) is int and 1 <= x <= 4096 for x in (width, height)):
         raise ValueError("Width and height must be integers in the range 1..4096")
     return width, height
+
+
+def validate_command(command: Command) -> None:
+    """Commands travel to the renderer as JSON. Reject anything else by name."""
+    try:
+        json.dumps(command, allow_nan=False)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"{command[0]} accepts only finite numbers, text, booleans, lists and None: {exc}"
+        ) from exc
 
 
 def validate_frame(delta: float, commands: tuple[Command, ...]) -> None:
@@ -56,11 +73,7 @@ def validate_frame(delta: float, commands: tuple[Command, ...]) -> None:
                 raise ValueError(f"{name} requires {count} finite numbers")
             if name == "view" and not 0 < command[1] <= 100:
                 raise ValueError("Zoom must be between 0 (exclusive) and 100")
-    if commands:
-        try:
-            json.dumps(commands, allow_nan=False)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("Commands must contain finite JSON values") from exc
+        validate_command(command)
 
 
 @dataclass(frozen=True, slots=True)

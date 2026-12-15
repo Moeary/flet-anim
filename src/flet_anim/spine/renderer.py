@@ -283,6 +283,7 @@ class Renderer:
             self.skeleton.require_control()
         if reverse and self.skeleton.family == "3.8":
             raise ValueError("Reverse playback needs a Spine 4.0 or newer skeleton")
+        loop = bool(loop)
         prev = self.animation
         mix = self._blend(animation, mix)
         if mix or self.overlays:
@@ -290,7 +291,7 @@ class Renderer:
         else:
             self.skeleton.play(animation, loop)
         self._base_mixed = bool(mix)
-        self.animation, self.loop, self.time = animation, bool(loop), 0.0
+        self.animation, self.loop, self.time = animation, loop, 0.0
         self.iterations = 0
         self._set_rate(speed, reverse)
         if prev is not None:
@@ -327,7 +328,7 @@ class Renderer:
                 raise ValueError(f"Unknown animation: {animation}")
             if mix is not None and (not math.isfinite(mix) or mix < 0):
                 raise ValueError("Invalid mix duration")
-            self.pending.append((animation, loop, mix))
+            self.pending.append((animation, bool(loop), mix))
         elif name == "clear_queue":
             self.pending.clear()
         elif name == "overlay":
@@ -338,7 +339,7 @@ class Renderer:
                 self.skeleton.clear_overlay(track, mix)
                 self.overlays.pop(track, None)
             else:
-                self.skeleton.mix(animation, loop, track, mix, alpha)
+                self.skeleton.mix(animation, bool(loop), track, mix, alpha)
                 self.overlays[track] = animation
                 for key, value in (options[0] if options else {}).items():
                     self.skeleton.set_track(track, key, value)

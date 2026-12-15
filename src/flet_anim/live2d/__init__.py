@@ -266,20 +266,10 @@ class Live2D(ModelView):
 
     def reset_visibility(self) -> None:
         """Restore hidden parts while preserving explicit opacity overrides."""
-        with self._guard:
-            for key in list(self._coalesced):
-                if isinstance(key, tuple) and key[0] == "part_visible":
-                    del self._coalesced[key]
-            self._commands.append(("reset_visibility",))
-        self._wake()
+        self._send("reset_visibility")
 
     def reset_parameters(self) -> None:
         """Release all held parameters and reset the model."""
-        with self._guard:
-            self._coalesced.pop("lip_sync", None)
-            for key in list(self._coalesced):
-                if isinstance(key, tuple) and key[0] in ("parameter", "offset"):
-                    del self._coalesced[key]
         self._send("reset_parameters")
 
     def stop_motion(self) -> None:
@@ -318,6 +308,8 @@ class Live2D(ModelView):
         if not math.isfinite(gain) or not 0 < gain <= 10:
             raise ValueError("gain must be in (0, 10]")
         path = Path(audio).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise ValueError(f"Not an audio file: {path}")
         self._send("speak", str(path), float(delay), float(gain))
 
     def stop_speaking(self) -> None:
@@ -391,7 +383,8 @@ class Live2D(ModelView):
                 None if value is None else float(value),
             )
         with self._guard:
-            self._coalesced.update(pending.items())
+            for key, command in pending.items():
+                self._enqueue(command, key)
         if pending:
             self._wake()
 

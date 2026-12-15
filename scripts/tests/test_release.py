@@ -79,7 +79,12 @@ async def test_live2d_events_and_part_api():
     c.set_parameter("test", 1.0)
     c.reset_parameters()
     c.set_part_opacity("Body", 0.5)
-    assert c._take_commands() == [("reset_parameters",), ("part", "Body", 0.5)]
+    c.set_parameter("test", 0.5)
+    assert c._take_commands() == [
+        ("reset_parameters",),
+        ("part", "Body", 0.5),
+        ("parameter", "test", 0.5),
+    ]
     with pytest.raises(ValueError):
         c.set_part_opacity("Body", 2)
 
