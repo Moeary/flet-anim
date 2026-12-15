@@ -179,8 +179,8 @@ class RasterSession:
         if source is None:
             raise RenderError("No open renderer")
         events: list[list[Any]] = []
-        hits = []
-        for name, *values in commands:
+        hits, rejected = [], []
+        for index, (name, *values) in enumerate(commands):
             try:
                 if name == "view":
                     self._view = tuple(values)
@@ -208,6 +208,7 @@ class RasterSession:
                     raise ValueError(f"Unsupported command: {name}")
             except Exception as error:
                 events.append(["error", describe(error)])
+                rejected.append(index)
         duration = source.duration
         value = self._clock + delta
         finished = not self.loop and value >= duration - 1e-10
@@ -250,6 +251,8 @@ class RasterSession:
             iterations=self._iterations,
             loops_crossed=crossed,
         )
+        if rejected:
+            state["_rejected"] = rejected
         return Frame(self.width, self.height, pixels, state, events)
 
     async def frame(self, delta: float = 0, *commands: Command) -> Frame:

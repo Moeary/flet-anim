@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from .core.raster import RasterView, rate
+from .core.session import Command
 
 # Affines use the DragonBones (a,b,c,d,tx,ty) representation.
 IDENTITY = (1, 0, 0, 1, 0, 0)
@@ -490,6 +491,11 @@ class DragonBones(RasterView):
             },
             **kwargs,
         )
+
+    def _remember(self, command: Command) -> None:
+        super()._remember(command)
+        if command[0] in ("skin", "slot"):
+            self._hold(command[:-1], command)
 
     def set_skin(self, name: str) -> None:
         self._send("skin", name)

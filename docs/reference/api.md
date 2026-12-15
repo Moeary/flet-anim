@@ -51,7 +51,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 ## 播放和事件
 
-所有控件支持 `play()`、`pause()`、`resume()`、`stop()`、`restart()`、`reload(src=None)`，以及 `speed`、`paused`、`src`。换文件时 `reload` 重用原构造参数，换格式或图集应创建新控件。`await player.capture()` 返回当前画面的 Pillow RGBA 图像，需要先挂载并等到首帧显示。Rive 的 capture 从 Flutter 读取，其他播放器使用已确认的渲染帧。
+所有控件支持 `play()`、`pause()`、`resume()`、`stop()`、`restart()`、`reload(src=None)`，以及 `speed`、`paused`、`src`。换文件时 `reload` 重用原构造参数，之后所作的更改不保留，换格式或图集应创建新控件。播放器移出页面再加回，或网页断线重连时，会重新加载模型并恢复皮肤、循环动作、颜色、参数等持续生效的更改，动画从头开始。`await player.capture()` 返回当前画面的 Pillow RGBA 图像，需要先挂载并等到首帧显示。Rive 的 capture 从 Flutter 读取，其他播放器使用已确认的渲染帧。
 
 除了 Rive，控件都继承 `AnimationView`，接受以下参数。
 

@@ -135,8 +135,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                             except Exception as exc:
                                 reply(invalid=describe(exc))
                             continue
-                        events = []
-                        for command, *args in message["commands"]:
+                        events, rejected = [], []
+                        for index, (command, *args) in enumerate(message["commands"]):
                             try:
                                 event = renderer.command(command, *args)
                                 if event is not None:
@@ -144,6 +144,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                             except Exception as exc:
                                 # One rejected command does not end playback.
                                 events.append(["error", describe(exc)])
+                                rejected.append(index)
                         target.begin()
                         state = renderer.draw(message["delta"])
                         # Windows rounds an attached mapping to a page boundary.
@@ -159,6 +160,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         ):
                             renderer.paint_overlay(memory.buf[: width * height * 4])
                         events.extend(state.pop("_events", ()))
+                        if rejected:
+                            state["_rejected"] = rejected
                         reply(state=state, events=events)
         except (EOFError, BrokenPipeError):
             return

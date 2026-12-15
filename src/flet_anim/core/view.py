@@ -206,6 +206,9 @@ class AnimationView(ft.Container):
         self._active_session: Session | None = None
         # In call order. A keyed command replaces its pending predecessor.
         self._commands: dict[object, Command] = {}
+        # What a new renderer needs to continue when the player returns to a page.
+        self._held: dict[Any, Command] = {}
+        self._finished = False
         self._waiters: list[Future[Frame]] = []
         self._render_task: asyncio.Task[Any] | None = None
         self._paused = not autoplay
@@ -427,7 +430,7 @@ class AnimationView(ft.Container):
 
     def resume(self) -> None:
         self._reset_clock = True
-        self._paused = False
+        self._paused = self._finished = False
         self._wake()
 
     def _wake(self):
@@ -450,6 +453,23 @@ class AnimationView(ft.Container):
         else:
             self._commands.pop(key, None)
         self._commands[key] = command
+
+    def _hold(self, key: object, command: Command | None = None) -> None:
+        self._held.pop(key, None)
+        if command is not None:
+            self._held[key] = command
+
+    def _remember(self, command: Command) -> None:
+        """Hold a command with a lasting effect until another one replaces it."""
+        if command[0] == "animation":
+            self._hold("animation", command)
+
+    def _restore_held(self) -> None:
+        with self._guard:
+            later = self._commands
+            self._commands = {object(): command for command in self._held.values()}
+            for key, command in later.items():
+                self._enqueue(command, key)
 
     def _take_commands(self):
         with self._guard:
@@ -660,7 +680,8 @@ class AnimationView(ft.Container):
     def _release_view(self) -> None:
         self._web_connection = None
         self._stop()
-        self._take_commands()
+        for command in self._take_commands():
+            self._remember(command)
         self._state = {}
         self._info = {}
         self._count = 0
@@ -721,10 +742,14 @@ class AnimationView(ft.Container):
         self._iterations = 0
         self._loop = bool(self._options.get("loop", False))
         self._completed = False
+        if self._finished:
+            # Completion paused the player, not the application. Play it again.
+            self._finished = self._paused = False
         self._error = None
         self._close_failure = None
         self._info = {}
         self._state = {}
+        self._restore_held()
         if self._view_transform:
             self.set_view(*self._view_transform)
         if self._output is not None:
@@ -735,9 +760,14 @@ class AnimationView(ft.Container):
             self._task = self.page.run_task(self._run, self._generation)
 
     def reload(self, src: str | Path | None = None) -> None:
-        """Retry or replace the source. Creation options are reused."""
+        """Retry or replace the source with the creation options.
+
+        Later changes, such as another skin, are dropped. A player that only
+        leaves the page and returns keeps them.
+        """
         self._stop()
         self._take_commands()
+        self._held = {}
         if src is not None:
             self._options["src"] = str(Path(src).expanduser().resolve())
         if self.mounted:
@@ -811,6 +841,7 @@ class AnimationView(ft.Container):
         self._signal = (loop, wake)
         self._render_task = asyncio.current_task()
         pending = []
+        restoring = bool(self._held)
         try:
             async with self.session() as session:
                 if generation != self._generation:
@@ -818,6 +849,10 @@ class AnimationView(ft.Container):
                 self._active_session = session
                 self._pid = session.pid
                 self._info = session.info
+                if restoring:
+                    # The first pose decides the framing. Keep it as it was before
+                    # the held changes, which follow with the first visible frame.
+                    await session.frame(0)
                 last = None
                 deadline = None
                 while generation == self._generation:
@@ -850,6 +885,9 @@ class AnimationView(ft.Container):
                     with self._guard:
                         commands = self._drain_commands()
                         pending, self._waiters = self._waiters, []
+                    held = dict(self._held)
+                    for command in commands:
+                        self._remember(command)
                     if self._paused and self._count and not commands and not pending:
                         await wake.wait()
                         continue
@@ -876,6 +914,12 @@ class AnimationView(ft.Container):
                     if generation != self._generation:
                         break
                     self._latest = frame
+                    if rejected := frame.state.pop("_rejected", None):
+                        # Do not repeat an unknown name for the next renderer.
+                        self._held = held
+                        for index, command in enumerate(commands):
+                            if index not in rejected:
+                                self._remember(command)
                     self._state = frame.state
                     if commands and not any(name == "error" for name, _ in frame.events):
                         self._error = None
@@ -883,7 +927,8 @@ class AnimationView(ft.Container):
                     self._iterations = self._state.get("iterations", self._iterations)
                     was_completed = self._completed
                     self._completed = bool(frame.state.get("completed"))
-                    if self._completed:
+                    if self._completed and not self._paused:
+                        self._finished = True
                         self.pause()
                     self._advance_behavior(dt, frame, commands)
                     self._count += int(changed)

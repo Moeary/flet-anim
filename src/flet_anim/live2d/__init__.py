@@ -9,6 +9,7 @@ from flet_anim.actions import ActionCatalog, ActionRef
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 
+from ..core.session import Command
 from ..core.tint import Color, parse_color
 from ..core.view import Callback, _emit
 from .resources import discover as _discover
@@ -241,6 +242,43 @@ class Live2D(ModelView):
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Time must be finite and non-negative")
         self._send("seek", float(seconds))
+
+    def _remember(self, command: Command) -> None:
+        name, *args = command
+        match name:
+            case "motion" | "random":
+                # Only a repeating motion is worth returning to. Its priority was
+                # relative to the motion that played at the time.
+                kept = 3 if name == "motion" else 2
+                if args[kept - 1]:
+                    self._hold("motion", (name, *args[:kept]))
+            case "one_shot":
+                if args[2] is not None:
+                    self._hold("motion", ("motion", *args[2], True))
+            case "stop_motion":
+                self._hold("motion", command)
+            case "expression":
+                if len(args) == 1:
+                    self._hold(name, command)
+            case "physics" | "blink" | "breath" | "highlight":
+                self._hold(name, command)
+            case "parameter" | "offset" | "part":
+                self._hold((name, args[0]), command if args[1] is not None else None)
+            case "lip_sync":
+                self._hold((name,), command if args[0] is not None else None)
+            case "tint":
+                self._hold(name, command if args != [None, None] else None)
+            case "color":
+                key = name, *args[:2]
+                self._hold(key, command if args[2:] != [None, None] else None)
+            case "part_visible":
+                self._hold((name, args[0]), command if not args[1] else None)
+            case "reset_visibility" | "reset_parameters":
+                names = {"part_visible"}
+                if name == "reset_parameters":
+                    names = {"parameter", "offset", "lip_sync"}
+                for key in [k for k in self._held if isinstance(k, tuple) and k[0] in names]:
+                    self._hold(key)
 
     async def _dispatch(self, kind, data):
         if kind == "motion_start":

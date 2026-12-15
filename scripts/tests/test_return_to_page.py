@@ -1,0 +1,166 @@
+"""A player that leaves the page and returns gets a new renderer with its earlier state."""
+
+import asyncio
+import os
+
+import pytest
+
+import flet_anim as anim
+
+pytest.importorskip("numpy", reason="Model extras are not installed")
+from test_spine_controls import FAMILIES, rig  # noqa: E402
+
+MODEL = os.getenv("LIVE2D_MODEL")
+
+
+async def leave_and_return(stage):
+    await stage.unmount()
+    stage.mount()
+    stage.show()
+    return await stage.player.flush(timeout=20)
+
+
+def spine(folder, family, **options):
+    if not anim.available("spine", family=family):
+        pytest.skip(f"Needs Spine {family}")
+    options = {"animation": "still", "width": 320, "height": 200, "fit": 0.8, **options}
+    return anim.Spine(rig(folder, family), autoplay=False, **options)
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+async def test_spine_keeps_its_look(tmp_path, family, open_stage, assert_same_pose):
+    stage = await open_stage(spine(tmp_path, family))
+    player = stage.player
+    stage.show()
+    plain = await player.flush(timeout=20)
+    player.set_animation("lift", loop=True, mix=0)
+    player.set_skin(["left-red", "right-red"])
+    player.set_attachment("left", "alt")
+    player.set_slot_color("right", "#00ff00")
+    player.set_bone("left", scale_x=1.5)
+    player.set_slot_visible("tip", False)
+    player.set_constraint("reach", mix=0.5)
+    player.set_mirrored()
+    player.set_view(1.2, 0.1, 0)
+    changed = await player.flush(timeout=20)
+    assert changed.pixels != plain.pixels
+
+    again = await leave_and_return(stage)
+    assert_same_pose(again, changed)
+    for key in ("animation", "skin", "hidden_slots", "loop"):
+        assert again.state[key] == changed.state[key]
+    assert_same_pose(await leave_and_return(stage), changed)
+    assert not stage.errors
+
+    # Undone changes do not come back, and neither do the ones before a reload.
+    player.reset_bone("left")
+    player.reset_attachment("left")
+    changed = await player.flush(timeout=20)
+    assert_same_pose(await leave_and_return(stage), changed)
+    player.set_view()
+    player.set_mirrored(False)
+    player.reload()
+    stage.show()
+    assert_same_pose(await player.flush(timeout=20), plain)
+    assert not stage.errors
+
+
+@pytest.mark.parametrize("family", FAMILIES[-1:])
+async def test_changes_around_leaving(tmp_path, family, open_stage):
+    stage = await open_stage(spine(tmp_path, family))
+    player = stage.player
+    stage.show()
+    await player.flush(timeout=20)
+    # One rejected name neither repeats nor takes its neighbours along.
+    player.set_skin("left-red")
+    player.set_attachment("left", "nope")
+    await player.flush(timeout=20)
+    assert len(stage.errors) == 1
+    # Still pending when the player leaves.
+    player.set_slot_visible("tip", False)
+    await stage.unmount()
+    player.set_animation("lift")
+    stage.mount()
+    stage.show()
+    frame = await player.flush(timeout=20)
+    assert frame.state["skin"] == "left-red" and frame.state["hidden_slots"] == ["tip"]
+    assert frame.state["animation"] == "lift" and len(stage.errors) == 1
+    assert "_rejected" not in frame.state
+
+
+@pytest.mark.parametrize("family", FAMILIES[-1:])
+async def test_returns_to_the_repeating_animation(tmp_path, family, open_stage):
+    stage = await open_stage(spine(tmp_path, family))
+    player = stage.player
+    stage.show()
+    await player.flush(timeout=20)
+    player.set_animation("slide", loop=False)
+    player.queue_animation("lift", loop=True)
+    await player.flush(timeout=20)
+    frame = await leave_and_return(stage)
+    assert (frame.state["animation"], frame.state["loop"]) == ("lift", True)
+    player.set_animation("still", loop=True)
+    player.queue_animation("lift", loop=True)
+    await player.flush(timeout=20)
+    player.clear_queue()
+    await player.flush(timeout=20)
+    assert (await leave_and_return(stage)).state["animation"] == "still"
+    assert not stage.errors
+
+
+async def test_finished_player_plays_again(open_stage):
+    player = anim.Gif(anim.sample("gif"), width=32, height=32, fps=60, loop=False, speed=8)
+    stage = await open_stage(player)
+    stage.show()
+
+    async def finish():
+        async with asyncio.timeout(10):
+            while not player._completed:
+                await asyncio.sleep(0.01)
+
+    await finish()
+    assert player.paused
+    await stage.unmount()
+    stage.mount()
+    stage.show()
+    assert not player.paused and not player._completed
+    await finish()
+
+    # A pause by the application stays.
+    player.restart()
+    player.pause()
+    await stage.unmount()
+    stage.mount()
+    assert player.paused
+
+
+@pytest.mark.skipif(
+    not MODEL or not anim.available("live2d"), reason="Set LIVE2D_MODEL to an authorized model JSON"
+)
+async def test_live2d_keeps_its_look(open_stage):
+    player = anim.Live2D(
+        MODEL, width=200, height=260, autoplay=False, auto_blink=False, auto_breath=False
+    )
+    stage = await open_stage(player)
+    stage.show()
+    await player.flush(timeout=30)
+    plain = player.snapshot()
+    name, (_, top, _) = next(iter(player.info["parameters"].items()))
+    player.set_parameter(name, top)
+    player.set_color("#80ff80")
+    player.set_physics(False)
+    player.set_part_visible(player.info["parts"][0], False)
+    if player.expressions:
+        player.set_expression(player.expressions[0])
+    await player.flush(timeout=30)
+    frame = await leave_and_return(stage)
+    assert frame.image().tobytes() != plain.tobytes()
+    assert not stage.errors
+    assert (await player.get_parameters())[name] == pytest.approx(top)
+    if player.expressions:
+        assert frame.state["expression"] == player.expressions[0]
+    player.reset_parameters()
+    player.set_color(None)
+    await player.flush(timeout=30)
+    await leave_and_return(stage)
+    assert not any(key[0] in ("parameter", "tint") for key in player._held)

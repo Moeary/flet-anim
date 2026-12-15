@@ -4,61 +4,16 @@ A list that scrolled on, another tab or a hidden parent must only pause a player
 """
 
 import asyncio
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
-import flet as ft
 import pytest
 
 import flet_anim as anim
 
 
-class Channel:
-    def __init__(self):
-        self.sent, self.closed, self.answering, self.reply = [], False, True, None
-
-    def on_bytes(self, callback):
-        self.reply = callback
-
-    def send(self, packet):
-        self.sent.append(packet)
-        if self.answering:
-            self.reply(b"\xff")
-
-    def close(self):
-        self.closed = True
-
-
 @pytest.fixture
-async def stage(monkeypatch):
-    player = anim.Gif(anim.sample("gif"), width=32, height=32, fps=60)
-    page = SimpleNamespace(
-        web=False,
-        app_visible=True,
-        wait_until_visible=AsyncMock(),
-        window=SimpleNamespace(visible=True, minimized=False),
-        session=SimpleNamespace(connection=SimpleNamespace(local_data_transport=True)),
-        run_task=lambda fn, *args: asyncio.ensure_future(fn(*args)),
-    )
-    channels: dict[int, Channel] = {}
-    monkeypatch.setattr(ft.RawImage, "page", property(lambda _: page))
-    monkeypatch.setattr(type(player), "page", property(lambda _: page))
-    monkeypatch.setattr(ft.RawImage, "get_data_channel", lambda _, key: channels[key])
-
-    def show():
-        """The client builds the control and announces a fresh channel."""
-        channel = channels[len(channels)] = Channel()
-        player._image.on_data_channel_open(SimpleNamespace(channel_id=len(channels) - 1))
-        return channel
-
-    errors = []
-    player.subscribe("error", lambda e: errors.append(e.data))
-    player._mounted = True
-    player._start()
-    yield SimpleNamespace(player=player, show=show, errors=errors, page=page)
-    player._mounted = False
-    player._stop()
-    await player.wait_closed()
+async def stage(open_stage):
+    return await open_stage(anim.Gif(anim.sample("gif"), width=32, height=32, fps=60))
 
 
 async def frames(player, count):
