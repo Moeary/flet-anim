@@ -111,6 +111,29 @@ def setup(actor: anim.Live2D | anim.Spine) -> None:
 
 模型专属信息在首帧后才齐全。请在 `on_ready` 回调或 `actor.subscribe("ready", ...)` 中调用这类设置。完整列表见 [API](../reference/api.md)。
 
+### 在声明式组件中使用
+
+在 `@ft.component` 函数里用 `ft.use_memo` 创建播放器。组件每次重新渲染都会再执行一遍函数，`use_memo` 让它一直返回同一个播放器，播放不会中断：
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+@ft.component
+def Hero():
+    count, set_count = ft.use_state(0)
+    player = ft.use_memo(lambda: anim.Gif("hero.gif", width=240, height=240), [])
+    return ft.Column(
+        [player, ft.Button(f"点击 {count}", on_click=lambda: set_count(count + 1))]
+    )
+
+
+ft.run(lambda page: page.render(Hero))
+```
+
+直接在函数里写 `anim.Gif(...)` 也能显示，但每次渲染都会换成新的播放器，从头播放并重新加载模型。需要随状态更换素材时，把它放进依赖列表，例如 `ft.use_memo(lambda: anim.Spine(path), [path])`。`MotionPlayer`、`AnimationTimeline`、`ModelInspector` 等控件同理。
+
 ## 5. 放到桌面上
 
 在异步事件中召唤桌宠。左键拖动，滚轮缩放，右键收回。

@@ -5,6 +5,7 @@ from typing import Any, Literal
 import flet as ft
 
 from .core import AnimationEvent, RenderError
+from .core._standalone import Standalone
 from .core.model import ModelView
 from .live2d import Live2D
 from .spine import Spine
@@ -18,7 +19,7 @@ _ICONS = {
 }
 
 
-class ModelInspector(ft.Container):
+class ModelInspector(Standalone, ft.Container):
     """Search a static inventory or a player connected through on_ready.
 
     Pass panel.on_ready and panel.on_hit to a player, or call panel.bind()
@@ -221,6 +222,7 @@ class ModelInspector(ft.Container):
         self._reveal(0)
 
     def _rebuild(self) -> None:
+        self._own()
         data = self._data
         self._snapshot.visible = self._player is not None
         self._groups_button.visible = bool(data and (data.bones or data.parts))
@@ -265,6 +267,7 @@ class ModelInspector(ft.Container):
         self._render_rows()
 
     def _render_rows(self) -> None:
+        self._own()
         total = len(self._items)
         caption = self._t("层级", "Tree") if self._mode == "tree" else self._t("图层", "Layers")
         if self._mode == "groups":

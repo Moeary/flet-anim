@@ -7,6 +7,8 @@ from pathlib import Path
 import flet as ft
 from PIL import Image
 
+from .core._standalone import Standalone
+
 
 # This Python descriptor serializes the Dart protocol only. The Flet 1.1.4
 # client reads "art_board" (its Python extension calls this field "artboard").
@@ -22,7 +24,7 @@ class _Canvas(ft.LayoutControl):
     state_machines: list[str] = field(default_factory=list)
 
 
-class Rive(ft.Container):
+class Rive(Standalone, ft.Container):
     """Rive artboard, timeline or state machine. Timing is controlled by Flutter."""
 
     def __init__(
@@ -85,10 +87,12 @@ class Rive(ft.Container):
     def before_update(self) -> None:
         # The browser receives only a public asset name. Asset hosting remains
         # the application's responsibility and no server files are copied.
+        self._own()
         self._canvas.src = self._web_asset if self.page.web else self._src
         super().before_update()
 
     def did_mount(self) -> None:
+        super().did_mount()
         self._mounted = True
 
     def will_unmount(self) -> None:

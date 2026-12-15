@@ -11,6 +11,7 @@ import time
 import weakref
 from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import Future
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
@@ -20,6 +21,7 @@ from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 import flet as ft
 from PIL import Image
 
+from ._standalone import Standalone, fresh_key
 from .session import (
     Command,
     Frame,
@@ -163,7 +165,7 @@ def hold(held: Held, key: object, command: Command | None = None) -> None:
         held[key] = command
 
 
-class AnimationView(ft.Container):
+class AnimationView(Standalone, ft.Container):
     """Fixed-resolution RawImage. Native resources are acquired only while mounted."""
 
     # Lasting commands without a creation option of their own. Copies keep them too.
@@ -262,6 +264,7 @@ class AnimationView(ft.Container):
             fit=ft.BoxFit.CONTAIN,
             ready_timeout=None,
             ack_timeout=None,
+            key=fresh_key("frame"),
         )
         # What a failure notice has replaced.
         self._behind_notice: ft.Control | None = None
@@ -619,6 +622,7 @@ class AnimationView(ft.Container):
             self._tap_rules = taps
         if self._behind_notice is not None:
             return  # Applied when the picture returns.
+        self._own()
         watch_tap = self._tap_rules or self._on_hit is not None or bool(self._listeners.get("hit"))
         active = watch_tap or self._tracking
         if not active and not self._mounted:
@@ -728,9 +732,6 @@ class AnimationView(ft.Container):
             if connection is not self._web_connection:
                 self._suspended = True
                 self._release_view()
-                # A reconnect without navigation can reuse the old Flutter
-                # widget. A fresh key forces it to open a new data channel.
-                self._image.key = f"frame-{self._generation}"
                 self._listen_for_reconnect()
                 self.update()
                 return
@@ -747,15 +748,18 @@ class AnimationView(ft.Container):
         if not self._mounted or self._behind_notice is not None or self._handles_errors:
             return
         # Messages may contain paths of the server. Its log has the details.
+        self._own()
         text = "This animation is unavailable." if self._remote else str(self._error)
         self._behind_notice = self.content
         color = ft.Colors.RED_200 if self.bgcolor == _BACKDROP else ft.Colors.ERROR
         self.content = ft.Text(text, size=12, color=color)
-        self.update()
+        with suppress(RuntimeError, OSError):  # The client may be the one that failed.
+            self.update()
 
     def _hide_notice(self) -> bool:
         if self._behind_notice is None:
             return False
+        self._own()
         self.content, self._behind_notice = self._behind_notice, None
         self._pointers()
         return True
@@ -774,6 +778,7 @@ class AnimationView(ft.Container):
         self._renew_image()
 
     def _renew_image(self) -> None:
+        self._own()
         previous = self._image
         previous.release_channel()
         self._image = _FrameImage(
@@ -782,6 +787,9 @@ class AnimationView(ft.Container):
             fit=previous.fit,
             ready_timeout=previous.ready_timeout,
             ack_timeout=previous.ack_timeout,
+            # The client may keep the widget of the old image. Another key makes it
+            # build a new one, which opens a new data channel.
+            key=fresh_key("frame"),
         )
         if self.content is previous:
             self.content = self._image

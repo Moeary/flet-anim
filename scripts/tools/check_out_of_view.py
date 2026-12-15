@@ -17,7 +17,18 @@ from playwright.async_api import async_playwright
 import flet_anim as anim
 
 AWAY = 12
-SCENES = ("scroll", "late", "parent", "player", "view", "tabs", "return", "failed", "reconnect")
+SCENES = (
+    "scroll",
+    "late",
+    "parent",
+    "player",
+    "view",
+    "tabs",
+    "return",
+    "failed",
+    "component",
+    "reconnect",
+)
 results: dict[str, str] = {}
 disconnected, released = asyncio.Event(), asyncio.Event()
 
@@ -65,6 +76,33 @@ async def failed(page, name):
     await asyncio.sleep(1)
     player.reload(sample)
     await frames(player, 10)
+
+
+async def component(page, name):
+    """Renders keep a memoized player and replace one that they create anew."""
+    made, update = [], []
+
+    def create():
+        made.append(anim.Gif(anim.sample("gif"), width=200, height=200))
+        return made[-1]
+
+    @ft.component
+    def app():
+        value, set_value = ft.use_state(0)
+        update[:] = [set_value]
+        kept = ft.use_memo(create, [])
+        box = ft.Container(kept) if value % 2 else ft.Row([kept])
+        return ft.Column([box, create()])
+
+    page.render(app)
+    for value in (1, 2, 3):
+        await frames(made[0], made[0].frames_rendered + 10)
+        await frames(made[-1], 10)
+        update[0](value)
+        await asyncio.sleep(0.5)
+    await frames(made[0], 60)
+    await frames(made[-1], 10)
+    assert [player.mounted for player in made] == [True, False, False, False, True]
 
 
 async def frames(player, count):
@@ -139,7 +177,7 @@ async def main(page: ft.Page):
     if name not in SCENES:
         return
     try:
-        checks = {"return": changed, "reconnect": changed, "failed": failed}
+        checks = {"return": changed, "reconnect": changed, "failed": failed, "component": component}
         await checks.get(name, scene)(page, name)
         results[name] = ""
     except Exception as exc:

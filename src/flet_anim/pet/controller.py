@@ -8,11 +8,12 @@ from typing import Any, Literal
 
 import flet as ft
 
+from ..core._standalone import Standalone
 from . import DesktopPet
 from .manager import PetManager
 
 
-class PetController(ft.Container):
+class PetController(Standalone, ft.Container):
     """A desktop pet dock. Removing this control never dismisses the pets.
 
     Pass compact=True for a two-row layout or auto_refresh=False when the
@@ -108,6 +109,7 @@ class PetController(ft.Container):
 
     def refresh(self) -> bool:
         """Reflect manager state. Rebuild the choices only if their names changed."""
+        self._own()
         keys = tuple(self._manager)
         if self.selected not in keys:
             self._select.value = keys[-1] if keys else None

@@ -10,10 +10,11 @@ from typing import Any
 import flet as ft
 
 from .catalog import ModelFile, find_models
+from .core._standalone import Standalone
 from .model import ModelValidation, validate_model
 
 
-class ModelBrowser(ft.Dropdown):
+class ModelBrowser(Standalone, ft.Dropdown):
     """An ordinary Flet dropdown whose value is a unique human-readable title.
 
     Supply optional named samples and await scan(folder) for local models. Use
