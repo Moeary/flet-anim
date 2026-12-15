@@ -27,6 +27,7 @@
 - Restart a renderer once by itself, with the current look, if it fails after running for ten seconds, such as after a graphics driver reset.
 - Escape model names that a console cannot display, such as symbols on Chinese Windows, instead of stopping `inspect --tree`.
 - End `python -m flet_anim inspect` with a short message instead of a traceback when a file cannot be loaded.
+- Support PyInstaller and `flet pack` with bundled hooks. Every player in a packaged application used to open the whole application again, without end.
 - Support Flet's declarative components. Players and their controls used to fail with "Frozen controls cannot be updated", and one created by every render left its predecessor's renderer running. Use `ft.use_memo` to keep a player across renders.
 - Show why a player stays empty when it cannot load or stops and no `on_error` handler is set. Visitors of a website only see a general message.
 - Keep a player loadable after `follow_pointer()` received an unknown bone. Leaving and returning to the page used to end in an error.

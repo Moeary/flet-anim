@@ -110,6 +110,7 @@ wayland-test = "python scripts/tools/check_wayland.py"
 studio-test = "python scripts/tools/check_studio.py"
 native-wheel = "python scripts/tools/build.py --native"
 wheel-test = { cmd = "python scripts/tools/check_wheels.py", depends-on = ["native-wheel"] }
+packaging-test = "python scripts/tools/check_packaging.py"
 install-test = "python scripts/tools/check_installation.py"
 gallery-test = "python examples/gallery_check.py"
 preview = "python examples/export_preview.py"

@@ -76,7 +76,8 @@ def check_pair(wheel: Path, sdist: Path) -> None:
         for p in (ROOT / "src/flet_anim").rglob("*")
         if p.is_file() and (p.suffix == ".py" or p.name == "py.typed")
     }
-    files["flet_anim/_examples.json"] = ROOT / "src/flet_anim/_examples.json"
+    for name in ("flet_anim/_examples.json", "flet_anim/_pyinstaller/rthooks.dat"):
+        files[name] = ROOT / "src" / name
     for folder in ("spine/native", "live2d/native"):
         for path in (ROOT / "src/flet_anim" / folder).rglob("*"):
             if path.is_file():

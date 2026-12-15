@@ -42,6 +42,9 @@ Issues = "https://github.com/Moeary/flet-anim/issues"
 [project.scripts]
 flet-anim = "flet_anim.__main__:main"
 
+[project.entry-points.pyinstaller40]
+hook-dirs = "flet_anim._pyinstaller:get_hook_dirs"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/flet_anim"]
 
@@ -69,7 +72,7 @@ files = ["src/flet_anim"]
 
 # These optional upstream packages do not ship importable typing metadata.
 [[tool.mypy.overrides]]
-module = ["OpenGL.*", "glfw", "rlottie_python.*", "flet_desktop", "flet_desktop.extensions"]
+module = ["OpenGL.*", "glfw", "rlottie_python.*", "flet_desktop", "flet_desktop.extensions", "PyInstaller.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

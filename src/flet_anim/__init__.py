@@ -1,5 +1,14 @@
 """FletAnim. Interactive animation controls and offscreen frame sessions."""
 
+import sys as _sys
+
+if getattr(_sys, "frozen", False):
+    # A packaged application is its own interpreter. Without this, every renderer
+    # process would open the application again.
+    from multiprocessing import freeze_support as _freeze_support
+
+    _freeze_support()
+
 from .actions import Action, ActionCatalog, ActionRef, Motion
 from .aseprite import Aseprite
 from .behavior import ModelBehavior, TapAction

@@ -160,6 +160,10 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python -m pytest -q --tb=short
+      - name: Check a packaged program
+        run: |
+          python -m pip install "pyinstaller==6.22.3"
+          python scripts/tools/check_packaging.py
       - name: Exercise real desktop controls
         env:
           FLET_SPINE_HOME: ""

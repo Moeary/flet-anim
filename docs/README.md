@@ -14,6 +14,7 @@
 | [透明桌宠](guide/pets.md) | 独立窗口、点击反应、多窗口管理和布局 |
 | [模型结构](guide/inspection.md) | 图层、骨骼、网格和实时姿态 |
 | [网页](guide/web.md) | 动态网页和静态 Pyodide 站点 |
+| [打包成程序](guide/packaging.md) | PyInstaller、`flet pack` 与运行时的收集 |
 | [示例](guide/examples.md) | 按需获取示例程序和素材 |
 
 ## 参考

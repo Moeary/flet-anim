@@ -32,11 +32,18 @@ PINS = {
 LIBRARY = "flet_spine" + {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
 
 
+def bundled_home(root: str, name: str) -> Path:
+    """Where a packaged application keeps a native runtime, below its own files."""
+    return Path(root) / "share" / name
+
+
 def runtime_home() -> Path:
     """The runtime is external to the pure Python wheel."""
     override = os.environ.get("FLET_SPINE_HOME")
     if override:
         return Path(override).expanduser().resolve()
+    if root := getattr(sys, "_MEIPASS", None):
+        return bundled_home(root, "flet-spine")
     if os.environ.get("PIXI_PROJECT_ROOT"):
         return Path(os.environ["PIXI_PROJECT_ROOT"]) / ".native"
     if sys.prefix != sys.base_prefix:
