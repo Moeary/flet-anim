@@ -1,4 +1,4 @@
-"""Take players off the screen in a real headless browser and bring them back.
+"""Take players off the screen or the page in a real headless browser and bring them back.
 
 The client drops the image channel of controls that it does not build. Frames stay
 unacknowledged for longer than Flet's own timeouts, and playback must still resume.
@@ -17,8 +17,41 @@ from playwright.async_api import async_playwright
 import flet_anim as anim
 
 AWAY = 12
-SCENES = ("scroll", "late", "parent", "player", "view", "tabs")
+SCENES = ("scroll", "late", "parent", "player", "view", "tabs", "return", "reconnect")
 results: dict[str, str] = {}
+disconnected, released = asyncio.Event(), asyncio.Event()
+
+
+async def changed(page, name):
+    """Lasting changes also reach the renderer that replaces the first one."""
+    player = anim.DragonBones(anim.sample("dragonbones"), width=200, height=200, autoplay=False)
+    ready = asyncio.Event()
+    player.subscribe("ready", lambda _: ready.set())
+    page.add(player)
+    async with asyncio.timeout(40):
+        await ready.wait()
+        await player.flush()
+        plain = player.snapshot().tobytes()
+        for slot in player.info["slots"][::2]:
+            player.set_slot_visible(slot, False)
+        await player.flush()
+        partial_view = player.snapshot().tobytes()
+        assert partial_view != plain
+        ready.clear()
+        if name == "return":
+            page.controls.clear()
+            page.update()
+            await player.wait_closed()
+            page.add(player)
+        else:
+            # The tab leaves the site, and its session waits for it to return.
+            disconnected.set()
+            while player.frames_rendered:
+                await asyncio.sleep(0.05)
+            released.set()
+        await ready.wait()
+        await player.flush()
+    assert player.snapshot().tobytes() == partial_view, "The changes were lost"
 
 
 async def frames(player, count):
@@ -93,7 +126,7 @@ async def main(page: ft.Page):
     if name not in SCENES:
         return
     try:
-        await scene(page, name)
+        await (changed if name in ("return", "reconnect") else scene)(page, name)
         results[name] = ""
     except Exception as exc:
         results[name] = f"{type(exc).__name__}: {exc}"
@@ -111,7 +144,14 @@ async def run():
                 # A background tab would pause its page. Separate contexts do not.
                 context = await browser.new_context(viewport={"width": 640, "height": 480})
                 tab = await context.new_page()
-                await tab.goto(f"http://127.0.0.1:{listener.getsockname()[1]}/?scene={name}")
+                address = f"http://127.0.0.1:{listener.getsockname()[1]}/?scene={name}"
+                await tab.goto(address)
+            # The last tab belongs to the reconnect scene.
+            async with asyncio.timeout(60):
+                await disconnected.wait()
+                await tab.goto("about:blank")
+                await released.wait()
+                await tab.goto(address)
             start = time.monotonic()
             while len(results) < len(SCENES) and time.monotonic() - start < 120:
                 await asyncio.sleep(0.2)
@@ -121,7 +161,7 @@ async def run():
         await serving
     for name in SCENES:
         print(
-            f"{name:8} {'resumed' if results.get(name) == '' else results.get(name, 'no result')}"
+            f"{name:10} {'resumed' if results.get(name) == '' else results.get(name, 'no result')}"
         )
     if any(results.get(name) != "" for name in SCENES):
         raise SystemExit(1)
