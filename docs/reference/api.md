@@ -42,7 +42,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | `live2d` | `Live2D` | Cubism 3 至 5 的模型 JSON，包含 `.moc3` 与纹理引用。支持 ViewerEX 提取后的 `model0.json`。不支持 Cubism 2 的 .moc |
 | `spine` | `Spine` | Spine 3.8、4.0、4.1、4.2、4.3 JSON / 二进制骨骼和图集，或 ViewerEX 包装 JSON。支持多页、多 Atlas、加权网格和裁剪 |
 | `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、子骨架、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序、混合模式和单骨与双骨 IK |
-| `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，标签和常用混合模式 |
+| `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，瓦片地图，标签和全部混合模式 |
 | `sheet` | `SpriteSheet` | 规则行列图集，或 TexturePacker / PixiJS / Aseprite 导出的 JSON、帧时长、标签和裁边信息 |
 | `sequence` | `ImageSequence` | 目录按数字自然排序，文件列表按输入顺序。支持 `pattern` 和 `frame_rate`，`reload()` 可以切换到另一份有序列表或目录 |
 | `image`、`webp`、`apng`、`gif` | `AnimatedImage`、`Gif` | 采用文件内的逐帧时长。可以显式覆盖帧率。APNG 独立默认封面不计入播放 |
@@ -157,7 +157,7 @@ actor.set_parameter("ParamAngleX", None)
 
 - `frame_rate` 设置图片、序列帧或网格的源帧率。`filtering="nearest"` 保留像素边缘。图集和 Aseprite 可用 `tag` 选择起始标签。图片中不超过 10 毫秒的帧时长按 100 毫秒播放，与浏览器一致，需要更快时指定 `frame_rate`。各帧尺寸不同时按最大的尺寸居中，缩放比例不变。
 - 行列图集用 `frame_count` 略去末尾的空格，用 `animations={"left": range(0, 4), "right": range(4, 8)}` 按从 0 开始的帧号命名动作，再用 `tag` 或 `set_animation()` 选择。JSON 图集读取 Aseprite 标签和 PixiJS 的 `animations`，也可用这个参数补充。
-- Aseprite 支持图层组和常用混合模式。Tilemap、部分高级混合模式需要先栅格化。不会写回编辑工程。
+- Aseprite 支持图层组、瓦片地图（含翻转）和编辑器的全部 18 种混合模式。引用外部文件的瓦片集需要先嵌入工程。不会写回编辑工程。
 - Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。以 rlottie 的渲染能力为限，暂不支持 dotLottie 高级状态机或主题。
 - Rive 的 `artboard`、`animation`、`animations`、`state_machines` 指定画板和轨道，`set_animation(name)`、`set_state_machine(name)` 可在运行时切换。循环由文件定义。网页使用 `web_asset` 指定站点公开资源的相对路径，默认取本地文件名。Rive 使用 Flutter 原生渲染，没有 Python 离屏 session、逐帧 seek 或离屏导出。
 

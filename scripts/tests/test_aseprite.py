@@ -24,6 +24,24 @@ def cel(pixels, size=(2, 1), *, on=0, at=(0, 0), opacity=255, z=0, packed=False)
     return chunk(0x2005, head + (zlib.compress(pixels) if packed else pixels))
 
 
+def tilemap_layer(tileset=0, **options):
+    plain = layer(group=2, **options)[6:]
+    return chunk(0x2004, plain + struct.pack("<I", tileset))
+
+
+def tileset(tiles, size=(1, 1), *, number=0, flags=6):
+    count = len(tiles) // (size[0] * size[1] * 4)
+    packed = zlib.compress(tiles)
+    head = struct.pack("<IIIHHh14xH", number, flags, count, *size, 1, 1) + b"T"
+    return chunk(0x2023, head + (struct.pack("<I", len(packed)) + packed if flags & 2 else b""))
+
+
+def tilemap(*tiles, size=(2, 1), on=0, at=(0, 0)):
+    head = struct.pack("<HhhBHh5xHH", on, *at, 255, 3, 0, *size)
+    head += struct.pack("<H4I10x", 32, 0x1FFFFFFF, 1 << 31, 1 << 30, 1 << 29)
+    return chunk(0x2005, head + zlib.compress(struct.pack(f"<{len(tiles)}I", *tiles)))
+
+
 def linked(frame, *, on=0, at=(0, 0)):
     return chunk(0x2005, struct.pack("<HhhBHh5xH", on, *at, 255, 1, 0, frame))
 
@@ -118,9 +136,19 @@ async def test_groups_hide_and_fade_their_layers(tmp_path):
         (2, (222, 222, 50)),
         (4, (100, 100, 0)),
         (5, (200, 200, 50)),
+        (6, (255, 255, 0)),
+        (7, (115, 57, 0)),
+        (8, (157, 189, 0)),
+        (9, (190, 135, 0)),
         (10, (100, 100, 50)),
+        (11, (143, 143, 50)),
+        (12, (57, 172, 0)),
+        (13, (179, 104, 29)),
+        (14, (65, 165, 15)),
+        (15, (234, 134, 34)),
         (16, (255, 255, 50)),
         (17, (100, 0, 0)),
+        (18, (255, 128, 0)),
     ],
 )
 async def test_blend_modes(tmp_path, mode, expected):
@@ -139,6 +167,69 @@ async def test_blend_modes(tmp_path, mode, expected):
 async def test_depth_order_and_unsupported_content(tmp_path):
     chunks = [layer("a"), layer("b"), cel(bytes(RED) * 2, z=2), cel(bytes(BLUE) * 2, on=1)]
     assert await pixels(document(tmp_path / "a.ase", 32, chunks)) == [RED, RED]
-    chunks = [layer("a"), layer("b", blend=12), cel(bytes(RED) * 2), cel(bytes(BLUE) * 2, on=1)]
-    with pytest.raises(anim.RenderError, match="blend mode 12"):
+    chunks = [layer("a"), layer("b", blend=19), cel(bytes(RED) * 2), cel(bytes(BLUE) * 2, on=1)]
+    with pytest.raises(anim.RenderError, match="blend mode 19"):
         await pixels(document(tmp_path / "b.ase", 32, chunks))
+
+
+async def test_tilemaps(tmp_path):
+    none = (0, 0, 0, 0)
+    tiles = tileset(bytes(none) + bytes(RED) + bytes(BLUE))
+
+    def picture(*chunks, **options):
+        return pixels(document(tmp_path / "a.ase", 32, *chunks, **options))
+
+    assert await picture([tiles, tilemap_layer(), tilemap(1, 2)]) == [RED, BLUE]
+    # Tile 0 is empty, and so is a tile that the set does not have.
+    assert await picture([tiles, tilemap_layer(), tilemap(0, 2)]) == [none, BLUE]
+    assert await picture([tiles, tilemap_layer(), tilemap(2, 9)]) == [BLUE, none]
+    # The order within a frame does not matter. Cels have a position and can be linked.
+    chunks = [tilemap_layer(), tilemap(1, 2, at=(1, 0)), tiles]
+    assert await picture(chunks) == [none, RED]
+    path = document(tmp_path / "b.ase", 32, chunks, [linked(0)])
+    assert await pixels(path, 0.1) == [[none, RED], [RED, BLUE]]
+    # Early versions of the editor marked empty tiles in another way.
+    old = tileset(bytes(RED) + bytes(BLUE), flags=2)
+    assert await picture([old, tilemap_layer(), tilemap(0, 0xFFFFFFFF)]) == [RED, none]
+
+
+@pytest.mark.parametrize(
+    ("flips", "expected"),
+    [
+        ("", "ABCD"),
+        ("x", "BADC"),
+        ("y", "CDAB"),
+        ("d", "ACBD"),
+        # The diagonal comes first. These two turn the tile by a quarter.
+        ("dx", "CADB"),
+        ("dy", "BDAC"),
+        ("dxy", "DBCA"),
+    ],
+)
+def test_turned_tiles(flips, expected):
+    from flet_anim.aseprite import Reader, Tileset
+
+    colors = {name: (40 * i + 40, 0, 0, 255) for i, name in enumerate("ABCD")}
+    data = b"".join(bytes(colors[name]) for name in "ABCD")
+    tile = Tileset(Reader(tileset(data, (2, 2))[6:]), 32, 0).tile(0, *(f in flips for f in "xyd"))
+    assert tile.tobytes() == b"".join(bytes(colors[name]) for name in expected)
+
+
+async def test_tilemaps_without_their_tiles(tmp_path):
+    for tiles in ([], [tileset(b"", flags=4)]):
+        path = document(tmp_path / "a.ase", 32, [*tiles, tilemap_layer(), tilemap(1, 2)])
+        with pytest.raises(anim.RenderError, match="does not contain the tileset"):
+            await pixels(path)
+    body = tilemap(1, 2, size=(2, 2))
+    path = document(tmp_path / "b.ase", 32, [tileset(bytes(RED)), tilemap_layer(), body])
+    with pytest.raises(anim.RenderError, match="Invalid compressed Aseprite"):
+        await pixels(path)
+
+
+async def test_indexed_tiles(tmp_path):
+    packed = zlib.compress(b"\0\2")
+    head = struct.pack("<IIIHHh14xH", 0, 6, 2, 1, 1, 1, 1) + b"T" + struct.pack("<I", len(packed))
+    tiles = chunk(0x2023, head + packed)
+    colors = palette((9, 9, 9, 255), RED, BLUE)
+    path = document(tmp_path / "a.ase", 8, [colors, tiles, tilemap_layer(), tilemap(1, 0)])
+    assert await pixels(path) == [BLUE, (0, 0, 0, 0)]
