@@ -117,7 +117,8 @@ pixi run --locked web-build --model "models/actor.skel" --animation idle --inclu
 
 ```bash
 pixi run --locked -e web web-test
+pixi run --locked -e web out-of-view-test
 pixi run --locked -e web static-test
 ```
 
-动态检查需要 Lumi 的 4.2 运行时。可用环境变量 `LIVE2D_MODEL` 和 `SPINE_MODEL` 增加两种本地模型。静态检查需要先执行 `web-build`。两项检查都使用临时浏览器上下文，默认尝试已安装的 Chrome、Edge 或 Chromium。`FLET_ANIM_BROWSER` 可以指定 Chromium 系浏览器可执行文件。未安装浏览器时可以运行 `pixi run --locked -e web python -m playwright install chromium`。另可安装 Playwright 的 Firefox 或 WebKit，并分别设置 `FLET_ANIM_ENGINE=firefox` 或 `FLET_ANIM_ENGINE=webkit`。
+动态检查需要 Lumi 的 4.2 运行时。可用环境变量 `LIVE2D_MODEL` 和 `SPINE_MODEL` 增加两种本地模型。静态检查需要先执行 `web-build`。`out-of-view-test` 检查播放器滚出列表、切走标签页或被父容器隐藏后能否恢复，不需要模型。几项检查都使用临时浏览器上下文，默认尝试已安装的 Chrome、Edge 或 Chromium。`FLET_ANIM_BROWSER` 可以指定 Chromium 系浏览器可执行文件。未安装浏览器时可以运行 `pixi run --locked -e web python -m playwright install chromium`。另可安装 Playwright 的 Firefox 或 WebKit，并分别设置 `FLET_ANIM_ENGINE=firefox` 或 `FLET_ANIM_ENGINE=webkit`。

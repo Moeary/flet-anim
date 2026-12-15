@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import signal
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias
 
 from PIL import Image
@@ -34,6 +36,18 @@ def describe(exc: Exception) -> str:
     if type(exc) in (ValueError, RuntimeError) and str(exc):
         return str(exc)
     return f"{type(exc).__name__}: {exc}"
+
+
+def describe_load(exc: Exception, src: str | Path) -> str:
+    """Parsers stumble over damaged files in many ways. Say which model it was."""
+    if type(exc) in (ValueError, RuntimeError, RenderError) or (
+        isinstance(exc, (OSError, ImportError)) and str(exc)
+    ):
+        return f"{type(exc).__name__}: {exc}"
+    return (
+        f"Could not load {Path(src).name}. The model or one of its files is damaged "
+        f"or has an unexpected structure ({type(exc).__name__}: {exc})"
+    )
 
 
 def frame_size(width: int, height: int) -> tuple[int, int]:
@@ -207,13 +221,30 @@ class RenderSession:
         except TimeoutError as exc:
             raise RenderError(f"Renderer timed out after {self.timeout:g}s") from exc
         except (OSError, EOFError, json.JSONDecodeError) as exc:
-            code = self._process.exitcode if self._process else None
-            raise RenderError(
-                f"Renderer stopped (exit {code}). Check the model and graphics driver."
-            ) from exc
+            raise RenderError(await self._describe_exit()) from exc
         if "error" in reply:
             raise RenderError(reply["error"])
         return reply
+
+    async def _describe_exit(self) -> str:
+        proc = self._process
+        if proc is not None:
+            # The pipe closes shortly before the exit code is available.
+            await asyncio.to_thread(proc.join, 1)
+        code = proc.exitcode if proc else None
+        reason = f"exit {code}"
+        if code is not None and code < 0:
+            try:
+                reason = signal.Signals(-code).name
+            except ValueError:
+                pass
+        name = Path(self.options.get("src", "the model")).name
+        if not self.info:
+            return (
+                f"Renderer stopped while loading {name} ({reason}). The model is probably "
+                "damaged or was exported for another version. Otherwise check the graphics driver."
+            )
+        return f"Renderer stopped while playing {name} ({reason}). reload() starts it again."
 
     async def frame(self, delta: float = 0, *commands: Command) -> Frame:
         validate_frame(delta, commands)

@@ -2,11 +2,14 @@
 
 import asyncio
 import multiprocessing as mp
+import os
+import signal
 
 import pytest
 from PIL import Image
 
 import flet_anim as anim
+from flet_anim.core.session import describe_load
 
 
 @pytest.mark.parametrize("kind", ["gif", "spine", "lottie"])
@@ -154,3 +157,29 @@ async def test_cancellation_during_exit_waits_for_teardown(monkeypatch):
         await task
     assert finished.is_set()
     await session.close()
+
+
+def test_damaged_files_are_named_instead_of_raw_parser_errors(tmp_path):
+    for error in (KeyError("skin"), IndexError("index out of range"), AttributeError("get")):
+        text = describe_load(error, tmp_path / "actor.json")
+        assert text.startswith("Could not load actor.json") and type(error).__name__ in text
+    # Messages that already explain the problem stay as they are.
+    assert describe_load(ValueError("No animation"), "a.json") == "ValueError: No animation"
+    assert "missing.png" in describe_load(FileNotFoundError(2, "Not found", "missing.png"), "a")
+
+
+async def test_damaged_animation_reports_its_name(tmp_path):
+    path = tmp_path / "broken.gif"
+    path.write_bytes(anim.sample("gif").read_bytes()[:13017])
+    with pytest.raises(anim.RenderError, match="Could not load broken.gif"):
+        async with anim.Gif(path, width=16, height=16).session():
+            pass
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_renderer_exit_names_the_model_and_the_next_step():
+    async with anim.Spine(anim.sample(), width=32, height=32).session() as session:
+        await session.frame()
+        os.kill(session.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        with pytest.raises(anim.RenderError, match=r"while playing lumi.json \(.*reload\(\)"):
+            await session.frame(0.1)

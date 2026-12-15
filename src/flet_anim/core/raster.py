@@ -15,6 +15,7 @@ from .session import (
     Frame,
     RenderError,
     describe,
+    describe_load,
     finish_cleanup,
     frame_size,
     validate_frame,
@@ -168,6 +169,8 @@ class RasterSession:
         except TimeoutError as exc:
             raise RenderError("Software renderer timed out") from exc
         except Exception as exc:
+            if self._source is None:
+                raise RenderError(describe_load(exc, self.options.get("src", "the model"))) from exc
             raise RenderError(f"{type(exc).__name__}: {exc}") from exc
 
     def _draw(self, delta, commands):

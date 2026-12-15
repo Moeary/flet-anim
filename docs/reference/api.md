@@ -67,7 +67,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | `loop` | True，Live2D 默认 False | 显式动作或帧序列循环。单次播放的 Spine 和帧序列到末尾自动暂停 |
 | `on_ready` | None | 首帧经客户端确认后触发，数据是模型信息 |
 | `on_hit` | None | 点击结果，坐标为物理像素，左上角是原点 |
-| `on_error` | None | 加载或控制指令错误说明 |
+| `on_error` | None | 加载或控制指令错误说明。指令出错不会中断播放 |
 | `on_loop` | None | 有限时间轴一次更新跨过循环时调用一次。状态中的 `loops_crossed` 是本帧跨过的次数。Live2D 只统计 SDK 报告结束并由本库重播的动作 |
 | `on_complete` | None | 非循环的有限时间轴播放结束，返回当帧状态。Live2D 使用动作回调 |
 
@@ -77,7 +77,8 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 - `set_view(zoom=1, x=0, y=0)` 设置缩放和平移。x 正向朝右，y 正向朝上，以半幅为一单位。无参数时回到初始构图。
 - `set_mirrored(enabled=True)` 左右翻转，指针与查询坐标随之换算。也可在构造时传入 `mirrored=True`。
-- `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。
+- `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。播放器不在屏幕上时没有新画面，等待会以 `TimeoutError` 结束，播放器本身不受影响。
+- 播放器滚出列表、所在标签页未选中，或自身、父容器、主窗口被隐藏时，播放会暂停，不触发 `on_error`。重新显示后从原姿势继续。
 - 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
 - `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。

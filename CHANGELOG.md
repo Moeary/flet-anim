@@ -17,7 +17,9 @@
 - Show a Spine model's most complete skin when its default skin is empty, and frame it by its first pose when the setup pose is far away.
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
-- Wait for a covered or slow window to paint a new player instead of failing with an empty TimeoutError.
+- Pause a player that leaves the screen, and resume it from the same pose. A list scrolled on, another tab, a hidden parent or window used to end playback for good after ten seconds.
+- Report a rejected command through `on_error` without ending playback. Values that cannot reach the renderer raise `ValueError` in the calling method. Commands now keep their call order.
+- Name the model in errors about damaged files, and the signal when a native renderer crashes.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.
 - List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
 - Keep JSON action enumeration independent of graphics drivers, textures and motion files. Inspect binary Spine skeletons through the matching native bridge.

@@ -146,6 +146,11 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python scripts/tools/check_egl.py
+      - name: Check that players resume after leaving the screen in a headless browser
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install "flet-web==1.1.4" "playwright>=1.51,<2"
+          python scripts/tools/check_out_of_view.py
       - name: Run tests with the separately installed runtime wheel
         env:
           FLET_SPINE_HOME: ""

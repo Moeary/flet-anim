@@ -51,6 +51,7 @@ playwright = ">=1.51,<2"
 [feature.web.tasks]
 web = "python examples/web.py"
 web-test = "python scripts/tools/check_web.py"
+out-of-view-test = "python scripts/tools/check_out_of_view.py"
 static-test = "python scripts/tools/check_static.py"
 
 [feature.quality.pypi-dependencies]

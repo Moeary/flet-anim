@@ -8,7 +8,7 @@ from contextlib import ExitStack, closing
 from dataclasses import asdict
 from multiprocessing.shared_memory import SharedMemory
 
-from .session import describe
+from .session import describe, describe_load
 
 
 def redirect_native_logs() -> None:
@@ -42,6 +42,8 @@ def _linux_graphics() -> None:
 
 def serve(connection, name: str, module: str, options: dict, width: int, height: int):
     redirect_native_logs()
+    src = options.get("src", "the model")
+    loading = True
 
     # The renderer protocol uses its own connection, never stdout.
     def reply(**data):
@@ -60,6 +62,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                     try:
                         raster._open()
                         reply(info=raster.info)
+                        loading = False
                         while True:
                             message = json.loads(connection.recv_bytes())
                             frame = raster._draw(message["delta"], message["commands"])
@@ -110,6 +113,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                 backend = importlib.import_module(module)
                 with closing(backend.Renderer(width, height, **options)) as renderer:
                     reply(info=renderer.info)
+                    loading = False
                     while True:
                         message = json.loads(connection.recv_bytes())
                         if message is None:
@@ -160,6 +164,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
             return
         except Exception as error:
             try:
-                reply(error=f"{type(error).__name__}: {error}")
+                text = f"{type(error).__name__}: {error}"
+                reply(error=describe_load(error, src) if loading else text)
             except OSError:
                 pass
