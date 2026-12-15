@@ -530,17 +530,19 @@ class FletWindow:
                 # it does not wait for the native geometry patch to finish.
                 if info is not None:
                     win.maximized = win.minimized = False
-                    place, size = (info.x, info.y), (info.width, info.height)
+                    top, height = info.y, info.height
                     # The client skips values that equal the last ones it was
                     # sent, even if AppKit has changed the window since. If it
                     # reported the actual bounds already, nothing would be sent
                     # here and the target below would be skipped as well.
-                    if (win.left, win.top) == place != target:
-                        place = place[0], place[1] + (2 if place[1] + 1 == target[1] else 1)
-                    if (win.width, win.height) == size != expected_size:
-                        size = size[0], size[1] + (2 if size[1] + 1 == expected_size[1] else 1)
-                    win.left, win.top = place
-                    win.width, win.height = size
+                    if (info.x, top) != target and (win.left, win.top) == (info.x, top):
+                        top += 2 if top + 1 == target[1] else 1
+                    if (info.width, height) != expected_size and (
+                        (win.width, win.height) == (info.width, height)
+                    ):
+                        height += 2 if height + 1 == expected_size[1] else 1
+                    win.left, win.top = info.x, top
+                    win.width, win.height = info.width, height
                     page.update()
                     await self._settle()
                 self._set(page, settings)
