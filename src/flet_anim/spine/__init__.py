@@ -262,17 +262,15 @@ class Spine(ModelView):
                     args = [args[1], True]
                 # Start without a crossfade. A new animation resets its track.
                 self._hold(("track", 0))
+                self._hold("queued")
                 self._hold("animation", ("animation", *args[:2], 0.0, *args[3:]))
             case "queue" if args[1]:
                 # A repeating animation at the end of a queue is where it was heading.
-                self._hold(("track", 0))
-                self._hold("animation", ("animation", args[0], True, 0.0))
+                self._hold("queued", ("animation", args[0], True, 0.0))
             case "clear_queue":
-                # Unless the queue already reached it, or another one was set since.
-                held = self._held.get("animation")
-                if held is not None and held[1] in self._state.get("queue", ()):
-                    current = self._state["animation"], self._state["loop"]
-                    self._hold("animation", ("animation", *current, 0.0))
+                queued = self._held.get("queued")
+                if queued is not None and queued[1] != self._state.get("animation"):
+                    self._hold("queued")  # The queue had not reached it yet.
             case "skin" | "bones" | "highlight" | "refit":
                 self._hold(name, command)
             case "physics":
