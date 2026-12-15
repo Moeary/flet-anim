@@ -55,7 +55,33 @@ if await anim.setup_live2d(page, language="zh"):
 
 ## flet build
 
-`flet build` 使用嵌入式 Python，不经过 PyInstaller。Flet 的文档说明它的桌面程序[支持 multiprocessing](https://flet.dev/docs/cookbook/multiprocessing)。FletAnim 还没有在 `flet build` 的产物中验证过，本机运行时也需要自行加入，发布前请在目标系统上实测。手机平台不能启动子进程，Spine 和 Live2D 不可用。
+`flet build` 使用嵌入式 Python，不经过 PyInstaller。Flet 0.86 起的桌面外壳会[识别子进程](https://flet.dev/docs/cookbook/multiprocessing)，播放器可以直接使用。本机编译的 Spine 运行时不会自动带上，应把[运行时 wheel](installation.md) 写进应用的依赖：
+
+```toml
+[project]
+dependencies = [
+  "flet==1.1.4",
+  "flet-anim[spine,lottie] @ file:///path/to/flet_anim-0.8.0-py3-none-any.whl",
+  "flet-anim-spine-runtime @ file:///path/to/flet_anim_spine_runtime-0.8.0-py3-none-macosx_14_0_arm64.whl",
+]
+```
+
+macOS 默认同时构建两种架构，而运行时 wheel 只含一种，需要指定：
+
+```bash
+flet build macos --arch arm64
+```
+
+加入 Live2D 前同样先核对协议。把上节所列文件放进应用目录，例如 `cubism/`，并在创建播放器之前指明位置。用户首次使用时仍要自己同意协议：
+
+```python
+import os
+from pathlib import Path
+
+os.environ["FLET_ANIM_LIVE2D_HOME"] = str(Path(__file__).parent / "cubism")
+```
+
+Flet 1.1.4 在 Apple Silicon 上的构建产物已实测，GIF、Lottie、DragonBones 和 Spine 都能离屏渲染，Live2D 用构建产物之外的运行时目录也已通过。产物的窗口画面和放在应用目录内的 Live2D 尚未实测。Windows 和 Linux 的 `flet build` 产物还没有验证，发布前请在目标系统上实测。手机平台不能启动子进程，Spine 和 Live2D 不可用。
 
 ## 验证
 
