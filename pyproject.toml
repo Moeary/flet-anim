@@ -27,8 +27,8 @@ classifiers = [
 dependencies = ["flet>=1.1.4,<2", "Pillow>=11"]
 
 [project.optional-dependencies]
-live2d = ["glfw>=2.8,<3; sys_platform != 'darwin'", "PyOpenGL>=3.1.9,<4", "numpy>=1.26"]
-spine = ["glfw>=2.8,<3; sys_platform != 'darwin'", "PyOpenGL>=3.1.9,<4", "numpy>=1.26"]
+live2d = ["glfw>=2.8,<3; sys_platform != 'darwin'", "PyOpenGL>=3.1.9,<5", "numpy>=1.26"]
+spine = ["glfw>=2.8,<3; sys_platform != 'darwin'", "PyOpenGL>=3.1.9,<5", "numpy>=1.26"]
 lottie = ["rlottie-python>=1.3.8,<2"]
 rive = ["flet-rive==1.1.4"]
 all = ["flet-anim[live2d,spine,lottie,rive]"]

@@ -28,6 +28,7 @@
 - Escape model names that a console cannot display, such as symbols on Chinese Windows, instead of stopping `inspect --tree`.
 - End `python -m flet_anim inspect` with a short message instead of a traceback when a file cannot be loaded.
 - Support PyInstaller and `flet pack` with bundled hooks. Every player in a packaged application used to open the whole application again, without end.
+- Allow PyOpenGL 4.
 - Free the frame memory of players that are still open when an application exits. Python used to warn about leaked objects.
 - Prevent Linux renderers from starting an application built with `flet build` while they look for GLFW.
 - Support Flet's declarative components. Players and their controls used to fail with "Frozen controls cannot be updated", and one created by every render left its predecessor's renderer running. Use `ft.use_memo` to keep a player across renders.
