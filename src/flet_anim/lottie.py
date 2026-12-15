@@ -107,7 +107,10 @@ def _document(path, animation):
             content = f.read(_LIMIT + 1)
     if len(content) > _LIMIT:
         raise ValueError("Lottie JSON exceeds 32 MiB")
-    return json.loads(content)
+    try:
+        return json.loads(content)
+    except ValueError:
+        raise ValueError("The file does not contain Lottie JSON") from None
 
 
 class LottieSource(Timeline):

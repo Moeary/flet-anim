@@ -21,6 +21,7 @@ from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 import flet as ft
 from PIL import Image
 
+from ._paths import local_path
 from ._standalone import Standalone, fresh_key
 from ._threads import in_thread
 from .session import (
@@ -212,7 +213,7 @@ class AnimationView(Standalone, ft.Container):
         self._web_format = web_format
         self._logical = width, height
         self._module = module
-        self._options = dict(options, src=str(Path(src).expanduser().resolve()))
+        self._options = dict(options, src=str(local_path(src).resolve()))
         if mirrored:
             self._options["mirrored"] = True
         self._listeners: dict[str, dict[object, Callback[Any]]] = {}
@@ -875,7 +876,7 @@ class AnimationView(Standalone, ft.Container):
         self._take_commands()
         self._held = {}
         if src is not None:
-            self._options["src"] = str(Path(src).expanduser().resolve())
+            self._options["src"] = str(local_path(src).resolve())
         if self.mounted:
             self._start()
 

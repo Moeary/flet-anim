@@ -7,6 +7,7 @@ from pathlib import Path
 import flet as ft
 from PIL import Image
 
+from .core._paths import local_path
 from .core._standalone import Standalone
 
 
@@ -66,7 +67,7 @@ class Rive(Standalone, ft.Container):
 
     @staticmethod
     def _path(src: str | Path) -> str:
-        path = Path(src).expanduser()
+        path = local_path(src)
         with path.open("rb") as f:
             if f.read(4) != b"RIVE":
                 raise ValueError("Expected a Rive binary (.riv)")

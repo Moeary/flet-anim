@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from .core._paths import local_path
 from .core.raster import RasterView, Timeline, rate, tag_frames
 
 IMAGE_TYPES = {".png", ".apng", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tga", ".tiff", ".tif"}
@@ -256,7 +257,7 @@ class ImageSequence(RasterView):
         if isinstance(src, (list, tuple)):
             if not src:
                 raise ValueError("A sequence cannot be empty")
-            files = [str(Path(f).expanduser().resolve()) for f in src]
+            files = [str(local_path(f).resolve()) for f in src]
             src = Path(files[0]).parent
         super().__init__(
             src,
@@ -272,7 +273,7 @@ class ImageSequence(RasterView):
         if isinstance(src, (list, tuple)):
             if not src:
                 raise ValueError("A sequence cannot be empty")
-            files = [str(Path(f).expanduser().resolve()) for f in src]
+            files = [str(local_path(f).resolve()) for f in src]
             self._options["files"] = files
             super().reload(Path(files[0]).parent)
         else:
