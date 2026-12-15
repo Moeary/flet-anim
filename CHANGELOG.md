@@ -32,6 +32,7 @@
 - Continue playback when an event handler awaits a cancelled task, and log where a failing handler went wrong.
 - DragonBones: follow the official runtime where files leave out default values. Slots showed the wrong picture after a key without a value, color keys after a default one were ignored, and pivots, skews and the last key of a timeline were misread.
 - DragonBones: support nested armatures, shared meshes, chained curves, bone inheritance flags, IK keys, opacity, blend modes, scaled and multiple atlases and default actions. A skin takes what it leaves out from the default skin.
+- DragonBones: draw meshes two to four times faster.
 - Name the control in the error about an unknown argument, such as `Gif()` instead of `Container.__init__()`.
 - Show image frames that claim 10 ms or less for 100 ms, like browsers do. Many GIF files played ten times too fast.
 - Keep one scale for sequences and sprite sheets whose frames differ in size. Smaller frames used to grow to the full size.

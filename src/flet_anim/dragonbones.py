@@ -206,32 +206,32 @@ def _attach(parent, flipped, parts, bone):
     return *result[:4], *origin
 
 
-def _blit(target, image, transform, triangle=None):
-    inv = _inverse(transform)
-    if inv is None:
-        return
-    if not triangle:
-        w, h = image.size
-        points = [_point(transform, x, y) for x, y in ((0, 0), (0, h), (w, 0), (w, h))]
-    else:
-        points = triangle
-    x = max(0, math.floor(min(a for a, _ in points)))
-    y = max(0, math.floor(min(b for _, b in points)))
-    w = min(target.width, math.ceil(max(a for a, _ in points))) - x
-    h = min(target.height, math.ceil(max(b for _, b in points))) - y
-    if w <= 0 or h <= 0:
-        return
-    a, b, c, d, _, _ = inv
-    px, py = _point(inv, x, y)
-    region = image.transform(
-        (w, h), Image.Transform.AFFINE, (a, c, px, b, d, py), resample=Image.Resampling.BILINEAR
+def _covered(points, size):
+    """The pixel rectangle around some points, inside an image of a size. None if empty."""
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    left, top = max(0, math.floor(min(xs))), max(0, math.floor(min(ys)))
+    right, bottom = min(size[0], math.ceil(max(xs))), min(size[1], math.ceil(max(ys)))
+    return (left, top, right, bottom) if left < right and top < bottom else None
+
+
+def _cut(image, inverse, box):
+    """The part of a transformed image that covers a rectangle of the target."""
+    a, b, c, d, _, _ = inverse
+    x, y = _point(inverse, box[0], box[1])
+    return image.transform(
+        (box[2] - box[0], box[3] - box[1]),
+        Image.Transform.AFFINE,
+        (a, c, x, b, d, y),
+        resample=Image.Resampling.BILINEAR,
     )
-    if triangle:
-        mask = Image.new("L", (w, h))
-        ImageDraw.Draw(mask).polygon([(a - x, b - y) for a, b in triangle], 255)
-        target.paste(region, (x, y), mask)
-    else:
-        target.alpha_composite(region, (x, y))
+
+
+def _blit(target, image, transform):
+    w, h = image.size
+    corners = [_point(transform, x, y) for x, y in ((0, 0), (0, h), (w, 0), (w, h))]
+    inverse, box = _inverse(transform), _covered(corners, target.size)
+    if inverse and box:
+        target.alpha_composite(_cut(image, inverse, box), box[:2])
 
 
 def _tint(channel, multiplier, offset):
@@ -265,15 +265,36 @@ def _mesh(target, part, display, bones, bone_names, matrix, projection):
         else:
             px, py = _point(matrix, x, y)
         points.append(_point(projection, px, py))
-    layer = Image.new("RGBA", target.size)
+    bounds = _covered(points, target.size) if points else None
+    if not bounds:
+        return
+    # Triangles in a row that share one transform, such as an undeformed mesh, are one cut.
+    groups: list[tuple[tuple[float, ...], list]] = []
     triangles = display["triangles"]
     for i in range(0, len(triangles), 3):
-        indices = triangles[i : i + 3]
-        tri = [points[k] for k in indices]
-        src = _inverse(_basis([(uv[k][0] * part.width, uv[k][1] * part.height) for k in indices]))
-        if src:
-            _blit(layer, part, _product(_basis(tri), src), tri)
-    target.alpha_composite(layer)
+        corners = triangles[i : i + 3]
+        area = [points[k] for k in corners]
+        texture = [(uv[k][0] * part.width, uv[k][1] * part.height) for k in corners]
+        if groups and all(
+            math.dist(_point(groups[-1][0], *at), source) < 0.01
+            for at, source in zip(area, texture, strict=True)
+        ):
+            groups[-1][1].append(area)
+        elif inverse := _inverse(_basis(area)):
+            groups.append((_product(_basis(texture), inverse), [area]))
+    part = part.convert("RGBa")
+    left, top = bounds[:2]
+    layer = Image.new("RGBa", (bounds[2] - left, bounds[3] - top))
+    for inverse, areas in groups:
+        box = _covered([point for area in areas for point in area], target.size)
+        if not box:
+            continue
+        mask = Image.new("L", (box[2] - box[0], box[3] - box[1]))
+        draw = ImageDraw.Draw(mask)
+        for area in areas:
+            draw.polygon([(x - box[0], y - box[1]) for x, y in area], 255)
+        layer.paste(_cut(part, inverse, box), (box[0] - left, box[1] - top), mask)
+    target.alpha_composite(layer.convert("RGBA"), (left, top))
 
 
 def _atlases(path, atlas):
