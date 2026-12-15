@@ -55,7 +55,7 @@ def main():
         shutil.copy2(ROOT / "examples" / name, source / name)
     (source / "assets").mkdir(exist_ok=True)
     shutil.copy2(ROOT / "examples/icon.png", source / "assets/icon.png")
-    for name in ("desktop_smoke.py", "check_pet.py"):
+    for name in ("desktop_smoke.py", "check_pet.py", "run_example.py"):
         shutil.copy2(ROOT / "scripts/tools" / name, source / name)
     (source / "main.py").write_text(
         """import os

@@ -48,6 +48,26 @@ async def test_covered_window_is_awaited_with_the_same_image(stage):
     stage.player.update.assert_not_called()
 
 
+async def test_hidden_window_is_awaited_without_a_retry(stage):
+    stage.page.window.visible = False
+    stage.outcomes += [TimeoutError(), None]
+    task = asyncio.create_task(stage.player._present(FRAME))
+    await asyncio.sleep(0.3)
+    assert not task.done() and len(stage.uploads) == 1
+    stage.page.window.visible = True
+    await asyncio.wait_for(task, 2)
+    assert stage.uploads[0] is stage.uploads[1]
+
+    # A player that was removed in the meantime stops waiting.
+    stage.page.window.visible = False
+    stage.outcomes += [TimeoutError()]
+    task = asyncio.create_task(stage.player._present(FRAME))
+    await asyncio.sleep(0.05)
+    stage.player._generation += 1
+    await asyncio.wait_for(task, 2)
+    assert len(stage.uploads) == 3
+
+
 async def test_visible_window_gets_one_new_image(stage):
     stage.outcomes += [TimeoutError(), None]
     await stage.player._present(FRAME)
@@ -58,7 +78,7 @@ async def test_visible_window_gets_one_new_image(stage):
 
 async def test_persistent_failure_is_reported_with_the_window_state(stage):
     stage.outcomes += [TimeoutError(), TimeoutError()]
-    with pytest.raises(TimeoutError, match="did not display.*visible: True"):
+    with pytest.raises(TimeoutError, match="did not display.*minimized: False"):
         await stage.player._present(FRAME)
     assert len(stage.uploads) == 2
 

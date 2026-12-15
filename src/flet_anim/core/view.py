@@ -769,8 +769,8 @@ class AnimationView(ft.Container):
     async def _present_local(self, frame: Frame) -> None:
         """Upload a frame, allowing for a window that has not painted its new control.
 
-        The client opens the image channel while it builds the control. macOS stops
-        painting a covered window, so that can take until the user uncovers it.
+        The client opens the image channel while it builds the control. A hidden or
+        covered window does not paint, so that can take until the user shows it.
         """
         generation, retried = self._generation, False
         while True:
@@ -789,11 +789,16 @@ class AnimationView(ft.Container):
                     await page.wait_until_visible()
                     if generation != self._generation:
                         return
+                elif page.window.visible is False:
+                    # A hidden window leaves app_visible unchanged, like a minimized one.
+                    while page.window.visible is False:
+                        await asyncio.sleep(0.15)
+                        if generation != self._generation:
+                            return
                 elif retried:
                     raise TimeoutError(
                         "The Flet window did not display the player. "
-                        f"Window visible: {page.window.visible}, "
-                        f"minimized: {page.window.minimized}"
+                        f"Window minimized: {page.window.minimized}"
                     ) from exc
                 else:
                     log.warning("The Flet window did not open the image channel. Trying again.")

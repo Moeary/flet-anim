@@ -105,6 +105,7 @@ def verify_studio_payload(output: Path) -> None:
         "examples/gallery_check.py",
         "scripts/tools/check_pet.py",
         "scripts/tools/desktop_smoke.py",
+        "scripts/tools/run_example.py",
     ):
         if (output / "app" / Path(origin).name).read_bytes() != (ROOT / origin).read_bytes():
             raise RuntimeError(
