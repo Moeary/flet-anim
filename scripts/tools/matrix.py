@@ -14,7 +14,7 @@ def main():
     # Avoid inheriting a parent's Python search path while changing environments.
     env.pop("PYTHONPATH", None)
     failed = []
-    for name in ("py311", "py312", "default", "py314", "lite", "minimum"):
+    for name in ("py311", "py312", "default", "py314", "py315", "lite", "minimum"):
         full = name not in ("lite", "minimum")
         test_env = dict(env, REQUIRE_SPINE="1") if full else env
         cmd = ["pixi", "run", "--locked", "-e", name, "python"]

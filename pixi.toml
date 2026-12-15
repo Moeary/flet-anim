@@ -73,11 +73,15 @@ python = "3.13.*"
 [feature.py314.dependencies]
 python = "3.14.*"
 
+[feature.py315.dependencies]
+python = "3.15.*"
+
 [environments]
 default = ["py313", "models", "desktop"]
 py311 = ["py311", "models"]
 py312 = ["py312", "models"]
 py314 = ["py314", "models"]
+py315 = ["py315", "models"]
 lite = ["py313", "lite"]
 minimum = ["py311", "lite", "minimum"]
 quality = ["py313", "models", "quality"]
