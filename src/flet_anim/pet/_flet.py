@@ -159,6 +159,12 @@ class FletWindow:
             win.focused = False
             win.prevent_close = True
             win.on_event = self._event
+            if sys.platform == "darwin":
+                # The client applies the size before the title bar of the same
+                # update, and AppKit then takes the height of that bar off the
+                # window. Finish the style before the geometry.
+                page.update()
+                await self._settle()
             # Give Flutter a correctly sized image from the first layout.
             self._set(page, self._options)
             page.add(
@@ -174,7 +180,7 @@ class FletWindow:
                 )
             )
             await win.wait_until_ready_to_show()
-            if sys.platform != "linux":
+            if sys.platform == "win32":
                 # An unchanged size on some clients produces no resize event.
                 with suppress(TimeoutError):
                     await asyncio.wait_for(self._placed.wait(), timeout=0.75)
@@ -197,7 +203,7 @@ class FletWindow:
                 self._ready.set_exception(exc)
 
     async def _settle(self, quiet: float = 0.3, limit: float = 3) -> None:
-        """Wait until the client has reported every move of the hidden window.
+        """Wait until the client has reported every change of the window.
 
         For each native event the client queries its window in several steps and
         then applies the result to the Flet control. If the window is shown in
@@ -496,9 +502,23 @@ class FletWindow:
                         and (info.width, info.height) == expected_size
                     ):
                         if not startup or previous_match == info.number:
-                            self._window_number = info.number
+                            reported = win.left, win.top, win.width, win.height
                             win.left, win.top = target
                             win.width, win.height = expected_size
+                            if reported != (*target, *expected_size):
+                                # The client would apply its outdated report
+                                # together with the next change of the window.
+                                page.update()
+                            if startup:
+                                await self._settle()
+                                info = await self._read_mac_window(settings)
+                                if info is None or (
+                                    (info.number, info.x, info.y, info.width, info.height)
+                                    != (previous_match, *target, *expected_size)
+                                ):
+                                    previous_match = None
+                                    continue
+                            self._window_number = info.number
                             return settings
                         previous_match = info.number
                     else:
@@ -510,10 +530,19 @@ class FletWindow:
                 # it does not wait for the native geometry patch to finish.
                 if info is not None:
                     win.maximized = win.minimized = False
-                    win.left, win.top = info.x, info.y
-                    win.width, win.height = info.width, info.height
+                    place, size = (info.x, info.y), (info.width, info.height)
+                    # The client skips values that equal the last ones it was
+                    # sent, even if AppKit has changed the window since. If it
+                    # reported the actual bounds already, nothing would be sent
+                    # here and the target below would be skipped as well.
+                    if (win.left, win.top) == place != target:
+                        place = place[0], place[1] + (2 if place[1] + 1 == target[1] else 1)
+                    if (win.width, win.height) == size != expected_size:
+                        size = size[0], size[1] + (2 if size[1] + 1 == expected_size[1] else 1)
+                    win.left, win.top = place
+                    win.width, win.height = size
                     page.update()
-                    await asyncio.sleep(0.05)
+                    await self._settle()
                 self._set(page, settings)
                 win.opacity = settings.opacity if settings.visible else 0
                 win.visible = True

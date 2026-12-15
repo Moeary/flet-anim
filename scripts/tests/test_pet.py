@@ -875,7 +875,7 @@ async def test_macos_companion_can_stream_without_window_show_event(monkeypatch)
     for _ in range(3):
         await surface.draw(frame)
     assert not surface._mapped.is_set()
-    assert updates[0] == (False, 0.4) and set(updates[1:]) == {(True, 0.4)}
+    assert updates[:2] == [(False, 0.4)] * 2 and set(updates[2:]) == {(True, 0.4)}
     win.wait_until_ready_to_show.assert_awaited_once()
     assert stream.await_count == 3
     await surface.apply(replace(surface._options, visible=False))
