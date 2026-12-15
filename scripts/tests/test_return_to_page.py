@@ -96,6 +96,45 @@ async def test_changes_around_leaving(tmp_path, family, open_stage):
 
 
 @pytest.mark.parametrize("family", FAMILIES[-1:])
+async def test_unknown_pointer_bone_does_not_stop_the_next_renderer(tmp_path, family, open_stage):
+    stage = await open_stage(spine(tmp_path, family))
+    player = stage.player
+    stage.show()
+    await player.flush(timeout=20)
+    player.follow_pointer("nope")
+    await player.flush(timeout=20)
+    assert stage.errors == ["Unknown bone: nope"]
+    assert (await leave_and_return(stage)).state["follow"] is None
+    player.follow_pointer("left")
+    await player.flush(timeout=20)
+    assert (await leave_and_return(stage)).state["follow"] == "left"
+    assert len(stage.errors) == 1
+
+
+def test_names_are_checked_where_they_are_passed(tmp_path):
+    actor = spine(tmp_path, "4.2")
+    live = anim.Live2D(tmp_path / "hero.model3.json")
+    for call in (
+        lambda: actor.set_animation(None),
+        lambda: actor.queue_animation(""),
+        lambda: actor.set_overlay(1, 3),
+        lambda: actor.set_attachment(None, "alt"),
+        lambda: actor.set_bone(["left"], x=1),
+        lambda: actor.move_bone(None, 1, 1),
+        lambda: actor.set_slot_visible(0, False),
+        lambda: live.set_part_visible(None, False),
+        lambda: live.set_part_color("", "#ff0000"),
+        lambda: live.play_motion(None),
+        lambda: live.play_motion("Tap", "1"),
+    ):
+        with pytest.raises(ValueError, match="name"):
+            call()
+    assert not actor._changes() and not live._changes()
+    actor.set_overlay(1, None)
+    live.play_motion("", 0)  # Cubism exports may leave the group name empty.
+
+
+@pytest.mark.parametrize("family", FAMILIES[-1:])
 async def test_returns_to_the_repeating_animation(tmp_path, family, open_stage):
     stage = await open_stage(spine(tmp_path, family))
     player = stage.player

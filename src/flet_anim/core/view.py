@@ -167,6 +167,8 @@ class AnimationView(ft.Container):
 
     # Lasting commands without a creation option of their own. Copies keep them too.
     _LOOK: frozenset[str] = frozenset()
+    # Positions of names in the arguments of a command, and whether None is allowed.
+    _NAMES: dict[str, tuple[tuple[int, bool], ...]] = {"animation": ((0, True),)}
 
     def __init__(
         self,
@@ -474,10 +476,23 @@ class AnimationView(ft.Container):
 
     def _send(self, name, *args, key=None):
         # A bad value must fail in the caller, not end playback on the next frame.
-        validate_command((name, *args))
+        self._check((name, *args))
         with self._guard:
             self._enqueue((name, *args), key)
         self._wake()
+
+    def _check(self, command: Command) -> None:
+        validate_command(command)
+        for index, optional in self._NAMES.get(command[0], ()):
+            value = command[index + 1] if len(command) > index + 1 else None
+            if value is None and optional:
+                continue
+            if not isinstance(value, str) or not value:
+                allowed = "a non-empty name or None" if optional else "a non-empty name"
+                raise ValueError(f"{command[0]} expects {allowed}, not {value!r}")
+
+    def _refuse(self, command: Command, state: dict[str, Any]) -> None:
+        """The renderer rejected a command. Forget what was noted about it."""
 
     def _enqueue(self, command, key=None):
         if key is None:
@@ -504,7 +519,7 @@ class AnimationView(ft.Container):
 
     def _adopt(self, commands: Iterable[Command]) -> None:
         for command in commands:
-            validate_command(command)
+            self._check(command)
             if command[0] not in self._LOOK:
                 raise ValueError(f"Unsupported change: {command[0]}")
             self._remember(self._held, command)
@@ -980,6 +995,8 @@ class AnimationView(ft.Container):
                         for index, command in enumerate(commands):
                             if index not in rejected:
                                 self._remember(self._held, command)
+                            else:
+                                self._refuse(command, frame.state)
                     self._state = frame.state
                     if commands and not any(name == "error" for name, _ in frame.events):
                         self._error = None

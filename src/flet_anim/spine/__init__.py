@@ -94,6 +94,18 @@ class Spine(ModelView):
         ("attachment", "tint", "bone", "constraint", "slot", "bone_visible")
         + ("mix", "overlay", "track")
     )
+    _NAMES = {
+        **dict.fromkeys(
+            ("animation", "queue", "bone", "move_bone", "constraint", "slot", "bone_visible"),
+            ((0, False),),
+        ),
+        "one_shot": ((0, False), (1, True)),
+        "attachment": ((0, False), (1, True)),
+        "mix": ((0, True), (1, True)),
+        "tint": ((0, True),),
+        "overlay": ((1, True),),
+        "bones": ((1, True),),
+    }
 
     def clone(self, **overrides: Any) -> Self:
         """New, unmounted player with the same source and present look, no callbacks."""
@@ -414,6 +426,11 @@ class Spine(ModelView):
             self._commands.pop("drag", None)
         self._pointers(tracking=bone is not None)
         self._send("follow", bone, key="follow")
+
+    def _refuse(self, command: Command, state: dict[str, Any]) -> None:
+        if command[0] == "follow":
+            # An unknown bone in the creation options would stop the next renderer.
+            self._options["follow"] = state.get("follow")
 
     def set_constraint(
         self,

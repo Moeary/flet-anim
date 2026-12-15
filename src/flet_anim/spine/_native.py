@@ -413,13 +413,12 @@ class Skeleton:
                 f"runtime wheel or rebuild with python -m flet_anim build-spine {self.family}."
             )
 
-    def _control(self, success):
+    def _control(self, success, name=None):
         # Invalid edits leave the skeleton untouched. Report them as command
         # errors, which do not end playback.
         if not success:
-            raise ValueError(
-                self.lib.fs_error(self.handle).decode(errors="replace") or "Invalid Spine command"
-            )
+            message = self.lib.fs_error(self.handle).decode(errors="replace")
+            raise ValueError((message or "Invalid Spine command") + (f": {name}" if name else ""))
 
     def drain_events(self):
         if not self.can_control:
@@ -459,12 +458,17 @@ class Skeleton:
         mask = sum(1 << i for i, key in enumerate(BONE_FIELDS) if key in values)
         data = (F * 7)(*(values.get(key, 0) for key in BONE_FIELDS))
         self._control(
-            self.lib.fs_bone_set(self.handle, name.encode(), mask, BONE_MODES.index(mode), data)
+            self.lib.fs_bone_set(self.handle, name.encode(), mask, BONE_MODES.index(mode), data),
+            name,
         )
 
     def attach(self, slot, name, *, clear=False):
         value = None if clear else (name or "").encode()
-        self._control(self.lib.fs_attach(self.handle, slot.encode(), value))
+        # The message tells a missing slot from a missing attachment.
+        known = slot in self.slots
+        self._control(
+            self.lib.fs_attach(self.handle, slot.encode(), value), name if known else slot
+        )
 
     def tint(self, slot, light, dark):
         values = None
@@ -473,7 +477,8 @@ class Skeleton:
         self._control(
             self.lib.fs_tint(
                 self.handle, None if slot is None else slot.encode(), values, dark is not None
-            )
+            ),
+            slot,
         )
 
     def compose_skin(self, names):

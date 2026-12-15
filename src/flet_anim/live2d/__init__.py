@@ -132,6 +132,10 @@ class Live2D(ModelView):
         )
 
     _LOOK = frozenset(("parameter", "offset", "part", "part_visible", "tint", "color"))
+    _NAMES = {
+        **dict.fromkeys(("parameter", "offset", "part", "part_visible"), ((0, False),)),
+        "color": ((1, False),),
+    }
 
     def clone(self, **overrides: Any) -> Self:
         """New, unmounted player with the same source and present look, no callbacks."""
@@ -240,6 +244,8 @@ class Live2D(ModelView):
         self, group: str, index: int = 0, *, loop: bool = False, priority: Priority = "force"
     ) -> None:
         """Start a motion. Idle and normal requests never interrupt an equal or higher one."""
+        if not isinstance(group, str) or type(index) is not int or index < 0:
+            raise ValueError("Motions use a group name and an index from zero")
         self._send("motion", group, index, loop, *_priority(priority))
 
     def play_random(

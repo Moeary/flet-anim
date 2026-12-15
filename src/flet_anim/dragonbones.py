@@ -494,6 +494,7 @@ class DragonBones(RasterView):
         )
 
     _LOOK = frozenset(("slot",))
+    _NAMES = {"animation": ((0, True),), "slot": ((0, False),)}
 
     def _remember(self, held: Held, command: Command) -> None:
         super()._remember(held, command)
