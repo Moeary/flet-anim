@@ -6,10 +6,15 @@ import os
 import sys
 import time
 import traceback
+from pathlib import Path
 
 import flet as ft
 
 from flet_anim import Live2D, Spine, run_desktop, sample
+
+# Isolated runs (python -I) leave this directory out of the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_example import show_window  # noqa: E402
 
 success = False
 
@@ -37,9 +42,8 @@ async def main(page: ft.Page):
     page.window.opacity = 0
     page.update()
     await asyncio.sleep(0.3)
-    page.window.visible = True
-    page.update()
     try:
+        await show_window(page)
         ready = []
         errors = []
         model = Spine(
