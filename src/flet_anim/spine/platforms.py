@@ -2,10 +2,51 @@
 
 import os
 import platform
+import shutil
 import struct
+import subprocess
 import sys
 import sysconfig
+import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+_COMPILERS = {
+    "darwin": "Run xcode-select --install for a compiler.",
+    "win32": "Install the C++ build tools of Visual Studio, or MinGW-w64.",
+}
+
+
+def _compiler() -> str:
+    return _COMPILERS.get(sys.platform, "Install g++ and make with your package manager.")
+
+
+def require_cmake() -> None:
+    """Ask for the tools before a long download."""
+    if not shutil.which("cmake"):
+        raise RuntimeError(f"CMake is missing. Install it with pip install cmake. {_compiler()}")
+
+
+@contextmanager
+def build_errors(name: str) -> Iterator[None]:
+    """End a build command with a message that helps instead of a traceback."""
+    try:
+        yield
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(
+            f"Could not compile the {name} bridge. CMake explains the reason above. "
+            f"Without a C++ compiler: {_compiler()}"
+        ) from exc
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit(f"Could not build the {name} runtime: {exc}") from exc
+
+
+def open_archive(path: Path) -> zipfile.ZipFile:
+    try:
+        return zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise ValueError(f"{path} is damaged or not a ZIP file") from None
 
 
 def architecture(machine=None):

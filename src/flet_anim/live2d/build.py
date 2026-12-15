@@ -15,11 +15,17 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
-from ..spine.platforms import architecture, check_library, deployment_target
+from ..spine.platforms import (
+    architecture,
+    build_errors,
+    check_library,
+    deployment_target,
+    open_archive,
+    require_cmake,
+)
 from . import license
 from .runtime import ABI, CORE, LIBRARY, runtime_home
 
@@ -39,7 +45,7 @@ def _digest(path: Path) -> str:
 def fetch(url: str, target: Path, offline: bool, expected: str | None = None) -> Path:
     if not target.is_file():
         if offline:
-            raise FileNotFoundError(target)
+            raise FileNotFoundError(f"{target} has not been downloaded yet")
         target.parent.mkdir(parents=True, exist_ok=True)
         print(f"Downloading {url}", flush=True)
         with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -50,7 +56,7 @@ def fetch(url: str, target: Path, offline: bool, expected: str | None = None) ->
                 raise ValueError(f"Unexpected SHA256 for {url}")
             part.replace(target)
     elif expected and _digest(target) != expected:
-        raise ValueError(f"Unexpected SHA256 for {target}")
+        raise ValueError(f"{target} is damaged. Delete it and try again")
     return target
 
 
@@ -58,7 +64,7 @@ def unpack(
     archive: Path, root: Path, select: Callable[[tuple[str, ...]], tuple[str, ...] | None]
 ) -> None:
     """Extract the members for which select returns a relative target path."""
-    with zipfile.ZipFile(archive) as source:
+    with open_archive(archive) as source:
         for member in source.infolist():
             parts = None if member.is_dir() else select(PurePosixPath(member.filename).parts)
             if not parts:
@@ -104,7 +110,10 @@ def find_core(sdk: Path) -> Path:
             if "csmGetRenderOrders" not in header.read_text(encoding="utf-8-sig"):
                 raise ValueError(f"Cubism SDK for Native 5-r.5 or newer is required: {SDK_PAGE}")
             return folder
-    raise ValueError(f"No Core/include/Live2DCubismCore.h in {sdk}")
+    raise ValueError(
+        f"No Core/include/Live2DCubismCore.h in {sdk}. Pass the Cubism SDK for Native "
+        f"from {SDK_PAGE}, as a ZIP or extracted"
+    )
 
 
 def core_binary(core: Path, system: str = sys.platform, machine: str | None = None) -> Path:
@@ -162,6 +171,9 @@ def _install(files: dict[Path, Path]) -> None:
 
 def build(sdk: Path, cache: Path, offline: bool, jobs: int) -> Path:
     home = runtime_home()
+    if not sdk.exists():
+        raise FileNotFoundError(f"There is no Cubism SDK at {sdk.absolute()}")
+    require_cmake()
     archive = fetch(FRAMEWORK_URL, cache / f"{FRAMEWORK}.zip", offline, FRAMEWORK_SHA256)
     with tempfile.TemporaryDirectory(prefix="flet-live2d-") as tmp:
         root = Path(tmp).resolve()
@@ -170,6 +182,7 @@ def build(sdk: Path, cache: Path, offline: bool, jobs: int) -> Path:
         if sdk.is_file():
             unpack(sdk, root / "core", _core_member)
             source = f"{sdk.name} SHA256 {_digest(sdk)}"
+            (root / "core").mkdir(exist_ok=True)
             core = find_core(root / "core")
         else:
             core = find_core(sdk.resolve(strict=True))
@@ -238,7 +251,9 @@ def main(argv=None):
                 f"Could not get the Cubism SDK automatically: {exc}\n"
                 f"Download it in a browser from {SDK_PAGE} and pass the ZIP with --sdk"
             ) from exc
-    print("Live2D runtime installed at", build(Path(sdk), args.cache, args.offline, args.jobs))
+    with build_errors("Live2D"):
+        home = build(Path(sdk).expanduser(), args.cache, args.offline, args.jobs)
+        print("Live2D runtime installed at", home)
 
 
 if __name__ == "__main__":

@@ -8,10 +8,16 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-import zipfile
 from pathlib import Path, PurePosixPath
 
-from .platforms import architecture, check_library, deployment_target
+from .platforms import (
+    architecture,
+    build_errors,
+    check_library,
+    deployment_target,
+    open_archive,
+    require_cmake,
+)
 from .runtime import ABI, LIBRARY, PINS, runtime_home
 
 
@@ -25,7 +31,7 @@ def fetch(family: str, cache: Path, offline: bool) -> Path:
     archive = cache / f"{commit}.zip"
     if not archive.is_file():
         if offline:
-            raise FileNotFoundError(archive)
+            raise FileNotFoundError(f"{archive} has not been downloaded yet")
         cache.mkdir(parents=True, exist_ok=True)
         url = f"https://codeload.github.com/EsotericSoftware/spine-runtimes/zip/{commit}"
         print(f"Downloading {url}", flush=True)
@@ -37,13 +43,13 @@ def fetch(family: str, cache: Path, offline: bool) -> Path:
                 raise ValueError(f"Unexpected SHA256 for {url}")
             part.replace(archive)
     elif _digest(archive) != expected:
-        raise ValueError(f"Unexpected SHA256 for {archive}")
+        raise ValueError(f"{archive} is damaged. Delete it and try again")
     return archive
 
 
 def unpack(archive: Path, root: Path) -> None:
     """Only materialize the runtime source and its notice, never sample assets."""
-    with zipfile.ZipFile(archive) as z:
+    with open_archive(archive) as z:
         for member in z.infolist():
             if member.is_dir():
                 continue
@@ -67,6 +73,7 @@ def unpack(archive: Path, root: Path) -> None:
 
 def build(family: str, cache: Path, offline: bool, jobs: int) -> Path:
     dest = runtime_home() / f"abi{ABI}" / family
+    require_cmake()
     archive = fetch(family, cache, offline)
     native = Path(__file__).resolve().parent / "native"
     dest.mkdir(parents=True, exist_ok=True)
@@ -124,7 +131,7 @@ def build(family: str, cache: Path, offline: bool, jobs: int) -> Path:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="flet_anim build-spine", description=__doc__)
     parser.add_argument("family", choices=[*PINS, "all"])
     parser.add_argument("--cache", type=Path, default=runtime_home() / "cache")
     parser.add_argument("--offline", action="store_true")
@@ -133,7 +140,8 @@ def main(argv=None):
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     for family in PINS if args.family == "all" else [args.family]:
-        print(build(family, args.cache, args.offline, args.jobs))
+        with build_errors(f"Spine {family}"):
+            print(build(family, args.cache, args.offline, args.jobs))
 
 
 if __name__ == "__main__":
