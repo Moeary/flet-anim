@@ -9,6 +9,7 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw
 
+from .core._names import unknown
 from .core.blend import composite
 from .core.raster import RasterView, rate
 from .core.session import Command
@@ -445,14 +446,16 @@ class DragonSource:
         path = Path(src)
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         arms = {a["name"]: a for a in data.get("armature", [])}
-        if not arms or (armature and armature not in arms):
-            raise ValueError(f"Missing DragonBones armature: {armature!r}")
+        if not arms:
+            raise ValueError("The file contains no DragonBones armature")
+        if armature and armature not in arms:
+            raise unknown("DragonBones armature", armature, arms)
         self.arms = arms
         self.default_rate = data.get("frameRate", 24)
         self._load(armature or next(iter(arms)))
         self.skin: str = skin or self.default_skin
         if self.skin not in self.skins:
-            raise ValueError(f"Unknown skin: {self.skin}")
+            raise unknown("skin", self.skin, self.skins)
         spec = _atlas(path, atlas)
         meta = json.loads(spec.read_text(encoding="utf-8-sig"))
         self.regions = {r["name"]: r for r in meta["SubTexture"]}
@@ -539,7 +542,7 @@ class DragonSource:
             if name not in self.tracks:
                 name = next(iter(self.tracks), None)
         if name is not None and name not in self.tracks:
-            raise ValueError(f"Unknown animation: {name}")
+            raise unknown("animation", name, self.tracks)
         self.name = name
         self.track = self.tracks.get(name, {})
         self.duration = max(1, self.track.get("duration", 1)) / self.fps
@@ -554,12 +557,12 @@ class DragonSource:
     def command(self, name, *args):
         if name == "skin":
             if args[0] not in self.skins:
-                raise ValueError(f"Unknown skin: {args[0]}")
+                raise unknown("skin", args[0], self.skins)
             self.skin = args[0]
         elif name == "slot":
             key, visible = args
             if key not in self.info["slots"]:
-                raise ValueError(f"Unknown slot: {key}")
+                raise unknown("slot", key, self.info["slots"])
             if visible:
                 self.hidden.discard(key)
             else:

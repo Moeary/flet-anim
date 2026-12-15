@@ -38,6 +38,7 @@
 - Sprite sheets: read the `animations` of PixiJS files, name sequences of a grid with `animations` and leave out empty cells with `frame_count`.
 - Reject DragonBones regions outside the texture. A damaged atlas could use up all memory.
 - Explain common mistakes with a source: web addresses, missing files and the folder that was searched, texture or `.moc3` files, videos, and folders that hold a model.
+- Suggest similar or available names when an animation, skin, bone, slot, motion, expression, parameter or part is unknown.
 - Allow PyOpenGL 4.
 - Free the frame memory of players that are still open when an application exits. Python used to warn about leaked objects.
 - Prevent Linux renderers from starting an application built with `flet build` while they look for GLFW.

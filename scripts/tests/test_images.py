@@ -116,7 +116,7 @@ def test_wrong_sheet_options_are_rejected_at_once(grid, options, message):
     [
         ({"frame_count": 5}, "has 4 cells, not 5"),
         ({"animations": {"a": [4]}}, "outside source: 'a'"),
-        ({"tag": "b"}, "Unknown or invalid animation: b"),
+        ({"tag": "b"}, "Unknown animation: b. There is none"),
     ],
 )
 async def test_options_that_do_not_fit_the_sheet_are_explained(grid, options, message):

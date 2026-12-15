@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from PIL import Image
 
 from .core import AnimationView
+from .core._names import unknown
 from .core.raster import Timeline, rate
 
 _LIMIT = 32 * 1024 * 1024
@@ -78,7 +79,7 @@ def _archive(z, animation):
     if active is None:
         active = next(iter(ids))
     if not isinstance(active, str) or active not in ids:
-        raise ValueError(f"Missing dotLottie animation: {active}")
+        raise unknown("dotLottie animation", active, ids)
     data = json.loads(fetch(ids[active]))
     if not isinstance(data, dict):
         raise ValueError("Invalid dotLottie animation")

@@ -75,7 +75,7 @@ def test_dotlottie_selection(tmp_path):
             archive.writestr(f"a/{name}.json", json.dumps({"nm": name}))
     assert _document(path, None)["nm"] == "two"
     assert _document(path, "one")["nm"] == "one"
-    with pytest.raises(ValueError, match="Missing dotLottie"):
+    with pytest.raises(ValueError, match="Unknown dotLottie animation"):
         _document(path, "missing")
 
 

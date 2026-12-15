@@ -4,6 +4,7 @@ import ctypes as c
 from pathlib import Path
 
 from .._python import remedy
+from ..core._names import unknown
 from ..structure import Attachment, Bone, Layer, ModelStructure
 from .runtime import ABI, LIBRARY, runtime_dir
 from .source import Source
@@ -381,12 +382,12 @@ class Skeleton:
 
     def play(self, name, loop):
         if name not in self.animations:
-            raise ValueError(f"Unknown animation: {name}")
+            raise unknown("animation", name, self.animations)
         self._check(self.lib.fs_play(self.handle, name.encode(), loop))
 
     def mix(self, name, loop, track, mix, alpha):
         if name not in self.animations:
-            raise ValueError(f"Unknown animation: {name}")
+            raise unknown("animation", name, self.animations)
         self._check(self.lib.fs_mix(self.handle, name.encode(), loop, track, mix, alpha))
 
     def clear_overlay(self, track, mix):
@@ -394,7 +395,7 @@ class Skeleton:
 
     def skin(self, name):
         if name not in self.skins:
-            raise ValueError(f"Unknown skin: {name}")
+            raise unknown("skin", name, self.skins)
         self._check(self.lib.fs_set_skin(self.handle, name.encode()))
 
     def hit(self, x, y):
@@ -402,7 +403,7 @@ class Skeleton:
 
     def slot_visible(self, name, visible):
         if name not in self.slots:
-            raise ValueError(f"Unknown slot: {name}")
+            raise unknown("slot", name, self.slots)
         self._check(self.lib.fs_slot_visible(self.handle, name.encode(), visible))
 
     def seek(self, seconds):
@@ -486,7 +487,7 @@ class Skeleton:
     def compose_skin(self, names):
         for name in names:
             if name not in self.skins:
-                raise ValueError(f"Unknown skin: {name}")
+                raise unknown("skin", name, self.skins)
         self._control(
             self.lib.fs_compose_skin(
                 self.handle, (S * len(names))(*(n.encode() for n in names)), len(names)

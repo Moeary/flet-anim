@@ -10,6 +10,7 @@ from OpenGL.GL.shaders import compileProgram, compileShader
 from OpenGL.raw.GL.VERSION.GL_1_5 import glBufferData
 from PIL import Image
 
+from ..core._names import unknown
 from ..structure import BonePose, LayerMesh, LayerPose, ModelPose, Shape
 from ._native import CONSTRAINT_FIELDS, Skeleton
 from .source import resolve_source
@@ -314,7 +315,7 @@ class Renderer:
                 )
             for key in (animation, resume):
                 if key is not None and key not in self.skeleton.animations:
-                    raise ValueError(f"Unknown animation: {key}")
+                    raise unknown("animation", key, self.skeleton.animations)
             if not math.isfinite(mix) or not 0 <= mix <= 3600:
                 raise ValueError("Invalid mix duration")
             blend = min(mix, self.skeleton.animations[animation] / 2)
@@ -325,7 +326,7 @@ class Renderer:
         elif name == "queue":
             animation, loop, mix = args
             if animation not in self.skeleton.animations:
-                raise ValueError(f"Unknown animation: {animation}")
+                raise unknown("animation", animation, self.skeleton.animations)
             if mix is not None and (not math.isfinite(mix) or mix < 0):
                 raise ValueError("Invalid mix duration")
             self.pending.append((animation, bool(loop), mix))
@@ -359,7 +360,7 @@ class Renderer:
                 return
             for key in (source, target):
                 if key not in self.skeleton.animations:
-                    raise ValueError(f"Unknown animation: {key}")
+                    raise unknown("animation", key, self.skeleton.animations)
             self.mixes[source, target] = seconds
         elif name == "skin":
             if isinstance(args[0], str):
@@ -434,7 +435,7 @@ class Renderer:
         elif name == "slot":
             slot, visible = args
             if slot not in self.skeleton.slots:
-                raise ValueError(f"Unknown slot: {slot}")
+                raise unknown("slot", slot, self.skeleton.slots)
             (self._slot_hides.discard if visible else self._slot_hides.add)(slot)
             self._sync_visibility()
         elif name == "reset_visibility":
@@ -447,18 +448,18 @@ class Renderer:
             if name == "highlight":
                 (slot,) = args
                 if slot is not None and slot not in self.skeleton.slots:
-                    raise ValueError(f"Unknown slot: {slot}")
+                    raise unknown("slot", slot, self.skeleton.slots)
                 self.highlight = slot
             elif name == "bones":
                 visible, selected = args
                 if selected is not None and selected not in self.info["bones"]:
-                    raise ValueError(f"Unknown bone: {selected}")
+                    raise unknown("bone", selected, self.info["bones"])
                 self.bones_visible = bool(visible)
                 self.selected_bone = selected if visible else None
             else:
                 bone, visible, recursive = args
                 if bone not in self.info["bones"]:
-                    raise ValueError(f"Unknown bone: {bone}")
+                    raise unknown("bone", bone, self.info["bones"])
                 if visible:
                     self._bone_hides.pop(bone, None)
                 else:
@@ -470,15 +471,35 @@ class Renderer:
             raise ValueError(f"Unknown Spine command: {name}")
 
     def _attachment(self, slot, value, clear=False):
-        self.skeleton.attach(slot, value, clear=clear)
+        self._known_slot(slot)
+        try:
+            self.skeleton.attach(slot, value, clear=clear)
+        except ValueError:
+            known = self.structure.attachments if self.structure else ()
+            names = dict.fromkeys(a.name for a in known if a.slot == slot)
+            if not names or value in names:
+                raise
+            raise unknown(f"attachment of slot {slot}", value, names) from None
 
     def _tint(self, slot, light, dark):
+        if slot is not None:
+            self._known_slot(slot)
         self.skeleton.tint(slot, light, dark)
 
+    def _known_slot(self, name):
+        if name not in self.skeleton.slots:
+            raise unknown("slot", name, self.skeleton.slots)
+
+    def _known_bone(self, name):
+        if name not in self.info.get("bones", (name,)):
+            raise unknown("bone", name, self.info["bones"])
+
     def _bone(self, name, values, mode="set"):
+        self._known_bone(name)
         self.skeleton.set_bone(name, values or {}, mode)
 
     def _move_bone(self, name, x, y):
+        self._known_bone(name)
         x, y = self._unproject(x, y)
         self.skeleton.set_bone(name, {"x": x, "y": y}, "world")
 
@@ -487,6 +508,7 @@ class Renderer:
         if previous is not None:
             self.skeleton.set_bone(previous, {}, "set")
         if name is not None:
+            self._known_bone(name)
             self.skeleton.set_bone(name, {}, "set")  # Validate before storing the name.
             self.follow = name
 
@@ -497,7 +519,8 @@ class Renderer:
             if label == name and kind in (None, family)
         ]
         if not found:
-            raise ValueError(f"Unknown constraint: {name}")
+            labels = dict.fromkeys(label for label, *_ in self.skeleton.constraints)
+            raise unknown("constraint", name, labels)
         if values is None:  # Release whatever was held, whichever kind it is.
             for index in found:
                 for field in CONSTRAINT_FIELDS:
@@ -608,7 +631,7 @@ class Renderer:
                 return LayerMesh(
                     identifier, points, tuple((i, i + 1, i + 2) for i in range(0, len(points), 3))
                 )
-        raise ValueError(f"Unknown slot: {identifier}")
+        raise unknown("slot", identifier, self.skeleton.slots)
 
     def get_pose(self):
         pose = self.skeleton.pose()

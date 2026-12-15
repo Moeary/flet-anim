@@ -103,7 +103,7 @@ async def test_unknown_pointer_bone_does_not_stop_the_next_renderer(tmp_path, fa
     await player.flush(timeout=20)
     player.follow_pointer("nope")
     await player.flush(timeout=20)
-    assert stage.errors == ["Unknown bone: nope"]
+    assert stage.errors == ["Unknown bone: nope. Available: root, left, right, arm, goal"]
     assert (await leave_and_return(stage)).state["follow"] is None
     player.follow_pointer("left")
     await player.flush(timeout=20)

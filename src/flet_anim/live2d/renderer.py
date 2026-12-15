@@ -12,6 +12,7 @@ from OpenGL.GL.EXT.framebuffer_object import glGenerateMipmapEXT
 from PIL import Image
 
 from ..actions import _live_labels
+from ..core._names import unknown
 from ..structure import LayerMesh, LayerPose, ModelPose
 from ._native import ADD, ADD_AFTER_PHYSICS, HOLD
 from .inspection import labels
@@ -193,7 +194,7 @@ class Renderer:
             if lip_sync_ids:
                 for name in lip_sync_ids:
                     if name not in parameters:
-                        raise ValueError(f"Unknown lip sync parameter: {name}")
+                        raise unknown("lip sync parameter", name, parameters)
                 self.info["lip_sync_ids"] = lip_sync_ids
             self._textures = [_upload(src.parent / name) for name in refs["Textures"]]
             m.start_renderer(width, height, self._textures)
@@ -293,8 +294,13 @@ class Renderer:
     def _motion(self, group, index):
         """The bridge index of a motion, loading its file on first use."""
         key = group, index
-        if type(index) is not int or not 0 <= index < self.info["motions"].get(group, 0):
-            raise ValueError(f"Unknown motion {group!r}[{index}]")
+        counts = self.info["motions"]
+        if group not in counts:
+            raise unknown("motion group", group, counts)
+        if type(index) is not int or not 0 <= index < counts[group]:
+            raise ValueError(
+                f"Unknown motion {group}[{index}]. The group has {counts[group]}, counted from 0"
+            )
         if key not in self._loaded:
             try:
                 if key not in self._files:
@@ -312,7 +318,7 @@ class Renderer:
         """Pick a motion, avoiding an immediate repeat when there is an alternative."""
         counts = self.info["motions"]
         if group is not True and group not in counts:
-            raise ValueError(f"Unknown motion group: {group!r}")
+            raise unknown("motion group", group, counts)
         groups = counts if group is True else [group]
         options = [(g, i) for g in groups for i in range(counts[g]) if (g, i) not in self._broken]
         if not options:
@@ -334,7 +340,7 @@ class Renderer:
 
     def _part(self, name):
         if name not in self._parts:
-            raise ValueError(f"Unknown part: {name}")
+            raise unknown("part", name, self._parts)
         return self._parts[name]
 
     def _paint(self, released):
@@ -383,7 +389,7 @@ class Renderer:
         names = [value] if isinstance(value, str) else list(value or ())
         for name in names:
             if name not in self._expressions:
-                raise ValueError(f"Unknown expression: {name}")
+                raise unknown("expression", name, self._expressions)
         if duration is not None and (len(names) != 1 or not 0 < duration <= 3600):
             raise ValueError("Invalid temporary expression duration")
         self._show(names)
@@ -551,7 +557,7 @@ class Renderer:
             elif identifier in self._drawables:
                 key = kind, self._drawables[identifier]
             else:
-                raise ValueError(f"Unknown ArtMesh: {identifier}")
+                raise unknown("ArtMesh", identifier, self._drawables)
             self._colors.pop(key, None)
             if color is not None or screen is not None:
                 self._colors[key] = (color, screen)
@@ -569,7 +575,7 @@ class Renderer:
         elif name == "offset":
             param, value = args
             if param not in self.info["parameters"]:
-                raise ValueError(f"Unknown parameter: {param}")
+                raise unknown("parameter", param, self.info["parameters"])
             if value is None:
                 self.offsets.pop(param, None)
             else:
@@ -577,7 +583,7 @@ class Renderer:
         elif name == "parameter":
             param, value = args
             if param not in self.info["parameters"]:
-                raise ValueError(f"Unknown parameter: {param}")
+                raise unknown("parameter", param, self.info["parameters"])
             if value is None:
                 self.parameters.pop(param, None)
             else:
@@ -588,7 +594,7 @@ class Renderer:
         elif name == "highlight":
             (identifier,) = args
             if identifier is not None and identifier not in self._drawables:
-                raise ValueError(f"Unknown ArtMesh: {identifier}")
+                raise unknown("ArtMesh", identifier, self._drawables)
             self.highlight = identifier
         elif name == "drag":
             # As in the official samples, the height spans -1 to 1 with y up.
@@ -673,7 +679,7 @@ class Renderer:
 
     def get_mesh(self, identifier):
         if identifier not in self._drawables:
-            raise ValueError(f"Unknown ArtMesh: {identifier}")
+            raise unknown("ArtMesh", identifier, self._drawables)
         index = self._drawables[identifier]
         vertices = self._vertices(index)
         triangles = self.model.triangles(index)

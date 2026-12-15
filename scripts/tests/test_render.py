@@ -49,7 +49,7 @@ async def test_render_animation_skin_seek_and_hit(tmp_path, family, assert_same_
         assert end.state["animation"] == "wave"
         assert end.state["time"] == pytest.approx(1.6)
         a, b = await asyncio.gather(s.frame(0, ("skin", "bad")), s.frame(0, ("seek", 0.25)))
-        assert a.events == [["error", "Unknown skin: bad"]]
+        assert a.events == [["error", "Unknown skin: bad. Available: default, peach"]]
         assert b.state["time"] == pytest.approx(0.25)
     assert session.pid is None
     with pytest.raises(RuntimeError, match="new session"):

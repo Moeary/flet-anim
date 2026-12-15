@@ -82,3 +82,21 @@ async def test_other_files_are_not_lottie():
     with pytest.raises(anim.RenderError, match="does not contain Lottie JSON"):
         async with anim.Lottie(anim.sample("gif")).session():
             pass
+
+
+@pytest.mark.parametrize(
+    ("name", "known", "hint"),
+    [
+        ("wlk", ["idle", "walk"], "Did you mean walk?"),
+        ("WALK", ["idle", "Walk"], "Did you mean Walk?"),
+        ("x", ["idle", "walk"], "Available: idle, walk"),
+        ("x", [f"bone{n}" for n in range(10)], "bone7 and 2 more"),
+        ("x", [], "There is none"),
+        (None, ["idle"], "Available: idle"),
+    ],
+)
+def test_unknown_names_come_with_suggestions(name, known, hint):
+    from flet_anim.core._names import unknown
+
+    message = str(unknown("animation", name, known))
+    assert message.startswith(f"Unknown animation: {name}. ") and message.endswith(hint)

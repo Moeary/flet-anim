@@ -10,6 +10,7 @@ from typing import Any, Self
 
 from PIL import Image
 
+from ._names import unknown
 from .session import (
     Command,
     Frame,
@@ -45,9 +46,9 @@ class Timeline:
         self.select(tag)
 
     def select(self, tag):
-        indices = range(len(self.holds)) if tag is None else self.tags.get(tag)
-        if not indices or any(i < 0 or i >= len(self.holds) for i in indices):
-            raise ValueError(f"Unknown or invalid animation: {tag}")
+        if tag is not None and tag not in self.tags:
+            raise unknown("animation", tag, self.tags)
+        indices = range(len(self.holds)) if tag is None else self.tags[tag]
         self.tag = tag
         self.indices = indices
         self.ends = []

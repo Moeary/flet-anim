@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Self
 
 from .actions import Action, ActionRef, Motion
+from .core._names import unknown
 from .core.view import AnimationView
 
 
@@ -147,7 +148,7 @@ class ModelBehavior:
             if not self._live or not isinstance(expression, str) or not expression:
                 raise ValueError("Expressions require a Live2D expression name")
             if self._actor._info and expression not in self._actor.expressions:
-                raise ValueError(f"Unknown expression: {expression}")
+                raise unknown("expression", expression, self._actor.expressions)
         if duration is not None:
             if expression is None or _seconds(duration) > 3600:
                 raise ValueError("Temporary expressions need a duration in (0, 3600]")
