@@ -13,6 +13,7 @@ from typing import Any
 
 import flet as ft
 
+from ..core._threads import in_thread
 from ..core.session import Frame, finish_cleanup, wait_awake
 from ..core.view import _FrameImage
 from ._window import Notify, PetMode, PetSettings, Point
@@ -335,11 +336,7 @@ class FletWindow:
     async def _mask(self):
         async with self._mask_lock:
             if self._last is not None and self._x11:
-                await finish_cleanup(
-                    asyncio.create_task(
-                        asyncio.to_thread(self._update_shape, self._last, self._options)
-                    )
-                )
+                await finish_cleanup(in_thread(self._update_shape, self._last, self._options))
 
     async def draw(self, frame: Frame) -> None:
         if sys.platform != "darwin":
@@ -420,7 +417,7 @@ class FletWindow:
 
         if self._client_pid is None:
             raise RuntimeError("Flet did not report a running desktop client")
-        return await asyncio.to_thread(
+        return await in_thread(
             window_info,
             self._client_pid,
             settings.size(self._logical),
@@ -440,7 +437,7 @@ class FletWindow:
         try:
             native = [
                 (w.number, w.x, w.y, w.width, w.height, w.alpha, w.onscreen)
-                for w in await asyncio.to_thread(windows, self._client_pid or 0)
+                for w in await in_thread(windows, self._client_pid or 0)
             ]
         except Exception as exc:
             return f"Flet reports {flet}. No native windows: {exc}"
@@ -472,7 +469,7 @@ class FletWindow:
             # without its final height, for longer than six samples. Alignment
             # ends in the lower right of the display. Accept any other place
             # only when nothing has moved for much longer.
-            settled = info.height == height and await asyncio.to_thread(_lower_right, info)
+            settled = info.height == height and await in_thread(_lower_right, info)
             if stable >= (6 if settled else 40):
                 # This is the edge to preserve, not a size acknowledgement.
                 # Both the subsequent move and resize still require exact bounds.
@@ -581,7 +578,7 @@ class FletWindow:
                 info is not None
                 and (info.width, info.height) == expected_size
                 and info.x == target[0]
-                and await asyncio.to_thread(_below_menu_bar, info, target[1])
+                and await in_thread(_below_menu_bar, info, target[1])
             ):
                 # AppKit never lets a window cover the menu bar. Growing upward
                 # from a fixed corner can ask for that, and this is as far as

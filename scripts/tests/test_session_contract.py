@@ -7,6 +7,8 @@ import os
 import signal
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from PIL import Image
@@ -248,3 +250,21 @@ def test_command_line_escapes_names_the_console_cannot_show(tmp_path):
     )
     assert run.returncode == 0, run.stderr
     assert b"\\u2665 hand" in run.stdout
+
+
+async def test_busy_application_threads_do_not_stop_a_renderer():
+    pytest.importorskip("rlottie_python")
+    loop = asyncio.get_running_loop()
+    release = threading.Event()
+    with ThreadPoolExecutor(1) as shared:
+        loop.set_default_executor(shared)
+        async with anim.Lottie(anim.sample("lottie"), width=32, height=32).session() as session:
+            job = asyncio.create_task(asyncio.to_thread(release.wait, 30))
+            try:
+                await asyncio.sleep(0.05)
+                async with asyncio.timeout(10):
+                    await session.frame(0.1)
+                    await session.close()
+            finally:
+                release.set()
+                await job

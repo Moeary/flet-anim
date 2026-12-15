@@ -22,6 +22,7 @@ import flet as ft
 from PIL import Image
 
 from ._standalone import Standalone, fresh_key
+from ._threads import in_thread
 from .session import (
     Command,
     Frame,
@@ -919,7 +920,7 @@ class AnimationView(Standalone, ft.Container):
             if self._remote:
                 # Flet sends premultiplied translucent RGBA uncompressed over
                 # WebSocket. Keep one encoded packet in flight and await its ACK.
-                packet = await asyncio.to_thread(_encode_web_frame, frame, self._web_format)
+                packet = await in_thread(_encode_web_frame, frame, self._web_format)
                 await image.render_encoded(packet)
             else:
                 await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
@@ -1083,7 +1084,7 @@ class AnimationView(Standalone, ft.Container):
                         # asyncio timers may be quantized to 15.6 ms on Windows.
                         # Python 3.11+ uses a high resolution waitable timer for
                         # sleep. Never change the timer resolution system-wide.
-                        await asyncio.to_thread(time.sleep, delay)
+                        await in_thread(time.sleep, delay)
                     else:
                         await asyncio.sleep(max(0, delay))
         except Exception as exc:

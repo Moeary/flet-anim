@@ -16,6 +16,7 @@ from PIL import Image
 
 from .._python import remedy
 from ..capabilities import check_backend, missing_dependencies
+from ._threads import in_thread
 
 if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
@@ -255,7 +256,7 @@ class RenderSession:
             return json.loads(conn.recv_bytes())
 
         try:
-            call = asyncio.get_running_loop().run_in_executor(None, exchange)
+            call = in_thread(exchange)
             reply = await wait_awake(call, self.timeout + 1)
         except TimeoutError as exc:
             raise failure(f"Renderer timed out after {self.timeout:g}s") from exc
@@ -269,7 +270,7 @@ class RenderSession:
         proc = self._process
         if proc is not None:
             # The pipe closes shortly before the exit code is available.
-            await asyncio.to_thread(proc.join, 1)
+            await in_thread(proc.join, 1)
         code = proc.exitcode if proc else None
         reason = f"exit {code}"
         if code is not None and code < 0:
@@ -328,7 +329,7 @@ class RenderSession:
                     self._free()
             finally:
                 if proc:
-                    await asyncio.to_thread(_reap, proc)
+                    await in_thread(_reap, proc)
 
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
