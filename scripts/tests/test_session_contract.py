@@ -300,3 +300,10 @@ async def test_failing_handlers_do_not_end_playback(caplog, failure):
     assert type(failure).__name__ in view.last_error
     # The log names the line of the application.
     assert "in observe" in caplog.text
+
+
+async def test_an_ended_iterator_does_not_leave_the_caller_waiting():
+    from flet_anim.core._threads import in_thread
+
+    with pytest.raises(RuntimeError, match="ended unexpectedly"):
+        await asyncio.wait_for(in_thread(next, iter(())), 10)

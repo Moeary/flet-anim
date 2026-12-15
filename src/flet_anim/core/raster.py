@@ -11,6 +11,7 @@ from typing import Any, Self
 from PIL import Image
 
 from ._names import unknown
+from ._threads import settled
 from .session import (
     Command,
     Frame,
@@ -166,7 +167,7 @@ class RasterSession:
                 return fn(*args)
             if self._executor is None:
                 raise RenderError("No open renderer")
-            call = asyncio.get_running_loop().run_in_executor(self._executor, fn, *args)
+            call = asyncio.get_running_loop().run_in_executor(self._executor, settled, fn, *args)
             return await wait_awake(call, self.timeout)
         except TimeoutError as exc:
             raise RenderError("Software renderer timed out") from exc

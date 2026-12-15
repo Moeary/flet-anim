@@ -1,5 +1,6 @@
 """What DragonBones files leave out or rarely use, as the official runtime reads it."""
 
+import asyncio
 import json
 
 import pytest
@@ -259,3 +260,9 @@ async def test_numbered_atlases(scene, named):
         assert (await session.frame()).image().getpixel((1, 1)) == BLUE
     with pytest.raises(FileExistsError, match="source file of this player"):
         await view.export(folder / "a.png", overwrite=True)
+
+
+async def test_incomplete_weights_are_an_error_and_not_a_wait(scene):
+    scene.display(mesh("body", weights=[1, 0], bonePose=[0, 1, 0, 0, 1, 0, 0]))
+    with pytest.raises(anim.RenderError, match="weights"):
+        await asyncio.wait_for(scene(), 10)

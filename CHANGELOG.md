@@ -41,6 +41,7 @@
 - Explain common mistakes with a source: web addresses, missing files and the folder that was searched, texture or `.moc3` files, videos, and folders that hold a model.
 - Suggest similar or available names when an animation, skin, bone, slot, motion, expression, parameter or part is unknown.
 - End `build-spine` and `build-live2d` with advice instead of a traceback when CMake, a compiler or the SDK is missing or a download is damaged.
+- Report a DragonBones mesh with incomplete weights at once. On Python 3.11 the player used to wait until its timeout.
 - Allow PyOpenGL 4.
 - Free the frame memory of players that are still open when an application exits. Python used to warn about leaked objects.
 - Prevent Linux renderers from starting an application built with `flet build` while they look for GLFW.

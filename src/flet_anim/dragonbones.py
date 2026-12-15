@@ -255,9 +255,10 @@ def _mesh(target, part, display, bones, bone_names, matrix, projection):
         if inverse:
             sx, sy = _point(display.get("slotPose", IDENTITY), x, y)
             px = py = 0.0
-            for _ in range(int(next(weights))):
-                idx = int(next(weights))
-                factor = next(weights)
+            for _ in range(int(next(weights, 0))):
+                idx, factor = int(next(weights, -1)), next(weights, None)
+                if factor is None:
+                    raise ValueError(f"Incomplete weights of mesh {display['name']!r}")
                 lx, ly = _point(inverse[idx], sx, sy)
                 wx, wy = _point(bones[bone_names[idx]], lx, ly)
                 px += wx * factor
