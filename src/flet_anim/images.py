@@ -41,6 +41,17 @@ def _open_image(src):
     return reader
 
 
+def _on(size, frame, at=None):
+    """Place a smaller frame on the common canvas, so that every frame has the same scale."""
+    if at is None:
+        if frame.size == size:
+            return frame
+        at = (size[0] - frame.width) // 2, (size[1] - frame.height) // 2
+    canvas = Image.new("RGBA", size)
+    canvas.paste(frame, at)
+    return canvas
+
+
 class ImageSource(Timeline):
     def __init__(self, src, frame_rate=None):
         self.path = src
@@ -53,10 +64,10 @@ class ImageSource(Timeline):
                 # Pillow populates WebP timestamps when the frame is decoded.
                 if self.reader.format == "WEBP":
                     self.reader.load()
-                ms = float(self.reader.info.get("duration", 0) or 100)
-                holds.append(
-                    1 / rate(frame_rate) if frame_rate is not None else max(ms / 1000, 0.001)
-                )
+                # Browsers show frames that claim 10 ms or less for 100 ms.
+                ms = float(self.reader.info.get("duration", 0))
+                ms = ms if ms > 10 else 100
+                holds.append(1 / rate(frame_rate) if frame_rate is not None else ms / 1000)
             super().__init__(holds)
             self.info.update(format=self.reader.format, size=self.reader.size)
         except BaseException:
@@ -95,18 +106,39 @@ class DirectorySource(Timeline):
         if not self.paths:
             raise ValueError("No image frames found")
         super().__init__([1 / rate(frame_rate)] * len(self.paths))
+        self.size = (1, 1)
+        for path in self.paths:
+            with Image.open(path) as frame:
+                self.size = max(self.size[0], frame.width), max(self.size[1], frame.height)
 
     def image(self, index):
         with Image.open(self.paths[index]) as frame:
-            return frame.convert("RGBA")
+            return _on(self.size, frame.convert("RGBA"))
 
 
 def _rect(value):
     return tuple(int(value[k]) for k in ("x", "y", "w", "h"))
 
 
+def _sequences(named):
+    """Frame numbers by animation name."""
+    if not isinstance(named, dict):
+        raise ValueError("animations must map names to frame numbers, such as range(0, 4)")
+    result = {}
+    for name, frames in named.items():
+        numbers = [] if isinstance(frames, str) else list(frames)
+        if not isinstance(name, str) or not name or not numbers:
+            raise ValueError(f"Invalid animation {name!r}: name at least one frame number")
+        if not all(type(number) is int and number >= 0 for number in numbers):
+            raise ValueError(f"Invalid animation {name!r}: use frame numbers from 0")
+        result[name] = numbers
+    return result
+
+
 class SheetSource(Timeline):
-    def __init__(self, src, frame_size, frame_rate, tag, metadata):
+    def __init__(
+        self, src, frame_size, frame_rate, tag, metadata, frame_count=None, animations=None
+    ):
         file = Path(src)
         description = (
             Path(metadata) if metadata else file if file.suffix.lower() == ".json" else None
@@ -116,9 +148,19 @@ class SheetSource(Timeline):
             doc = json.loads(description.read_text(encoding="utf-8-sig"))
             meta = doc.get("meta", {})
             if file == description:
+                if not meta.get("image"):
+                    raise ValueError("The sprite sheet does not name one image. Export one page")
                 file = description.parent / meta["image"]
             records = doc.get("frames", [])
-            self.records = list(records.values()) if isinstance(records, dict) else records
+            if isinstance(records, dict):
+                names, self.records = list(records), list(records.values())
+            else:
+                names, self.records = [r.get("filename") for r in records], records
+            numbers = {name: index for index, name in enumerate(names)}
+            for name, frames in doc.get("animations", {}).items():
+                if missing := [frame for frame in frames if frame not in numbers]:
+                    raise ValueError(f"Animation {name!r} needs the missing frame {missing[0]!r}")
+                tags[name] = [numbers[frame] for frame in frames]
             for t in meta.get("frameTags", []):
                 tags[t["name"]] = tag_frames(t["from"], t["to"], t.get("direction", "forward"))
             durations = [
@@ -139,16 +181,31 @@ class SheetSource(Timeline):
             w, h = frame_size
             if self.bitmap.width % w or self.bitmap.height % h:
                 raise ValueError("Grid size must divide the sprite sheet exactly")
-            count = self.bitmap.width // w * (self.bitmap.height // h)
-            if count > 100000:
+            cells = self.bitmap.width // w * (self.bitmap.height // h)
+            if cells > 100000:
                 raise ValueError("Sprite sheet exceeds 100000 grid frames")
+            count = cells if frame_count is None else frame_count
+            if count > cells:
+                raise ValueError(f"The sprite sheet has {cells} cells, not {count}")
             self.records = [
                 {"frame": {"x": x, "y": y, "w": w, "h": h}}
                 for y in range(0, self.bitmap.height, h)
                 for x in range(0, self.bitmap.width, w)
-            ]
+            ][:count]
             durations = [1 / rate(12 if frame_rate is None else frame_rate)] * count
-        super().__init__(durations, tags, tag)
+        elif frame_count is not None:
+            raise ValueError("frame_count is for grids. The JSON file lists its own frames")
+        super().__init__(durations, tags | (animations or {}), tag)
+        sizes = [self._size(record) for record in self.records]
+        self.size = max(w for w, _ in sizes), max(h for _, h in sizes)
+
+    @staticmethod
+    def _size(record):
+        whole = record["sourceSize"] if record.get("trimmed") and "sourceSize" in record else None
+        size = tuple(int((whole or record["frame"])[k]) for k in ("w", "h"))
+        if whole and not all(0 < side <= 8192 for side in size):
+            raise ValueError("Invalid source canvas size")
+        return size
 
     def image(self, index):
         record = self.records[index]
@@ -169,14 +226,9 @@ class SheetSource(Timeline):
         if record.get("rotated"):
             part = part.transpose(Image.Transpose.ROTATE_90)
         if record.get("trimmed") and "sourceSize" in record:
-            size = record["sourceSize"]
-            if not all(0 < int(size[k]) <= 8192 for k in ("w", "h")):
-                raise ValueError("Invalid source canvas size")
-            target = Image.new("RGBA", (size["w"], size["h"]))
             pos = record["spriteSourceSize"]
-            target.paste(part, (pos["x"], pos["y"]))
-            return target
-        return part
+            part = _on(self._size(record), part, (pos["x"], pos["y"]))
+        return _on(self.size, part)
 
     def close(self):
         self.bitmap.close()
@@ -227,9 +279,26 @@ class ImageSequence(RasterView):
 
 
 class SpriteSheet(RasterView):
-    """TexturePacker or Aseprite JSON, or a regular row-major grid."""
+    """TexturePacker, PixiJS or Aseprite JSON, or a regular row-major grid.
 
-    def __init__(self, src, *, frame_size=None, frame_rate=None, tag=None, metadata=None, **kwargs):
+    frame_count leaves out empty cells at the end of a grid. animations names sequences
+    of frames, such as {"left": range(0, 4), "right": range(4, 8)}.
+    """
+
+    def __init__(
+        self,
+        src,
+        *,
+        frame_size=None,
+        frame_rate=None,
+        tag=None,
+        metadata=None,
+        frame_count=None,
+        animations=None,
+        **kwargs,
+    ):
+        if frame_count is not None and (type(frame_count) is not int or frame_count < 1):
+            raise ValueError("frame_count must be a positive whole number")
         super().__init__(
             src,
             SheetSource,
@@ -238,6 +307,8 @@ class SpriteSheet(RasterView):
                 "frame_rate": frame_rate,
                 "tag": tag,
                 "metadata": str(Path(metadata).resolve()) if metadata else None,
+                "frame_count": frame_count,
+                "animations": None if animations is None else _sequences(animations),
             },
             **kwargs,
         )

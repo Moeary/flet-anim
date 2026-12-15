@@ -54,7 +54,15 @@ _OPTIONS = {
     "gif": {"frame_rate", "filtering"},
     "image": {"frame_rate", "filtering"},
     "sequence": {"frame_rate", "pattern", "filtering"},
-    "sheet": {"frame_size", "frame_rate", "metadata", "tag", "filtering"},
+    "sheet": {
+        "frame_size",
+        "frame_rate",
+        "metadata",
+        "tag",
+        "filtering",
+        "frame_count",
+        "animations",
+    },
 }
 
 
@@ -259,7 +267,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
             valid = type(value) is bool
         elif key in ("fps", "speed", "pixel_ratio", "fit", "frame_rate"):
             valid = _number(value) and value > 0
-        elif key in ("width", "height"):
+        elif key in ("width", "height", "frame_count"):
             valid = type(value) is int and value > 0
         elif key in ("frame_size", "canvas_size"):
             valid = (
@@ -267,7 +275,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
                 and len(value) == 2
                 and all(type(v) is int and v > 0 for v in value)
             )
-        elif key == "behavior":
+        elif key in ("behavior", "animations"):  # The player checks the content.
             valid = isinstance(value, dict)
         elif key == "motion":
             valid = (
