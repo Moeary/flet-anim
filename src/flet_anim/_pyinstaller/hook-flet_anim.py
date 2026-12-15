@@ -1,5 +1,7 @@
 """Collect what the renderer processes import by name, and the native Spine runtimes."""
 
+import sys
+
 from PyInstaller.utils.hooks import (
     collect_data_files,
     collect_dynamic_libs,
@@ -18,6 +20,10 @@ binaries = []
 if is_module_satisfies("rlottie-python"):
     hiddenimports.append("rlottie_python")
     binaries += collect_dynamic_libs("rlottie_python")
+
+# macOS renders without glfw, which loads its library from its own folder elsewhere.
+if sys.platform != "darwin" and is_module_satisfies("glfw"):
+    binaries += collect_dynamic_libs("glfw")
 
 for family in PINS:
     folder = runtime_dir(family)

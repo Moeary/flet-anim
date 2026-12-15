@@ -6,7 +6,9 @@ import os
 import sys
 from contextlib import ExitStack, closing
 from dataclasses import asdict
+from importlib.util import find_spec
 from multiprocessing.shared_memory import SharedMemory
+from pathlib import Path
 
 from .session import describe, describe_load
 
@@ -38,6 +40,14 @@ def _linux_graphics() -> None:
         raise RuntimeError(
             "Linux without X11 requires EGL. Unset PYOPENGL_PLATFORM or set it to egl."
         )
+    if binding != "egl" and "PYGLFW_LIBRARY" not in os.environ:
+        # glfw otherwise starts sys.executable to ask every candidate for its version.
+        # That is slow, and in an embedded Python it can be the application.
+        spec = find_spec("glfw")
+        if spec and spec.origin:
+            library = Path(spec.origin).parent / (variant or "x11") / "libglfw.so"
+            if library.is_file():
+                os.environ["PYGLFW_LIBRARY"] = str(library)
 
 
 def serve(connection, name: str, module: str, options: dict, width: int, height: int):
