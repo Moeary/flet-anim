@@ -73,6 +73,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12') { throw 'Unexpected Mesa checksum' }
           7z x $archive "-o$env:pythonLocation" opengl32.dll libEGL.dll -y
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
+          "SOFTWARE_OPENGL=$env:pythonLocation\opengl32.dll" >> $env:GITHUB_ENV
       - name: Install the extension and tools
         run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff mypy==2.4.1 twine==7.0.0
       - name: Install the locked macOS environment

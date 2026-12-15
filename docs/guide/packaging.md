@@ -83,8 +83,10 @@ from pathlib import Path
 os.environ["FLET_ANIM_LIVE2D_HOME"] = str(Path(__file__).parent / "cubism")
 ```
 
-Flet 1.1.4 在 Apple Silicon 上的构建产物已实测，GIF、Lottie、DragonBones 和 Spine 都能离屏渲染，Live2D 用构建产物之外的运行时目录也已通过。产物的窗口画面和放在应用目录内的 Live2D 尚未实测。Windows 和 Linux 的 `flet build` 产物还没有验证，发布前请在目标系统上实测。手机平台不能启动子进程，Spine 和 Live2D 不可用。
+CI 用 Flet 1.1.4 在 Windows、Ubuntu 和 macOS 上构建真实的程序，在窗口中播放 Spine 和 GIF，并离屏渲染 Lottie 和 DragonBones。Live2D 只在 Apple Silicon 上离屏验证过，当时运行时目录在构建产物之外，发布前请在目标系统上实测。手机平台不能启动子进程，Spine 和 Live2D 不可用。
 
 ## 验证
 
 `python scripts/tools/check_packaging.py` 会打包一个无窗口的小程序，检查文件夹和单文件两种形式都能渲染，且主程序只运行一次。CI 在 Windows、Ubuntu 和 macOS 上执行这项检查。
+
+`python scripts/tools/check_flet_build.py` 用 `flet build` 打包并在窗口中播放，还会召唤一只桌宠。加 `--build-only` 则只构建，不打开窗口。

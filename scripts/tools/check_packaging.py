@@ -45,10 +45,13 @@ def main():
         env["PACKAGING_CHECK"] = str(work)
         for mode in ("--onedir", "--onefile"):
             # Windows programs usually have no console, and then no output streams.
-            window = ["--windowed"] if sys.platform == "win32" else []
+            options = ["--windowed"] if sys.platform == "win32" else []
+            # Hosted Windows machines have no OpenGL driver.
+            if library := os.getenv("SOFTWARE_OPENGL"):
+                options += ["--add-binary", f"{library}:."]
             subprocess.run(
                 [sys.executable, "-I", "-m", "PyInstaller", "-y", "--log-level", "WARN"]
-                + [mode, *window, str(script)],
+                + [mode, *options, str(script)],
                 cwd=work,
                 env=env,
                 check=True,

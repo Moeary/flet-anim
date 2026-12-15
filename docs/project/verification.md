@@ -8,7 +8,7 @@
 - 下一节提到的桌宠窗口失败，查到两处原因并已修复：标题栏隐藏得太晚，窗口高度少 32 点；重试时发送相同的值，被客户端忽略。macOS 客户端曾在启动后自行以状态 0 退出，修改显示顺序后没有再出现，原因仍是推断。
 - pytest 在 Python 3.11 至 3.14 上各 551 项通过、19 项跳过。Python 3.15.3 的结果相同，只在 macOS 离屏测过，尚未列入正式支持范围。
 - 在 Python 3.14 上换用最新依赖（Pillow 13.0、NumPy 2.6.0rc1、PyOpenGL 4.0）并把弃用警告当作错误，pytest 同样全部通过。
-- 用 PyInstaller 6.22 打包的无窗口程序在三平台 CI 上通过，文件夹和单文件两种形式都能渲染 GIF、Lottie、DragonBones 和 Spine，主程序只运行一次。`flet build macos` 的产物在本机离屏渲染通过，窗口画面未查看，Windows 和 Linux 的 `flet build` 未测。
+- 用 PyInstaller 6.22 打包的无窗口程序在三平台 CI 上通过，文件夹和单文件两种形式都能渲染 GIF、Lottie、DragonBones 和 Spine，主程序只运行一次。`flet build` 的产物在三平台 [CI](https://github.com/Moeary/flet-anim/actions/runs/49637304189) 上开窗口播放 Spine 和 GIF 通过，主程序同样只运行一次。
 - 程序正常返回、抛错、收到中断、终止和强杀信号，或在打开途中取消时，渲染进程都会退出，共享内存也会释放。
 - Spine、Live2D（Haru）、GIF 和 Lottie 同时离屏连播 8 分钟，共渲染约 530 万帧。热身后各自的内存增长不超过 2 MB，没有命令报错。
 - 动态网页在 headless Chromium 中接待 30 次访问，每页同时播放 Spine、GIF 和 Lottie，访客随机刷新和突然离开。每轮结束后没有残留的渲染进程，服务器内存稳定在 108 MB，没有报错。
