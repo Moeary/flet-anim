@@ -143,3 +143,8 @@ async def test_a_damaged_frame_does_not_enlarge_the_canvas(grid):
         assert (await session.frame()).image().getbbox() == (0, 0, 8, 8)
         with pytest.raises(anim.RenderError, match="Sprite 1 is outside"):
             await session.frame(0.1)
+
+
+def test_pet_layouts_reject_numbers_without_a_limit(grid):
+    with pytest.raises(ValueError, match="Invalid sheet option: speed"):
+        _load_options(grid.parent, "sheet", {"speed": 10**400})

@@ -235,7 +235,10 @@ def _string(value: Any) -> bool:
 
 
 def _number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:  # JSON has integers of any length.
+        return False
 
 
 def _file(base: Path, value: Any) -> Path:
