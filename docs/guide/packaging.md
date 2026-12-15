@@ -72,6 +72,8 @@ macOS 默认同时构建两种架构，而运行时 wheel 只含一种，需要�
 flet build macos --arch arm64
 ```
 
+桌宠在 macOS 和 Linux 上会另开一个 Flet 窗口，Windows 上只在指定 `backend="flet"` 时如此。`flet build` 的产物不含这个客户端，用到桌宠时把依赖中的 `flet==1.1.4` 换成 `flet[desktop]==1.1.4`。客户端在第一次召唤时从 GitHub 下载并缓存，所以首次使用需要联网。PyInstaller 和 `flet pack` 会直接带上客户端，前提是打包环境装有 `flet[desktop]` 和 `flet-cli`。
+
 加入 Live2D 前同样先核对协议。把上节所列文件放进应用目录，例如 `cubism/`，并在创建播放器之前指明位置。用户首次使用时仍要自己同意协议：
 
 ```python

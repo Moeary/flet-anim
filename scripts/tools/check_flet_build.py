@@ -60,8 +60,11 @@ async def check(page):
             frame = await player.flush(timeout=60)
             if not any(frame.pixels):
                 raise RuntimeError(f"{player.src} is empty")
-    if errors:
-        raise RuntimeError("; ".join(errors))
+    # The pet opens another Flet window, whose client the application downloads.
+    pet = await anim.summon(players[0], timeout=120)
+    await pet.close()
+    if pet.close_error or errors:
+        raise RuntimeError("; ".join([*errors, str(pet.close_error)]))
 
 
 async def main(page: ft.Page):
@@ -84,7 +87,10 @@ def build(work: Path) -> Path:
     project.mkdir()
     (project / "main.py").write_text(PROGRAM, encoding="utf-8")
     wheels = {"flet-anim[spine,lottie]": MAIN_WHEEL, "flet-anim-spine-runtime": runtime_wheel()}
-    needed = ["flet==1.1.4", *(f"{name} @ {path.as_uri()}" for name, path in wheels.items())]
+    needed = [
+        "flet[desktop]==1.1.4",
+        *(f"{name} @ {path.as_uri()}" for name, path in wheels.items()),
+    ]
     (project / "pyproject.toml").write_text(
         f'[project]\nname = "{NAME}"\nversion = "1.0.0"\nrequires-python = ">=3.11"\n'
         f"dependencies = {json.dumps(needed)}\n",
@@ -127,7 +133,7 @@ def main():
         starts = len((work / "runs").read_text().splitlines())
         if result != "played" or starts != 1:
             raise SystemExit(f"The application ran {starts} times.\n{result}")
-        print("Played Spine and GIF in the window of the built application")
+        print("Played Spine and GIF, and showed a pet, in the built application")
 
 
 if __name__ == "__main__":

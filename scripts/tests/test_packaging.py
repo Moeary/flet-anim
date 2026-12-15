@@ -79,3 +79,16 @@ def test_live2d_setup_never_starts_the_application(monkeypatch, name, frozen, py
         _native.bind(Path("missing"), "4.2")
     assert ("build-spine" in str(missing.value)) is python
     assert ("packaging.md" in str(missing.value)) is not python
+
+
+@pytest.mark.parametrize("packaged", [False, True])
+async def test_pet_names_the_missing_desktop_client(monkeypatch, packaged):
+    from flet_anim import PetSettings, _python
+    from flet_anim.pet._flet import FletWindow
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setitem(sys.modules, "flet_desktop", None)
+    monkeypatch.setattr(_python, "has_python", lambda: not packaged)
+    with pytest.raises(RuntimeError, match=r"flet\[desktop\]") as error:
+        await FletWindow((8, 8), lambda *_: None).open(PetSettings())
+    assert ("dependencies of the application" in str(error.value)) is packaged

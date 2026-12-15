@@ -86,9 +86,14 @@ class FletWindow:
             from flet_desktop import open_flet_view_async
         except ImportError as exc:
             from .._flet_extra import requirement
+            from .._python import has_python
 
+            needed = f'"{requirement("desktop")}"'
             raise RuntimeError(
-                f'Install "{requirement("desktop")}" for additional Flet windows'
+                f"Install {needed} for additional Flet windows"
+                if has_python()
+                else f"Add {needed} to the dependencies of the application. "
+                "Desktop pets open additional Flet windows."
             ) from exc
 
         self._options = settings
