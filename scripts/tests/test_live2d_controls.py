@@ -148,6 +148,17 @@ def test_priority_decides_whether_a_request_interrupts(rig):
     assert engine.draw(0)["motion"] == ("Tap", 0)
     engine.command("motion", "Idle", 1, False)
     assert engine.draw(0)["motion"] == ("Idle", 1)
+    engine.command("motion", "Tap", 0, False)
+    engine.draw(0.1)
+    # Restarting is not a competing request.
+    engine.command("stop_motion")
+    engine.command("motion", "Idle", 1, False, 1)
+    engine.draw(0.5)
+    model.reset_mock()
+    engine.command("restart")
+    assert engine.draw(0)["time"] == 0 and model.StartMotion.called
+    engine.command("motion", "Tap", 0, False, 2)
+    assert engine.draw(0)["motion"] == ("Tap", 0)
     # Nothing blocks a low priority once the motion has ended.
     model.IsMotionFinished.return_value = True
     engine.draw(0.1)
@@ -404,6 +415,11 @@ def test_motion_sound_lip_sync_is_optional_and_ends_with_the_motion(rig):
     engine = make(motion_lip_sync=True)
     engine.command("motion", "Tap", 0, False)
     engine.draw(0.3)
+    assert engine.draw(0)["mouth"] == pytest.approx(1, abs=0.05)
+    engine.command("seek", 0.1)
+    assert engine.draw(0)["mouth"] == pytest.approx(0, abs=0.05)
+    engine.draw(5)
+    engine.command("seek", 0.3)
     assert engine.draw(0)["mouth"] == pytest.approx(1, abs=0.05)
     engine.command("motion", "Idle", 0, False)
     state = engine.draw(0)

@@ -286,6 +286,17 @@ class Renderer:
             self._levels[path] = read_levels(path)
         self._speech = (self._levels[path], offset, gain, motion)
 
+    def _follow_sound(self, offset):
+        """Drive the mouth from the motion's own sound, unless speak() is active."""
+        sound = self._sounds.get(self.motion[:2]) if self.motion else None
+        if not self.motion_lip_sync or not sound or not self.info["lip_sync_ids"]:
+            return
+        if self._speech is None or self._speech[3]:
+            try:
+                self._speak(sound, offset, 1.0, motion=True)
+            except (OSError, ValueError) as exc:
+                self.events.append(["error", str(exc)])
+
     def _seek(self, seconds):
         duration = self._duration()
         if self.model.Version() != 3 or not self.motion or duration is None:
@@ -311,9 +322,7 @@ class Renderer:
             position += step
         self.elapsed, self.playing = seconds, True
         self._pending = [e for e in self._timing[group, index][1] if e[0] > seconds]
-        if self._speech and self._speech[3]:
-            levels, _, gain, _ = self._speech
-            self._speech = (levels, seconds, gain, True)
+        self._follow_sound(seconds)
 
     def _duration(self):
         return self._timing.get(self.motion[:2], (None,))[0] if self.motion else None
@@ -364,12 +373,6 @@ class Renderer:
                 ]
             )
             self._pending = list(timed)
-            if self.motion_lip_sync and sound and self.info["lip_sync_ids"]:
-                if self._speech is None or self._speech[3]:
-                    try:
-                        self._speak(sound, 0.0, 1.0, motion=True)
-                    except (OSError, ValueError) as exc:
-                        self.events.append(["error", str(exc)])
             self.playing = True
             self.priority = priority
             self.shuffle = self.return_shuffle = False
@@ -377,14 +380,15 @@ class Renderer:
             self.elapsed = 0.0
             self.return_to = None
             self.repeat = (group, index) if loop else None
+            self._follow_sound(0.0)
         elif name == "restart":
             m.StopAllMotions()
             m.ResetPose()
             self.elapsed = 0.0
             if self.motion:
-                shuffle = self.shuffle
-                self.command("motion", *self.motion, self.priority or FORCE)
-                self.shuffle = shuffle
+                shuffle, priority = self.shuffle, self.priority
+                self.command("motion", *self.motion)
+                self.shuffle, self.priority = shuffle, priority or FORCE
         elif name == "seek":
             self._seek(*args)
         elif name == "reset_visibility":
