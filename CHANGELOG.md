@@ -18,6 +18,7 @@
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
 - Pause a player that leaves the screen, and resume it from the same pose. A list scrolled on, another tab, a hidden parent or window used to end playback for good after ten seconds.
+- macOS: show a new pet only after the client has reported its position. The overlap could hide the new window again and quit its client.
 - Renderers no longer run the application's script again. A script that ends with a bare `ft.run(main)` works, and large applications start their models faster.
 - Survive a system sleep on Windows. Pending frames used to time out on wakeup.
 - Report a rejected command through `on_error` without ending playback. Values that cannot reach the renderer raise `ValueError` in the calling method. Commands now keep their call order.

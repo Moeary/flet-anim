@@ -65,6 +65,7 @@ class FletWindow:
         self._options = PetSettings()
         self._shown = False
         self._placed = asyncio.Event()
+        self._last_event = 0.0
         self._mapped = asyncio.Event()
         self._hidden = asyncio.Event()
         self._x11 = (
@@ -180,6 +181,8 @@ class FletWindow:
             self._set(page, self._options)
             if sys.platform == "darwin":
                 win.opacity = self._options.opacity if self._options.visible else 0
+                page.update()
+                await self._settle()
             win.visible = True
             page.update()
             if sys.platform == "linux":
@@ -187,11 +190,38 @@ class FletWindow:
                 await win.to_front()
             if not self._ready.done():
                 self._ready.set_result(None)
+            if sys.platform == "darwin":
+                await self._keep_shown(page)
         except Exception as exc:
             if not self._ready.done():
                 self._ready.set_exception(exc)
 
+    async def _settle(self, quiet: float = 0.3, limit: float = 3) -> None:
+        """Wait until the client has reported every move of the hidden window.
+
+        For each native event the client queries its window in several steps and
+        then applies the result to the Flet control. If the window is shown in
+        between, the result still says hidden and hides it again. Without a
+        visible window, AppKit may also quit the client with status 0.
+        """
+        loop = asyncio.get_running_loop()
+        end = loop.time() + limit
+        self._last_event = loop.time()
+        while (now := loop.time()) < end and (rest := self._last_event + quiet - now) > 0:
+            await asyncio.sleep(rest)
+
+    async def _keep_shown(self, page: ft.Page, duration: float = 1) -> None:
+        """Show the window again if a report from before did arrive late."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + duration
+        while loop.time() < end and self._page is page:
+            if not page.window.visible:
+                page.window.visible = True
+                page.update()
+            await asyncio.sleep(0.05)
+
     async def _event(self, event):
+        self._last_event = asyncio.get_running_loop().time()
         if event.type in (ft.WindowEventType.RESIZED, ft.WindowEventType.RESIZE):
             self._placed.set()
         elif event.type == ft.WindowEventType.SHOW:

@@ -40,6 +40,9 @@ async def client(monkeypatch, *, visible=True):
         wait_until_visible=AsyncMock(),
     )
     surface._placed.set()
+    # The next test covers the real intervals.
+    monkeypatch.setattr(surface, "_settle", AsyncMock())
+    monkeypatch.setattr(surface, "_keep_shown", AsyncMock())
     await surface._connected(SimpleNamespace(page=page))
     await surface._ready
     surface._client_pid = 7123
@@ -48,6 +51,34 @@ async def client(monkeypatch, *, visible=True):
     with patch.object(_macos, "window_info", return_value=native()):
         await surface.draw(frame())
     return surface, win, changes, render, notify
+
+
+async def test_window_is_shown_only_after_its_moves_were_reported(monkeypatch):
+    """A state collected before the window was shown would hide it again."""
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((192, 192), Mock())
+    surface._options = anim.PetSettings(x=64, y=100)
+    surface._placed.set()
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    loop, shown = asyncio.get_running_loop(), []
+
+    def update():
+        if win.visible:
+            shown.append(loop.time())
+
+    page = SimpleNamespace(window=win, app_visible=True, add=lambda _: None, update=update)
+    opening = asyncio.create_task(surface._connected(SimpleNamespace(page=page)))
+    for _ in range(4):  # AppKit animates the window to its corner.
+        await asyncio.sleep(0.12)
+        await surface._event(SimpleNamespace(type=_flet.ft.WindowEventType.BLUR))
+        moved = loop.time()
+        assert not shown
+    await asyncio.wait_for(surface._ready, 2)
+    assert len(shown) == 1 and shown[0] - moved >= 0.28
+
+    win.visible = False
+    await asyncio.wait_for(opening, 3)
+    assert win.visible and len(shown) == 2
 
 
 @pytest.mark.parametrize("move", [False, True])
@@ -61,7 +92,8 @@ async def test_hide_does_not_order_out_and_show_reuses_client(monkeypatch, move)
     pos = (212, 170) if move else (64, 100)
     await surface.apply(replace(surface._options, visible=False))
     assert changes[-1] == (*pos, True, 0, True)
-    assert all(entry[2] for entry in changes)
+    # Only the position before the first display is sent to a hidden window.
+    assert not changes[0][2] and all(entry[2] for entry in changes[1:])
     await surface.apply(replace(surface._options, visible=True))
     assert changes[-1] == (*pos, True, 0.35, False)
     await surface.draw(frame(3))

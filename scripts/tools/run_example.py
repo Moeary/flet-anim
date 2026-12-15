@@ -65,12 +65,16 @@ async def exercise_controls(page, kind):
     print("Standalone controls OK", kind, flush=True)
 
 
-async def show_window(page, *, steady=0.5, timeout=10):
+async def show_window(page, *, settle=0.75, steady=0.5, timeout=10):
     """Show a window that started hidden and make sure that it stays shown.
 
-    Every window event of the client reports its whole state. One from before the
-    window was shown can arrive late, set visible back to False and hide it again.
+    For every native event the client collects its window state in several steps and
+    applies it to the control. If that overlaps with showing the window, the stale
+    state hides it again, and macOS may then quit the client with status 0. Apply
+    any new position first and let its events pass.
     """
+    page.update()
+    await asyncio.sleep(settle)
     async with asyncio.timeout(timeout):
         shown = None
         while shown is None or time.monotonic() - shown < steady:
