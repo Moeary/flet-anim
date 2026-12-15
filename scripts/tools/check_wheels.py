@@ -75,7 +75,7 @@ model = anim.Model.load(anim.sample())
 assert len(model.bones) == 19 and set(model.animations) == {"wave","idle"}
 report = model.validate(check_runtime=True)
 assert report.valid and not report.ok and report.runtime.hint
-for name in ('numpy','OpenGL','live2d','glfw','rlottie_python','flet_rive','flet_lottie','flet_anim_spine_runtime'):
+for name in ('numpy','OpenGL','glfw','rlottie_python','flet_rive','flet_lottie','flet_anim_spine_runtime'):
     assert find_spec(name) is None, name
 async def main():
     for name in ('aseprite','dragonbones','sheet','sequence','gif','webp','apng'):
@@ -110,8 +110,8 @@ import sys
 for k in PINS:
     path=runtime_dir(k)/LIBRARY
     assert path.is_relative_to(sys.prefix) and path.is_file()
-    assert bind(path,k).fs_inspect_version() == 1
-print("All four inspection-capable bridges loaded from the wheel.")""",
+    assert bind(path,k).fs_inspect_version() == bind(path,k).fs_control_version() == 1
+print("All five bridges with inspection and controls loaded from the wheel.")""",
             )
         (work / "scripts/tools").mkdir(parents=True)
         shutil.copy2(

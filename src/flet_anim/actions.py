@@ -156,14 +156,23 @@ def _spine_actions(
 
 
 def _live_actions(
-    motions: Iterable[tuple[str, int]], labels: Mapping[str, Sequence[str]] | None = None
+    motions: Iterable[tuple[str, int]],
+    labels: Mapping[str, Sequence[str]] | None = None,
+    durations: Mapping[str, Sequence[float | None]] | None = None,
 ) -> ActionCatalog:
     def rows():
         for index, (group, n) in enumerate(motions):
             key = f"{group}[{n}]"
             titles = labels.get(group, ()) if labels else ()
             title = titles[n] if n < len(titles) else ""
-            yield Action(index, key, (group, n), f"{key} · {title}" if title else key)
+            times = durations.get(group, ()) if durations else ()
+            yield Action(
+                index,
+                key,
+                (group, n),
+                f"{key} · {title}" if title else key,
+                times[n] if n < len(times) else None,
+            )
 
     return ActionCatalog("live2d", rows())
 
@@ -171,7 +180,7 @@ def _live_actions(
 def _live_labels(settings: dict[str, Any]) -> dict[str, list[str]]:
     """Display names are optional. Never expose an absolute asset path in a label."""
     refs = settings.get("FileReferences")
-    groups = refs.get("Motions") if isinstance(refs, dict) else settings.get("motions")
+    groups = refs.get("Motions") if isinstance(refs, dict) else None
     if groups is None:
         return {}
     if not isinstance(groups, dict):
@@ -184,13 +193,12 @@ def _live_labels(settings: dict[str, Any]) -> dict[str, list[str]]:
         for i, entry in enumerate(entries):
             if not isinstance(entry, dict):
                 raise ValueError(f"Invalid motion {group!r}[{i}]")
-            name = entry.get("Name", entry.get("name"))
+            name = entry.get("Name")
             if not isinstance(name, str) or not name.strip():
-                file = entry.get("File", entry.get("file", ""))
+                file = entry.get("File", "")
                 name = file.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(file, str) else ""
-                for suffix in (".motion3.json", ".mtn"):
-                    if name.lower().endswith(suffix):
-                        name = name[: -len(suffix)]
+                if name.lower().endswith(".motion3.json"):
+                    name = name[: -len(".motion3.json")]
             names.append(name.strip())
         labels[group] = names
     return labels
@@ -201,13 +209,19 @@ def _runtime_actions(info: dict[str, Any]) -> ActionCatalog:
         return _live_actions(
             ((g, i) for g, n in info["motions"].items() for i in range(n)),
             info.get("motion_labels"),
+            info.get("motion_durations"),
         )
     names = info.get("animations", {})
     return _spine_actions(names, names if isinstance(names, dict) else None)
 
 
 def _file_actions(
-    src: str | Path, *, kind: str = "auto", family: str | None = None, timeout: float = 30
+    src: str | Path,
+    *,
+    kind: str = "auto",
+    family: str | None = None,
+    timeout: float = 30,
+    extra: Mapping[str, Sequence[str]] | None = None,
 ) -> ActionCatalog:
     """Read only the entry point and skeleton. Never open textures or motion sidecars."""
     from .inspection import _inspect_binary
@@ -229,10 +243,16 @@ def _file_actions(
     ):
         if family is not None:
             raise ValueError("family applies to Spine only")
-        refs = doc.get("FileReferences", doc)
-        if not isinstance(refs, dict) or not isinstance(refs.get("Moc", refs.get("model")), str):
+        if "FileReferences" not in doc:
+            from .live2d.resources import CUBISM_2
+
+            raise ValueError(CUBISM_2)
+        refs = doc["FileReferences"]
+        if not isinstance(refs, dict) or not isinstance(refs.get("Moc"), str):
             raise ValueError("Expected a Live2D model settings file")
         labels = _live_labels(doc)
+        for group, names in (extra or {}).items():
+            labels.setdefault(group, []).extend(names)
         return _live_actions(
             ((g, i) for g, entries in labels.items() for i in range(len(entries))), labels
         )

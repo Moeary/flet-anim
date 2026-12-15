@@ -33,6 +33,7 @@ class CustomBuildHook(BuildHookInterface):
                             b"fs_inspect_source",
                             b"fs_inspect_setup",
                             b"fs_inspect_pose",
+                            b"fs_control_version",
                         )
                     ):
                         raise RuntimeError(

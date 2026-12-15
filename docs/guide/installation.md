@@ -33,8 +33,8 @@ python -m venv .venv
 | Lottie、TGS、dotLottie | 主包的 `[lottie]` | 当前平台可用的 rlottie-python |
 | Rive | 主包的 `[rive]` | 完整桌面客户端。打包时 Flutter 文件由官方 flet-rive 提供 |
 | Spine | 主包的 `[spine]` | 本地编译一个或多个版本，或安装对应平台的独立运行时 wheel |
-| Live2D | 主包的 `[live2d]` | 受支持的平台安装绑定。Mac 另需本地兼容构建 |
-| 所有 Python 依赖 | 主包的 `[all]` | 同样需要准备 Spine 桥接库和适合当前系统的 Live2D 绑定 |
+| Live2D | 主包的 `[live2d]` | 自备官方 Cubism SDK for Native，本地编译一次桥接库 |
+| 所有 Python 依赖 | 主包的 `[all]` | 同样需要准备 Spine 和 Live2D 的桥接库 |
 
 主包只生成 `flet_anim-0.8.0-py3-none-any.whl`，Spine 动态库由 `flet_anim_spine_runtime-0.8.0-py3-none-<平台>.whl` 单独提供。两者都通过 `import flet_anim as anim` 使用。单独安装运行时不会安装播放器。pip 的 [extras](https://packaging.python.org/en/latest/specifications/dependency-specifiers/) 只追加依赖，无法控制同名项目的 [wheel 平台匹配](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/)，所以两个 wheel 使用不同的发行名称和互不重叠的文件目录。
 
@@ -53,7 +53,7 @@ python -m flet_anim play --sample gif
 
 ### 从本地 wheel 安装
 
-用 `pixi run --locked build` 生成主包和源码包。准备四套运行时后执行 `pixi run --locked native-wheel` 会额外生成本机运行时 wheel。以下示例在 Windows x64 上运行。在其他系统上将第二个文件换成同一台机器上生成的实际文件名。
+用 `pixi run --locked build` 生成主包和源码包。准备五套运行时后执行 `pixi run --locked native-wheel` 会额外生成本机运行时 wheel。以下示例在 Windows x64 上运行。在其他系统上将第二个文件换成同一台机器上生成的实际文件名。
 
 ```powershell
 python -m pip install "./dist/flet_anim-0.8.0-py3-none-any.whl[all]" "./dist/flet_anim_spine_runtime-0.8.0-py3-none-win_amd64.whl" "flet[desktop]==1.1.4"
@@ -61,21 +61,39 @@ python -m pip check
 python -m flet_anim doctor --backend spine --backend live2d --strict
 ```
 
-只有主包时，先安装 `[spine]`，随后用 `python -m flet_anim build-spine 4.2` 构建示例所需的运行时，或用 `all` 构建四个版本。首轮构建需要网络、CMake 3.20+ 和 C++17 编译器。Linux 使用本机平台标签，无 manylinux 承诺。Spine 运行时定位依次使用明确设置的 `FLET_SPINE_HOME`、单独安装的运行时、当前 Pixi 项目或 venv 的本地构建目录。运行时不提供时，加载控件不会自动从网络安装。
+只有主包时，先安装 `[spine]`，随后用 `python -m flet_anim build-spine 4.2` 构建示例所需的运行时，或用 `all` 构建五个版本。首轮构建需要网络、CMake 3.20+ 和 C++17 编译器。Linux 使用本机平台标签，无 manylinux 承诺。Spine 运行时定位依次使用明确设置的 `FLET_SPINE_HOME`、单独安装的运行时、当前 Pixi 项目或 venv 的本地构建目录。运行时不提供时，加载控件不会自动从网络安装。
 
 本地 Ubuntu 或 Debian x86_64 测试时，可把 Windows 命令中的第二个包换成 `flet_anim_spine_runtime-0.8.0-py3-none-linux_x86_64.whl`。当前文件在 Debian 12 上构建，四个 ELF 库均引用 `GLIBC_2.29` 和 `GLIBCXX_3.4.29`。这两个符号版本不能代替完整的系统兼容测试。系统较旧、使用其他 CPU 或需要其他 C++ 运行库时，优先在目标机器构建。
 
-### 在 Mac 上使用 Live2D
+### 编译 Live2D 桥接库
 
-在 Mac 上 `[live2d]` 使用系统的 CGL 上下文，跳过不兼容的 stock 1.1.1 绑定。开发者可从带 0.8 改动的目录执行 `bash scripts/tools/verify_mac.sh`。使用其他项目的 venv 时，应在那个 venv 中独立构建。需要 CMake 3.26+ 和 Xcode Command Line Tools。
+Live2D 是需要单独启用的扩展。两份协议由 Live2D 直接与使用者订立，FletAnim 不能代为接受。在你本人同意之前，本库不会下载、编译或加载任何 Live2D 文件。三个桌面系统的步骤相同，编译需要 CMake 3.20+ 和 C++17 编译器，macOS 上是 Xcode Command Line Tools。使用其他项目的 venv 时，在那个 venv 中运行。
 
 ```bash
-python -m flet_anim build-live2d
+python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
 python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/character.model3.json"
 ```
 
-兼容构建只作用于本机。若显式设置了 `FLET_ANIM_LIVE2D_STOCK=1`，请在验证本地绑定前移除。详见[平台说明](platforms.md)。
+先用浏览器从官网下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本。命令会显示两份协议的链接，输入 `agree` 表示接受，之后用这份 SDK 编译。省略 `--sdk` 时会尝试从官网自动下载，但官网可能拒绝自动下载（HTTP 403），届时请按提示改用浏览器。
+
+桌面应用也可以在窗口中完成同样的步骤，SDK 的位置用 `sdk=` 传入。弹窗列出协议，勾选并点击接受后才会继续。用户拒绝或安装失败时返回 `False`，已经就绪时直接返回 `True`。
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+async def main(page: ft.Page):
+    if await anim.setup_live2d(page, language="zh"):
+        page.add(anim.Live2D("character.model3.json", width=400, height=600))
+```
+
+接受记录按系统用户保存，每个用户只问一次，协议链接更新后会重新询问。记录不在运行时目录中，把应用拷给别人不会带走你的同意。`FLET_ANIM_CONFIG_DIR` 可以改变保存位置，`anim.live2d.license.revoke()` 撤回同意。没有终端的环境可传入 `--accept-license`，只应由接受协议的本人使用。网站访客不能替服务器接受，请由服务器管理者运行 `build-live2d`。
+
+`--sdk` 接受压缩包、解压后的目录或其中的 `Core` 目录，也可以写进环境变量 `CUBISM_SDK`。命令只从压缩包取出头文件、当前系统的 Core 动态库和许可文本，再下载固定版本的官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework) 并核对 SHA-256。加 `--offline` 可只用已下载的缓存。
+
+产物写入当前环境，用 `FLET_ANIM_LIVE2D_HOME` 可以改到别处。两个文件缺一不可，桥接库是 `flet_cubism`，Core 是官方动态库的副本。要换用另一份 Core，设置 `FLET_ANIM_CUBISM_CORE` 或传入 `anim.Live2D(path, core=...)`。分发应用前请看[分发与授权](../project/distribution.md#live2d)。
 
 ### 离线开发包
 
@@ -96,6 +114,8 @@ python -m flet_anim doctor --backend gif --strict
 `dist/` 根目录还可能保存原生运行时、旧版本和应用归档。需要演示程序请另取[示例 ZIP](examples.md)。`pixi run --locked -e quality release-check` 额外检查本机运行时、Rive 共装和文档示例，需先构建本机运行时。正式发布的步骤见[发布流程](../project/releasing.md)。
 
 ## 从 0.7 升级
+
+Live2D 不再依赖 live2d-py，改用本库自己的桥接库。升级后按[上文](#编译-live2d-桥接库)编译一次，原来的 `live2d-py` 可以卸载。播放接口不变，`FLET_ANIM_LIVE2D_STOCK` 已取消。Cubism 2 的 `.moc` 模型不再支持，请重新导出。
 
 先在新环境中安装并检查应用。公开导入仍为 `import flet_anim as anim`。应用持有自己的文件时，可以直接传入路径。以前调用 `anim.sample()`、`--sample` 或保存了示例名称的桌宠布局，需要用 `examples fetch 组件名` 或从对应版本的示例目录或 ZIP 获取相关组件。使用 Pixi 开发环境时，源码中的 `examples/` 已可用。普通 wheel 安装、`pip install .` 以及 `[all]` 均不附带示例。详见[按需获取与离线使用](examples.md)。
 

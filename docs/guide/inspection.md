@@ -35,7 +35,7 @@ if report.ok:
 
 ### 检查真实渲染和生成预览
 
-静态检查会在 Spine JSON 的所有皮肤中查找图集区域，包括 4.1 和 4.2 的序列贴图。缺少区域时，`missing_region` 会指出皮肤、插槽和附件。二进制骨架的静态检查仅覆盖文件依赖和版本头。要验证实际模型能否加载，可用以下命令运行一次隔离渲染。
+静态检查会在 Spine JSON 的所有皮肤中查找图集区域，包括 4.1 起的序列贴图。缺少区域时，`missing_region` 会指出皮肤、插槽和附件。二进制骨架的静态检查仅覆盖文件依赖和版本头。要验证实际模型能否加载，可用以下命令运行一次隔离渲染。
 
 ```bash
 python -m flet_anim validate --sample spine --render
@@ -81,27 +81,26 @@ python -m flet_anim inspect --sample spine --structure > lumi.json
 | --- | --- | --- |
 | Spine JSON、指向 JSON 的 ViewerEX 配置 | 基础包 | 骨骼父子关系、初始变换、插槽顺序、混合模式、皮肤和附件 |
 | Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 至 0.8 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
-| Live2D 模型 JSON 或单个 `.moc3` | live2d-py 或本地兼容绑定。V3 清单不要求贴图、动作或物理配置 | ArtMesh ID、顶点数、三角形数、Part、参数范围及显示名称 |
+| Live2D 模型 JSON 或单个 `.moc3` | Cubism Core，无需桥接库、图形驱动、贴图或动作 | ArtMesh 与部件的层级、参数范围、显示名称、顶点数、纹理编号、遮罩来源、初始透明度和绘制顺序 |
 | Cubism `.cdi3.json` 显示信息 | 基础包 | 部件、参数和参数分组的名称，不含网格或骨架 |
-| Cubism `.moc3` 或其配置文件 | 显式指定受信任的 Cubism Core | 另可查询网格与 Part 关系、部件树、纹理编号、遮罩来源、初始透明度和绘制顺序。可用字段取决于 Core 版本 |
 
 `inspect_model(src, kind="auto", atlas=None, family=None, core=None, timeout=30)` 返回不可变的 `ModelStructure`。原生解析在隔离的子进程中进行，调用方应保留 `if __name__ == "__main__"`。在异步界面中读取尚未挂载的外部模型，可用 `await asyncio.to_thread(anim.inspect_model, path)`。只处理可信输入，进程隔离不能代替安全沙箱。
 
 ## Live2D 的图层
 
-Cubism 的 Part 是部件，ArtMesh 是可绘制网格。没有 Part 的模型仍可能有大量 ArtMesh。Live2D 不会生成虚构的 Spine 骨骼。默认按 SDK 索引列出网格，`order=None` 表示不知道真实绘制顺序。显示名来自模型声明的 DisplayInfo、同名 `.cdi3.json` 或 UserData 中的 ArtMesh 标签。读取独立的 `.moc3` 时也会查找同名的 `.cdi3.json` 与 `.user3.json`。调用控制命令请传 ID，显示名可以重复。
+Cubism 的 Part 是部件，ArtMesh 是可绘制网格。没有 Part 的模型仍可能有大量 ArtMesh。Live2D 不会生成虚构的 Spine 骨骼。默认按 SDK 索引列出网格，用 `--top-first` 按绘制顺序排列。显示名来自模型声明的 DisplayInfo、同名 `.cdi3.json` 或 UserData 中的 ArtMesh 标签。读取独立的 `.moc3` 时也会查找同名的 `.cdi3.json` 与 `.user3.json`。调用控制命令请传 ID，显示名可以重复。
 
 ```bash
 python -m flet_anim inspect "/path/to/actor.moc3" --layers
 python -m flet_anim inspect "/path/to/actor.model3.json" --layers
 python -m flet_anim inspect "/path/to/actor.model3.json" --parts --parameters
 python -m flet_anim inspect "/path/to/actor.cdi3.json" --parameters --search eye
-python -m flet_anim inspect "/path/to/actor.model3.json" --core "/path/to/Live2DCubismCore.dll" --layers --part PartFace --top-first
+python -m flet_anim inspect "/path/to/actor.model3.json" --layers --part PartFace --top-first
 ```
 
-可在 `anim.Live2D(path, core=...)`、`anim.inspect_model(path, core=...)` 或环境变量 `FLET_ANIM_CUBISM_CORE` 中指定自己有权使用的 Core 动态库路径。该库是可执行代码，请从可信来源取得。不会自动在模型目录寻找动态库，也不会读取配置中指定的可执行路径。只查询结构时也可以单独使用 Core，无需安装绑定。仅有 `.moc3` 且使用 live2d-py 时，工具会在私有临时目录创建一个指向原文件的最小配置，结束时自动清理。播放仍需要模型配置、贴图、live2d-py 和图形驱动。
+默认使用 `build-live2d` 复制的 Cubism Core。也可在 `anim.Live2D(path, core=...)`、`anim.inspect_model(path, core=...)`、命令行的 `--core` 或环境变量 `FLET_ANIM_CUBISM_CORE` 中指定另一份动态库。该库是可执行代码，请从可信来源取得。不会自动在模型目录寻找动态库，也不会读取配置中指定的可执行路径。播放另外需要桥接库、模型配置、贴图和图形驱动。
 
-Core 查询使用独立的初始姿势。绑定未暴露的实时透明度和层次顺序一律留空。网格高亮只叠加线框。显隐和透明度控制针对 Part，不能逐个隐藏任意 ArtMesh。参见 [Cubism Core API](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core-api-reference/) 与[分发说明](../project/distribution.md)。
+`inspect_model()` 读取初始姿势。播放中的 `get_pose()` 给出当前绘制顺序和可见性，透明度不足半个色阶的网格视为不可见。网格高亮只叠加线框。显隐和透明度控制针对 Part，不能逐个隐藏任意 ArtMesh。参见 [Cubism Core API](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core-api-reference/) 与[分发说明](../project/distribution.md)。
 
 ## 在自己的 Flet 页面里放置检查面板
 

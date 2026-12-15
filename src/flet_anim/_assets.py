@@ -9,6 +9,7 @@ from typing import Any
 from .actions import _live_labels
 from .catalog import ModelFile
 from .live2d.inspection import from_display
+from .live2d.resources import CUBISM_2
 from .model import ModelIssue, ModelResource, ModelValidation, _stamp
 from .spine.inspection import read_json
 from .spine.runtime import PINS
@@ -84,7 +85,7 @@ class _Files:
 
     def sidecar(self, role: str, name: Any, required: bool = True) -> None:
         path = self.ref(role, name, required)
-        if path is None or (role == "motion" and path.suffix.lower() == ".mtn"):
+        if path is None:
             return
         try:
             doc = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -96,61 +97,54 @@ class _Files:
             self.issue("invalid_sidecar", path, f"Invalid {role} {path.name}: {exc}", required)
 
     def live(self, doc: dict[str, Any]) -> None:
-        modern = "FileReferences" in doc
-        self.file = ModelFile(self.path, "live2d", "model3" if modern else "model")
-        refs = doc.get("FileReferences") if modern else doc
+        self.file = ModelFile(self.path, "live2d", "model3")
+        if "FileReferences" not in doc:
+            self.file = ModelFile(self.path, "live2d", "model")
+            self.issue("unsupported_version", self.path, CUBISM_2)
+            return
+        refs = doc["FileReferences"]
         if not isinstance(refs, dict):
             self.issue("invalid_settings", self.path, "Expected a FileReferences object")
             return
-        name = refs.get("Moc" if modern else "model")
+        name = refs.get("Moc")
         moc = self.ref("moc", name)
-        if isinstance(name, str) and not name.lower().endswith((".moc", ".moc3")):
-            self.issue("invalid_moc", self.path, "Expected a .moc or .moc3 model")
-        elif moc and moc.suffix.lower() == ".moc3":
+        if isinstance(name, str) and not name.lower().endswith(".moc3"):
+            self.issue("invalid_moc", self.path, "Expected a .moc3 model")
+        elif moc:
             try:
                 with moc.open("rb") as source:
                     if source.read(4) != b"MOC3":
                         self.issue("invalid_moc", moc, "Missing Cubism MOC3 header")
             except OSError as exc:
                 self.issue("unreadable_file", moc, str(exc))
-        textures = refs.get("Textures" if modern else "textures")
+        textures = refs.get("Textures")
         if not isinstance(textures, list) or not textures:
             self.issue("invalid_textures", self.path, "Missing Live2D texture list")
         else:
             for texture in textures:
                 self.ref("texture", texture)
         for field in ("Physics", "Pose", "UserData", "DisplayInfo"):
-            key = (
-                field
-                if modern
-                else {"UserData": "user_data", "DisplayInfo": "display_info"}.get(
-                    field, field.lower()
-                )
-            )
-            if refs.get(key) not in (None, ""):
+            if refs.get(field) not in (None, ""):
                 self.sidecar(
-                    "display" if field == "DisplayInfo" else key.lower(),
-                    refs[key],
+                    "display" if field == "DisplayInfo" else field.lower(),
+                    refs[field],
                     field in ("Physics", "Pose"),
                 )
-            elif (
-                modern
-                and field in ("UserData", "DisplayInfo")
-                and self.path.name.lower().endswith(".model3.json")
+            elif field in ("UserData", "DisplayInfo") and self.path.name.lower().endswith(
+                ".model3.json"
             ):
                 suffix = ".cdi3.json" if field == "DisplayInfo" else ".user3.json"
                 side = self.path.name[: -len(".model3.json")] + suffix
                 if (self.path.parent / side).is_file():
                     self.sidecar("display" if field == "DisplayInfo" else "userdata", side, False)
-        file_key = "File" if modern else "file"
-        expressions = refs.get("Expressions" if modern else "expressions", [])
+        expressions = refs.get("Expressions", [])
         if expressions is None:
             expressions = []
         if not isinstance(expressions, list):
             self.issue("invalid_expressions", self.path, "Expected an expression list")
         else:
             for item in expressions:
-                label = item.get("Name" if modern else "name") if isinstance(item, dict) else None
+                label = item.get("Name") if isinstance(item, dict) else None
                 if not isinstance(label, str) or not label or label in self.expressions:
                     self.issue(
                         "invalid_expression", self.path, "Missing or duplicate expression name"
@@ -158,12 +152,12 @@ class _Files:
                 else:
                     self.expressions.append(label)
                 if isinstance(item, dict):
-                    self.sidecar("expression", item.get(file_key))
+                    self.sidecar("expression", item.get("File"))
         try:
             self.motion_labels = _live_labels(doc)
         except ValueError:
             pass  # Collect all invalid groups and entry diagnostics below.
-        motions = refs.get("Motions" if modern else "motions", {})
+        motions = refs.get("Motions", {})
         if motions is None:
             motions = {}
         if not isinstance(motions, dict):
@@ -180,13 +174,13 @@ class _Files:
                         )
                         continue
                     self.motions.append((group, index))
-                    self.sidecar("motion", entry.get(file_key))
-                    if sound := entry.get("Sound" if modern else "sound"):
+                    self.sidecar("motion", entry.get("File"))
+                    if sound := entry.get("Sound"):
                         self.ref("sound", sound, False)
-        areas = doc.get("HitAreas" if modern else "hit_areas")
+        areas = doc.get("HitAreas")
         if isinstance(areas, list):
             for entry in areas:
-                area = entry.get("Name" if modern else "name") if isinstance(entry, dict) else None
+                area = entry.get("Name") if isinstance(entry, dict) else None
                 if isinstance(area, str) and area and area not in self.hit_areas:
                     self.hit_areas.append(area)
 

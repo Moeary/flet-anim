@@ -1,11 +1,12 @@
 import importlib.util
 import json
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 import flet_anim as anim
 
@@ -208,7 +209,11 @@ def test_detection_rejects_unknown(tmp_path):
 
 
 def test_no_eager_native_imports():
-    assert all(m not in sys.modules for m in ("OpenGL.GL", "live2d", "glfw", "rlottie_python"))
+    code = "import sys, flet_anim; print({'OpenGL', 'numpy', 'glfw', 'rlottie_python'} & {*sys.modules})"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "set()"
 
 
 async def test_repeated_apng_scrubbing():
@@ -262,3 +267,16 @@ def test_defensive_asset_checks(tmp_path):
         SheetSource(BASE / "sheet.png", (53, 29), 12, None, None)
     with pytest.raises(ValueError, match="Unknown animation kind"):
         anim.available("unknown")
+
+
+@pytest.mark.parametrize("zoom", [1, 0.5])
+async def test_mirrored_frames_flip_exactly(zoom):
+    async with anim.Gif(anim.sample("gif"), width=160, height=120).session() as s:
+        plain = (await s.frame(0, ("view", zoom, 0.2, 0))).image()
+        turned = (await s.frame(0, ("mirror", True), ("view", zoom, -0.2, 0))).image()
+        difference = ImageChops.difference(ImageOps.mirror(turned), plain)
+        assert max(ImageStat.Stat(difference).mean) < 0.5 and plain.getbbox()
+    view = anim.Gif(anim.sample("gif"), mirrored=True)
+    assert view.mirrored
+    view.set_mirrored(False)
+    assert not view.mirrored and view._take_commands() == [("mirror", False)]

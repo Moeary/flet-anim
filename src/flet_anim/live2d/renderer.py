@@ -1,55 +1,107 @@
-"""Native live2d-py backend. This module is only instantiated in the worker."""
+"""Live2D playback over the local Cubism bridge. Only instantiated in the worker."""
 
 import json
 import math
+import random
 from pathlib import Path
+from typing import Any
+
+import numpy as np
+from OpenGL import GL
+from OpenGL.GL.EXT.framebuffer_object import glGenerateMipmapEXT
+from PIL import Image
 
 from ..actions import _live_labels
 from ..structure import LayerMesh, LayerPose, ModelPose
-from .inspection import core_path, from_sdk, labels, read_live
+from ._native import ADD, ADD_AFTER_PHYSICS, HOLD
+from .inspection import labels
+from .resources import motion_entries, motion_timing, physics_outputs, stem, user_data
+from .speech import RATE, level_at, read_levels
+
+FORCE = 3
 
 
-def validate_source(src: str) -> Path:
-    path = Path(src).resolve(strict=True)
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Invalid Live2D model settings: {path.name}")
-    refs = data.get("FileReferences")
-    if isinstance(refs, dict):
-        moc, textures = refs.get("Moc"), refs.get("Textures")
-    else:
-        moc, textures = data.get("model"), data.get("textures")
-    if not isinstance(moc, str) or not moc.lower().endswith((".moc", ".moc3")):
-        raise ValueError("Expected a model JSON referencing .moc or .moc3")
-    if not isinstance(textures, list) or not textures:
-        raise ValueError("Missing Live2D texture list")
-    for name in [moc, *textures]:
-        if not isinstance(name, str) or not (path.parent / name).is_file():
-            raise FileNotFoundError(f"Missing Live2D asset: {name}")
-    return path
-
-
-def _interaction_info(settings, parameters):
-    def records(key):
-        entries = settings.get(key)
-        if isinstance(entries, list):
-            yield from (entry for entry in entries if isinstance(entry, dict))
-
-    names = []
-    for collection, key in (("HitAreas", "Name"), ("hit_areas", "name")):
-        for item in records(collection):
-            name = item.get(key)
-            if isinstance(name, str) and name:
-                names.append(name)
-    lips: list[str] = []
-    for group in records("Groups"):
-        if group.get("Target") == "Parameter" and group.get("Name") == "LipSync":
+def _group(settings, name, fallback, parameters):
+    """Parameters of an editor group, or the standard ones if the file has no such group."""
+    groups = settings.get("Groups")
+    found = None
+    for group in groups if isinstance(groups, list) else ():
+        if (
+            isinstance(group, dict)
+            and group.get("Target") == "Parameter"
+            and group.get("Name") == name
+        ):
             ids = group.get("Ids")
-            if isinstance(ids, list):
-                lips.extend(p for p in ids if isinstance(p, str) and p in parameters)
-    if not lips:
-        lips = [p for p in ("ParamMouthOpenY", "PARAM_MOUTH_OPEN_Y") if p in parameters]
-    return {"hit_areas": list(dict.fromkeys(names)), "lip_sync_ids": list(dict.fromkeys(lips))}
+            found = (found or []) + [
+                p for p in (ids if isinstance(ids, list) else ()) if p in parameters
+            ]
+    return list(dict.fromkeys([p for p in fallback if p in parameters] if found is None else found))
+
+
+def _mouth_parameters(settings, parameters):
+    names = ("ParamMouthOpenY", "PARAM_MOUTH_OPEN_Y")
+    return _group(settings, "LipSync", names, parameters) or [p for p in names if p in parameters]
+
+
+def _eye_parameters(settings, parameters):
+    """An empty group is the author's choice not to blink."""
+    names = ("ParamEyeLOpen", "ParamEyeROpen", "PARAM_EYE_L_OPEN", "PARAM_EYE_R_OPEN")
+    return _group(settings, "EyeBlink", names, parameters)
+
+
+def _hit_areas(settings, drawables):
+    """ArtMesh indices by area name."""
+    areas: dict[str, list[int]] = {}
+    rows = settings.get("HitAreas")
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and isinstance(row.get("Name"), str) and row["Name"]:
+            found = areas.setdefault(row["Name"], [])
+            if row.get("Id") in drawables:
+                found.append(drawables[row["Id"]])
+    return areas
+
+
+def _upload(path):
+    """Upload one atlas page for trilinear minification."""
+    with Image.open(path) as source:
+        rgba = source.convert("RGBA")
+    texture = GL.glGenTextures(1)
+    GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+    GL.glTexImage2D(
+        GL.GL_TEXTURE_2D,
+        0,
+        GL.GL_RGBA,
+        *rgba.size,
+        0,
+        GL.GL_RGBA,
+        GL.GL_UNSIGNED_BYTE,
+        rgba.tobytes(),
+    )
+    # Apple's legacy profile only has the EXT name.
+    (GL.glGenerateMipmap if GL.glGenerateMipmap else glGenerateMipmapEXT)(GL.GL_TEXTURE_2D)
+    GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR_MIPMAP_LINEAR)
+    GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
+    return int(texture)
+
+
+# Less than half a step of an 8-bit channel. Faded layers may keep such a remainder.
+FAINT = 0.5 / 255
+
+
+def _contains(points, triangles, x, y):
+    """Whether any triangle of a mesh covers the point."""
+    if not len(triangles) or not (
+        (points.min(axis=0) <= (x, y)).all() and (points.max(axis=0) >= (x, y)).all()
+    ):
+        return False
+    a, b, c = (points[triangles[:, i]].astype(float) for i in range(3))
+    sides = [
+        (q[:, 0] - p[:, 0]) * (y - p[:, 1]) - (q[:, 1] - p[:, 1]) * (x - p[:, 0])
+        for p, q in ((a, b), (b, c), (c, a))
+    ]
+    area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    inside = np.all(np.array(sides) * np.sign(area) >= 0, axis=0)
+    return bool((inside & (area != 0)).any())
 
 
 class Renderer:
@@ -60,17 +112,26 @@ class Renderer:
         *,
         src,
         sdk,
-        core=None,
         auto_blink=True,
         auto_breath=True,
         lip_sync_ids=None,
         motion=None,
         expression=None,
         loop=False,
+        shuffle=False,
+        extra_motions=None,
+        extra_expressions=None,
+        physics=True,
+        motion_lip_sync=False,
+        mirrored=False,
     ):
+        self.mirrored = bool(mirrored)
+        self._offset = (0.0, 0.0)
         self.width, self.height = width, height
         self.highlight = None
-        self.model = sdk.Model()
+        self._scale = 1.0
+        self.model: Any = None
+        self._textures: list[int] = []
         self.parameters = {}
         self.lip_sync = None
         self.auto_blink = bool(auto_blink)
@@ -82,106 +143,369 @@ class Renderer:
         self.playing = False
         self.repeat = None
         self.return_to: tuple[str, int] | None = None
-        self.motion = None
-        self.expression = None
+        self.motion: tuple[str, int, bool] | None = None
+        self.expression: str | list[str] | None = None
+        # Expression names by blending channel, and the rest of a temporary one.
+        self._shown: dict[int, str] = {}
+        self._temporary: float | None = None
         self.elapsed = 0.0
+        self.priority = 0
+        self.shuffle: str | bool = False
+        self.return_shuffle: str | bool = False
+        self.offsets = {}
+        self.physics = True
+        self.motion_lip_sync = bool(motion_lip_sync)
+        self.tint = None
+        self._colors: dict[tuple[str, int], tuple] = {}
+        # Levels, position, gain and whether the sound belongs to the motion.
+        self._speech: tuple[list[float], float, float, bool] | None = None
+        self._pending: list[tuple[float, str]] = []
+        self._random = random.Random()
         try:
-            m = self.model
-            # Explicitly separate parsing and renderer creation so that SDK
-            # builds with different default renderer settings behave alike.
-            m.LoadModelJson(str(src), False)
-            m.CreateRenderer()
-            m.Resize(width, height)
-            m.SetAutoBlink(auto_blink)
-            m.SetAutoBreath(auto_breath)
-            self.info = {
-                "version": m.Version(),
-                "sdk": sdk.__version__,
-                "motions": m.GetMotionGroups(),
-                "expressions": m.GetExpressions(),
-                "parameters": {
-                    name: [
-                        m.GetParamMinByIndex(i),
-                        m.GetParamMaxByIndex(i),
-                        m.GetParamDefaultByIndex(i),
-                    ]
-                    for i, name in enumerate(m.GetParamIds())
-                },
-                "parts": m.GetPartIds(),
-            }
-            settings = json.loads(Path(src).read_text(encoding="utf-8-sig"))
-            # The SDK can enumerate groups in a different order from the JSON.
-            # Keep file order for known groups and use the actual playable counts.
-            labels_by_group = _live_labels(settings)
-            counts = self.info["motions"]
-            self.info["motions"] = {
-                name: counts[name] for name in (*labels_by_group, *counts) if name in counts
-            }
-            self.info["motion_labels"] = labels_by_group
-            self.info.update(_interaction_info(settings, self.info["parameters"]))
-            library = core_path(core)
-            if library and m.Version() == 3:
-                self.structure = read_live(Path(src), library)
-                if [layer.id for layer in self.structure.layers] != list(m.GetDrawableIds()):
-                    raise ValueError("The Core and renderer disagree about the ArtMesh IDs")
-            else:
-                self.structure = labels(from_sdk(m, self.info["parameters"]), Path(src), settings)
+            src = Path(src)
+            settings = json.loads(src.read_text(encoding="utf-8-sig"))
+            refs = settings["FileReferences"]
+            data = (src.parent / refs["Moc"]).read_bytes()
+            self.model = m = sdk.model(data)
+            self.structure = labels(m.structure, src, settings)
             self._drawables = {layer.id: layer.index for layer in self.structure.layers}
-            self.info.update(drawables=list(self._drawables), structure=self.structure.to_dict())
+            self._order = {p.id: p.index for p in self.structure.parameters}
+            self._parts = {p.id: p.index for p in self.structure.parts}
+            parameters = {
+                p.id: [p.minimum, p.maximum, p.default] for p in self.structure.parameters
+            }
+            self._areas = _hit_areas(settings, self._drawables)
+            mouth = _mouth_parameters(settings, parameters)
+            m.groups(_eye_parameters(settings, parameters), mouth)
+            self.info = {
+                "version": 3,
+                "moc": self.structure.version,
+                "sdk": sdk.version,
+                "parameters": parameters,
+                "parts": list(self._parts),
+                "hit_areas": list(self._areas),
+                "lip_sync_ids": mouth,
+                "drawables": list(self._drawables),
+                "structure": self.structure.to_dict(),
+            }
+            self._load_resources(src, settings, extra_motions or {}, extra_expressions or {})
             if lip_sync_ids:
                 for name in lip_sync_ids:
-                    if name not in self.info["parameters"]:
+                    if name not in parameters:
                         raise ValueError(f"Unknown lip sync parameter: {name}")
                 self.info["lip_sync_ids"] = lip_sync_ids
+            self._textures = [_upload(src.parent / name) for name in refs["Textures"]]
+            m.start_renderer(width, height, self._textures)
+            self._place()
+            if not physics:
+                self.command("physics", False)
             if motion is not None:
                 self.command("motion", *motion, loop)
+            elif shuffle is not False:
+                self.command("random", shuffle, True)
             if expression is not None:
                 self.command("expression", expression)
         except BaseException:
             self.close()
             raise
 
+    def _load_resources(self, src, settings, extra_motions, extra_expressions):
+        """Index every file, then load motions and expressions when they are first used."""
+        refs = settings["FileReferences"]
+        for key, load in (("Physics", self.model.load_physics), ("Pose", self.model.load_pose)):
+            if isinstance(name := refs.get(key), str) and name:
+                self._read(src.parent / name, load)
+        labels_by_group = {name: list(rows) for name, rows in _live_labels(settings).items()}
+        groups = refs.get("Motions")
+        counts = {
+            name: len(rows)
+            for name, rows in (groups.items() if isinstance(groups, dict) else ())
+            if isinstance(rows, list) and rows
+        }
+        self._files: dict[tuple[str, int], tuple[Path, float, float]] = {}
+        self._loaded: dict[tuple[str, int], int] = {}
+        self._broken: set[tuple[str, int]] = set()
+        self._timing: dict[tuple[str, int], tuple[float | None, list[tuple[float, str]]]] = {}
+        self._sounds: dict[tuple[str, int], Path] = {}
+        self._levels: dict[Path, list[float]] = {}
+        for group, index, file, sound in motion_entries(settings):
+            if file:
+                entry, path = groups[group][index], src.parent / file
+                fades = (entry.get("FadeInTime"), entry.get("FadeOutTime"))
+                self._files[group, index] = (
+                    path,
+                    *(float(v) if isinstance(v, (int, float)) else -1.0 for v in fades),
+                )
+                self._timing[group, index] = motion_timing(path)
+            if sound and (src.parent / sound).is_file():
+                self._sounds[group, index] = (src.parent / sound).resolve()
+        for group, files in extra_motions.items():
+            for file in files:
+                index, path = counts.get(group, 0), Path(file)
+                if not path.is_file():
+                    raise ValueError(f"Cannot load the motion {path.name}")
+                counts[group] = index + 1
+                titles = labels_by_group.setdefault(group, [])
+                titles.extend([""] * (index - len(titles)))
+                titles[index:] = [stem(path)]
+                self._files[group, index] = (path, -1.0, -1.0)
+                self._timing[group, index] = motion_timing(path)
+        self._expressions: dict[str, Path] = {}
+        rows = refs.get("Expressions")
+        for row in rows if isinstance(rows, list) else ():
+            if isinstance(row, dict) and isinstance(row.get("File"), str):
+                name = row.get("Name")
+                name = name if isinstance(name, str) and name else stem(Path(row["File"]))
+                self._expressions[name] = src.parent / row["File"]
+        for name, file in extra_expressions.items():
+            if not Path(file).is_file():
+                raise FileNotFoundError(f"Missing Live2D expression: {Path(file).name}")
+            self._expressions[name] = Path(file)
+        self._faces: dict[str | float, int] = {}
+        self._fades: dict[str, float] = {}
+        self.info["motions"] = counts
+        self.info["motion_labels"] = labels_by_group
+        self.info["expressions"] = list(self._expressions)
+        self.info["motion_durations"] = {
+            group: [self._timing.get((group, i), (None,))[0] for i in range(count)]
+            for group, count in counts.items()
+        }
+        self.info["motion_sounds"] = [
+            [group, index, str(path)] for (group, index), path in self._sounds.items()
+        ]
+        self.info["events"] = sorted(
+            {value for _, rows in self._timing.values() for _, value in rows}
+        )
+        self.info["user_data"] = user_data(src, settings)
+        self._physics_outputs = physics_outputs(src, settings)
+
+    @staticmethod
+    def _read(path, load):
+        try:
+            return load(path.read_bytes())
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"Missing Live2D asset: {path.name}") from exc
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            detail = exc if isinstance(exc, (OSError, ValueError)) else "incomplete data"
+            raise ValueError(f"Cannot load {path.name}: {detail}") from exc
+
+    def _motion(self, group, index):
+        """The bridge index of a motion, loading its file on first use."""
+        key = group, index
+        if type(index) is not int or not 0 <= index < self.info["motions"].get(group, 0):
+            raise ValueError(f"Unknown motion {group!r}[{index}]")
+        if key not in self._loaded:
+            try:
+                if key not in self._files:
+                    raise ValueError(f"Motion {group!r}[{index}] has no file")
+                path, *fades = self._files[key]
+                self._loaded[key] = self._read(
+                    path, lambda data: self.model.add_motion(data, *fades)
+                )
+            except (OSError, ValueError) as exc:
+                self._broken.add(key)
+                raise ValueError(str(exc)) from exc
+        return self._loaded[key]
+
+    def _choose(self, group):
+        """Pick a motion, avoiding an immediate repeat when there is an alternative."""
+        counts = self.info["motions"]
+        if group is not True and group not in counts:
+            raise ValueError(f"Unknown motion group: {group!r}")
+        groups = counts if group is True else [group]
+        options = [(g, i) for g in groups for i in range(counts[g]) if (g, i) not in self._broken]
+        if not options:
+            raise ValueError("The model has no motions to choose from")
+        current = self.motion[:2] if self.motion else None
+        return self._random.choice([o for o in options if o != current] or options)
+
+    def _random_motion(self, group, loop, *priority):
+        """Start a chosen motion, reporting and skipping files that cannot be loaded."""
+        while True:
+            chosen = self._choose(group)
+            try:
+                self.command("motion", *chosen, loop, *priority)
+                return chosen
+            except ValueError as exc:
+                if chosen not in self._broken:
+                    raise
+                self.events.append(["error", str(exc)])
+
+    def _part(self, name):
+        if name not in self._parts:
+            raise ValueError(f"Unknown part: {name}")
+        return self._parts[name]
+
+    def _paint(self, released):
+        """Reapply every color in call order, because a Part also colors its children."""
+        self.model.color(*released, None, None)
+        for kind in ("part", "layer"):
+            for (target, index), (multiply, screen) in self._colors.items():
+                if target == kind:
+                    self.model.color(kind, index, multiply, screen)
+
+    def _face(self, name):
+        """The bridge index of an expression, loading its file on first use."""
+        if name not in self._faces:
+            path = self._expressions[name]
+
+            def load(data):
+                fade = json.loads(data.decode("utf-8-sig")).get("FadeOutTime", 1.0)
+                self._fades[name] = float(fade)
+                return self.model.add_expression(data)
+
+            self._faces[name] = self._read(path, load)
+        return self._faces[name]
+
+    def _blank(self, fade):
+        """An expression without parameters, to fade out the previous one."""
+        if fade not in self._faces:
+            empty = {"FadeInTime": fade, "FadeOutTime": fade, "Parameters": []}
+            self._faces[fade] = self.model.add_expression(json.dumps(empty).encode())
+        return self._faces[fade]
+
+    def _show(self, value):
+        """Expressions in different channels add up. One channel cross-fades."""
+        names = [value] if isinstance(value, str) else list(value or ())
+        channels = list(self._expressions)
+        wanted = {0: names[0]} if len(names) == 1 else {channels.index(n) + 1: n for n in names}
+        loaded = {channel: self._face(name) for channel, name in wanted.items()}
+        for channel, name in self._shown.items():
+            if channel not in wanted:
+                self.model.show_expression(channel, self._blank(self._fades[name]))
+        for channel, name in wanted.items():
+            if self._shown.get(channel) != name:
+                self.model.show_expression(channel, loaded[channel])
+        self._shown = wanted
+
+    def _set_expression(self, value, duration=None):
+        names = [value] if isinstance(value, str) else list(value or ())
+        for name in names:
+            if name not in self._expressions:
+                raise ValueError(f"Unknown expression: {name}")
+        if duration is not None and (len(names) != 1 or not 0 < duration <= 3600):
+            raise ValueError("Invalid temporary expression duration")
+        self._show(names)
+        self._temporary = duration
+        if duration is None:
+            self.expression = names if len(names) > 1 else names[0] if names else None
+
+    def _speak(self, path, offset, gain, *, motion=False):
+        if not self.info["lip_sync_ids"]:
+            raise ValueError("No lip sync parameters in this model")
+        if path not in self._levels:
+            self._levels[path] = read_levels(path)
+        self._speech = (self._levels[path], offset, gain, motion)
+
+    def _follow_sound(self, offset):
+        """Drive the mouth from the motion's own sound, unless speak() is active."""
+        sound = self._sounds.get(self.motion[:2]) if self.motion else None
+        if not self.motion_lip_sync or not sound or not self.info["lip_sync_ids"]:
+            return
+        if self._speech is None or self._speech[3]:
+            try:
+                self._speak(sound, offset, 1.0, motion=True)
+            except (OSError, ValueError) as exc:
+                self.events.append(["error", str(exc)])
+
+    def _seek(self, seconds):
+        duration = self._duration()
+        if not self.motion or duration is None:
+            raise ValueError("The current motion has no seekable timeline")
+        group, index, loop = self.motion
+        seconds = math.fmod(seconds, duration) if loop else min(seconds, duration)
+        m, motion = self.model, self._motion(group, index)
+        m.stop_motions()
+        m.reset_pose()
+        # Motions fade in over the saved pose. Start from the defaults so that
+        # the same time always shows the same frame.
+        m.reset_parameters()
+        m.start_motion(motion)
+        # The first update fixes the start time. Simulating the last seconds
+        # lets hair and cloth follow the motion instead of jumping.
+        self._advance(0.0, seeking=True)
+        position = max(0.0, seconds - 4.0)
+        if position:
+            self._advance(position, seeking=True)
+        while position < seconds:
+            step = min(1 / 30, seconds - position)
+            self._advance(step, seeking=True)
+            position += step
+        self.elapsed, self.playing = seconds, True
+        self._pending = [e for e in self._timing[group, index][1] if e[0] > seconds]
+        self._follow_sound(seconds)
+
+    def _duration(self):
+        return self._timing.get(self.motion[:2], (None,))[0] if self.motion else None
+
     def command(self, name, *args):
         m = self.model
         if name == "one_shot":
             group, index, resume = args
+            shuffle: str | bool = False
             if resume is None:
                 resume = self.return_to or self.repeat
+                shuffle = self.shuffle or self.return_shuffle
             if resume is not None:
                 idle, num = resume
-                if type(num) is not int or not 0 <= num < self.info["motions"].get(idle, 0):
-                    raise ValueError(f"Unknown motion {idle!r}[{num}]")
+                self._motion(idle, num)
             self.command("motion", group, index, False)
             if resume is not None:
                 self.return_to = (idle, num)
+                self.return_shuffle = shuffle
+        elif name == "random":
+            group, loop, *rest = args
+            chosen = self._random_motion(group, loop, *rest)
+            if loop and self.motion == (*chosen, loop):
+                self.shuffle = group
         elif name == "motion":
-            group, index, loop = args
-            if type(index) is not int or not 0 <= index < self.info["motions"].get(group, 0):
-                raise ValueError(f"Unknown motion {group!r}[{index}]")
+            group, index, loop, *rest = args
+            priority = rest[0] if rest else FORCE
+            number = self._motion(group, index)
+            if priority < FORCE and self.playing and priority <= self.priority:
+                return  # Like the Cubism samples, only a higher priority interrupts.
             self.iterations = 0
             self._end_motion("replaced")
-            m.StartMotion(group, index, 3)
-            self.events.append(["motion_start", {"group": group, "index": index}])
+            m.start_motion(number)
+            duration, timed = self._timing.get((group, index), (None, []))
+            sound = self._sounds.get((group, index))
+            self.events.append(
+                [
+                    "motion_start",
+                    {
+                        "group": group,
+                        "index": index,
+                        "duration": duration,
+                        "sound": str(sound) if sound else None,
+                    },
+                ]
+            )
+            self._pending = list(timed)
             self.playing = True
+            self.priority = priority
+            self.shuffle = self.return_shuffle = False
             self.motion = (group, index, loop)
             self.elapsed = 0.0
             self.return_to = None
             self.repeat = (group, index) if loop else None
+            self._follow_sound(0.0)
         elif name == "restart":
-            m.StopAllMotions()
-            m.ResetPose()
+            m.stop_motions()
+            m.reset_pose()
             self.elapsed = 0.0
             if self.motion:
+                shuffle, priority = self.shuffle, self.priority
                 self.command("motion", *self.motion)
+                self.shuffle, self.priority = shuffle, priority or FORCE
+        elif name == "seek":
+            self._seek(*args)
         elif name == "reset_visibility":
             for index in self._hidden:
                 self._restore_part(index)
             self._hidden.clear()
         elif name in ("part", "part_visible"):
             part, value = args
-            if part not in self.info["parts"]:
-                raise ValueError(f"Unknown part: {part}")
-            index = self.info["parts"].index(part)
+            index = self._part(part)
             if name == "part_visible":
                 if value:
                     if index in self._hidden:
@@ -198,8 +522,10 @@ class Renderer:
                 raise ValueError("Expected opacity between 0 and 1")
         elif name == "reset_parameters":
             self.parameters.clear()
+            self.offsets.clear()
             self.lip_sync = None
-            m.ResetAllParameters()
+            self._speech = None
+            m.reset_parameters()
         elif name == "lip_sync":
             (level,) = args
             if level is not None and not 0 <= level <= 1:
@@ -207,25 +533,46 @@ class Renderer:
             if level is not None and not self.info["lip_sync_ids"]:
                 raise ValueError("No lip sync parameters in this model")
             self.lip_sync = level
+        elif name == "speak":
+            src, delay, gain = args
+            self._speech = None
+            if src is not None:
+                self._speak(Path(src), -delay, gain)
+        elif name == "physics":
+            self.physics = bool(args[0])
+        elif name == "tint":
+            self.tint = None if args[0] is None and args[1] is None else tuple(args)
+        elif name == "color":
+            kind, identifier, color, *rest = args
+            screen = rest[0] if rest else None
+            if kind == "part":
+                key = kind, self._part(identifier)
+            elif identifier in self._drawables:
+                key = kind, self._drawables[identifier]
+            else:
+                raise ValueError(f"Unknown ArtMesh: {identifier}")
+            self._colors.pop(key, None)
+            if color is not None or screen is not None:
+                self._colors[key] = (color, screen)
+            self._paint(key)
         elif name == "stop_motion":
             self.iterations = 0
             self._end_motion("stopped")
             self.motion = None
             self.repeat = None
             self.return_to = None
-            m.StopAllMotions()
+            self.shuffle = self.return_shuffle = False
+            m.stop_motions()
         elif name == "expression":
-            value, *duration = args
-            if duration and (len(duration) != 1 or value is None or not 0 < duration[0] <= 3600):
-                raise ValueError("Invalid temporary expression duration")
+            self._set_expression(*args)
+        elif name == "offset":
+            param, value = args
+            if param not in self.info["parameters"]:
+                raise ValueError(f"Unknown parameter: {param}")
             if value is None:
-                m.ResetExpression()
-            elif value in self.info["expressions"]:
-                m.SetExpression(value, duration[0] * 1000 if duration else -1.0)
+                self.offsets.pop(param, None)
             else:
-                raise ValueError(f"Unknown expression: {value}")
-            if not duration:
-                self.expression = value
+                self.offsets[param] = value
         elif name == "parameter":
             param, value = args
             if param not in self.info["parameters"]:
@@ -243,72 +590,113 @@ class Renderer:
                 raise ValueError(f"Unknown ArtMesh: {identifier}")
             self.highlight = identifier
         elif name == "drag":
-            m.Drag(*args)
+            # As in the official samples, the height spans -1 to 1 with y up.
+            x, y = self._column(args[0]), args[1]
+            m.gaze((x - self.width / 2) * 2 / self.height, (self.height / 2 - y) * 2 / self.height)
         elif name == "hit":
-            x, y = args
-            return {
-                "x": x,
-                "y": y,
-                "drawables": m.HitDrawable(x, y, False),
-                "parts": m.HitPart(x, y, False),
-                "areas": [area for area in self.info["hit_areas"] if m.IsAreaHit(area, x, y)],
-            }
+            return {"x": args[0], "y": args[1], **self._hit(*args)}
         elif name == "view":
             scale, x, y = args
-            m.SetScale(scale)
-            m.SetOffset(x, y)
+            self._scale, self._offset = scale, (x, y)
+            self._place()
+        elif name == "mirror":
+            self.mirrored = bool(args[0])
+            self._place()
         elif name == "blink":
-            m.SetAutoBlink(bool(args[0]))
             self.auto_blink = bool(args[0])
         elif name == "breath":
-            m.SetAutoBreath(bool(args[0]))
             self.auto_breath = bool(args[0])
         else:
             raise ValueError(f"Unknown Live2D command: {name}")
 
+    def _column(self, x):
+        """Map a displayed column to the unmirrored picture the SDK draws."""
+        return self.width - x if self.mirrored else x
+
+    def _place(self):
+        """Fit the canvas into the view. The matrix is column-major like in GL."""
+        width, height, left, top = self.model.canvas
+        x, y = self._offset
+        aspect = self.width / self.height
+        fit = min(2 * max(aspect, 1) / width, 2 * max(1 / aspect, 1) / height)
+        fit *= self._scale
+        sx, sy = fit * min(1 / aspect, 1), fit * min(aspect, 1)
+        x = (-x if self.mirrored else x) - left * sx
+        self._matrix = [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, x, y - top * sy, 0, 1]
+
+    def get_parameters(self):
+        """Values of the latest pose, including motion, physics and overrides."""
+        return dict(zip(self._order, self.model.parameters, strict=True))
+
     def _restore_part(self, index):
-        default = self.structure.part(self.info["parts"][index]).opacity
-        self.model.SetPartOpacity(
-            index, self.opacities.get(index, 1.0 if default is None else default)
+        self.model.set_part_opacity(
+            index, self.opacities.get(index, self.structure.parts[index].opacity)
         )
 
-    def _vertices(self, index, matrix):
-        values = self.model.GetDrawableVertices(index)
-        result = []
-        # Cubism exposes the GL column-major model-view-projection matrix.
-        for x, y in zip(values[::2], values[1::2], strict=True):
-            w = matrix[3] * x + matrix[7] * y + matrix[15]
-            if not w:
-                raise ValueError("Invalid Cubism projection")
-            u = (matrix[0] * x + matrix[4] * y + matrix[12]) / w
-            v = (matrix[1] * x + matrix[5] * y + matrix[13]) / w
-            result.append(((u + 1) * self.width / 2, (1 - v) * self.height / 2))
-        return tuple(result)
+    def _vertices(self, index):
+        """Deformed vertices in frame pixels."""
+        m = self._matrix
+        points = self.model.vertices(index).astype(float)
+        x = points[:, 0] * m[0] + m[12]
+        y = points[:, 1] * m[5] + m[13]
+        if self.mirrored:
+            x = -x
+        pixels = np.stack(((x + 1) * self.width / 2, (1 - y) * self.height / 2), axis=1)
+        return tuple(map(tuple, pixels.tolist()))
+
+    def _hit(self, column, row):
+        """ArtMeshes and Parts below a pixel, front to back, and the named areas."""
+        m, model = self._matrix, self.model
+        x = (self._column(column) / self.width * 2 - 1 - m[12]) / m[0]
+        y = (1 - row / self.height * 2 - m[13]) / m[5]
+        layers, parts = self.structure.layers, model.part_opacities
+        alpha, orders = model.opacities, model.orders
+        hit = [
+            i
+            for i in sorted(range(len(layers)), key=lambda i: -orders[i])
+            if alpha[i] > FAINT and _contains(model.vertices(i), model.triangles(i), x, y)
+        ]
+        areas = []
+        for name, meshes in self._areas.items():
+            # Like the official samples, the bounding box of the area counts.
+            for points in map(model.vertices, meshes):
+                if (points.min(axis=0) <= (x, y)).all() and (points.max(axis=0) >= (x, y)).all():
+                    areas.append(name)
+                    break
+        owners = (layers[i].part for i in hit)
+        return {
+            "drawables": [layers[i].id for i in hit],
+            "parts": [p for p in dict.fromkeys(owners) if p and parts[self._parts[p]] > FAINT],
+            "areas": areas,
+        }
 
     def get_mesh(self, identifier):
         if identifier not in self._drawables:
             raise ValueError(f"Unknown ArtMesh: {identifier}")
         index = self._drawables[identifier]
-        vertices = self._vertices(index, self.model.GetMvp())
-        indices = self.model.GetDrawableIndices(index)
-        if any(i < 0 or i >= len(vertices) for i in indices):
+        vertices = self._vertices(index)
+        triangles = self.model.triangles(index)
+        if len(triangles) and triangles.max() >= len(vertices):
             raise ValueError("Invalid ArtMesh triangle index")
-        return LayerMesh(
-            identifier,
-            vertices,
-            tuple(zip(indices[::3], indices[1::3], indices[2::3], strict=True)),
-        )
+        return LayerMesh(identifier, vertices, tuple(map(tuple, triangles.tolist())))
 
     def get_pose(self):
-        matrix = self.model.GetMvp()
-        layers = []
-        for identifier, index in self._drawables.items():
-            points = self._vertices(index, matrix)
-            # Vertices alone cannot establish opacity, clipping or draw order.
-            layers.append(
-                LayerPose(identifier, None, None, None, LayerMesh(identifier, points, ()).bounds)
-            )
-        return ModelPose(self.elapsed, self.width, self.height, tuple(layers))
+        alpha, orders = self.model.opacities, self.model.orders
+        return ModelPose(
+            self.elapsed,
+            self.width,
+            self.height,
+            tuple(
+                LayerPose(
+                    identifier,
+                    orders[index],
+                    None,
+                    alpha[index] > FAINT,
+                    LayerMesh(identifier, self._vertices(index), ()).bounds,
+                )
+                for identifier, index in self._drawables.items()
+            ),
+        )
 
     def paint_overlay(self, buffer):
         from ..core.overlay import paint
@@ -320,40 +708,108 @@ class Renderer:
             group, index, _ = self.motion
             self.events.append(["motion_end", {"group": group, "index": index, "reason": reason}])
         self.playing = False
+        if self._speech and self._speech[3]:
+            self._speech = None
+
+    def _mouth(self):
+        if self.lip_sync is not None or self._speech is None:
+            return self.lip_sync
+        levels, position, gain, _ = self._speech
+        return min(1.0, level_at(levels, position) * gain)
+
+    def _pose(self):
+        pose = {}
+        mouth = self._mouth()
+        if mouth is not None:
+            for param in self.info["lip_sync_ids"]:
+                lo, hi, _ = self.info["parameters"][param]
+                pose[param] = lo + mouth * (hi - lo)
+        pose.update(self.parameters)
+        return pose
+
+    def _advance(self, delta, *, seeking=False):
+        """Update the model, letting physics react to held parameters."""
+        pose = self._pose()
+        outputs = self._physics_outputs if self.physics else ()
+        changes = [(self._order[name], HOLD, value) for name, value in pose.items()]
+        changes += [
+            (self._order[name], ADD_AFTER_PHYSICS if name in outputs else ADD, value)
+            for name, value in self.offsets.items()
+            if name not in pose
+        ]
+        self.model.advance(
+            delta,
+            changes,
+            blink=self.auto_blink,
+            breath=self.auto_breath,
+            physics=self.physics,
+            face=0.0 if seeking else delta,
+        )
+        return pose
+
+    def _timed_events(self, finished):
+        """Motion user data passed since the previous frame."""
+        if self.motion is None:
+            return
+        group, index, _ = self.motion
+        while self._pending and (finished or self._pending[0][0] <= self.elapsed):
+            time, value = self._pending.pop(0)
+            self.events.append(
+                ["animation_event", {"name": value, "time": time, "group": group, "index": index}]
+            )
 
     def draw(self, delta):
         m = self.model
         if self.return_to and not self.playing:
-            self.command("motion", *self.return_to, True)
+            if (shuffle := self.return_shuffle) is not False:
+                self.command("random", shuffle, True)
+            else:
+                self.command("motion", *self.return_to, True)
         elif self.repeat and not self.playing:
-            count = self.iterations
-            self.command("motion", *self.repeat, True)
-            self.iterations = count
+            count, priority, shuffle = self.iterations, self.priority, self.shuffle
+            if shuffle is False:
+                self.command("motion", *self.repeat, True, priority or FORCE)
+            else:
+                self._random_motion(shuffle, True, priority or FORCE)
+            self.iterations, self.shuffle = count, shuffle
         self.elapsed += delta
-        m.Update(delta)
-        # live2d-py saves motion parameters during Update and computes geometry
-        # in Draw. Apply the external pose here without overwriting that baseline.
-        pose = {}
-        if self.lip_sync is not None:
-            for param in self.info["lip_sync_ids"]:
-                lo, hi, _ = self.info["parameters"][param]
-                pose[param] = lo + self.lip_sync * (hi - lo)
-        pose.update(self.parameters)
-        for param, value in pose.items():
-            m.SetParamById(param, value, 1.0)
+        pose = self._advance(delta)
+        if self._temporary is not None:
+            self._temporary -= delta
+            if self._temporary < 1e-6:  # Tolerate the rounding of summed frame times.
+                self._temporary = None
+                self._show(self.expression)
+        speaking = self._speech is not None
+        mouth = self._mouth()
+        if self._speech:
+            levels, position, gain, owned = self._speech
+            position += delta
+            self._speech = (levels, position, gain, owned)
+            if position * RATE >= len(levels):
+                self._speech = None
+                if not owned:
+                    self.events.append(["speech_end", {}])
         for index, value in self.opacities.items():
-            m.SetPartOpacity(index, value)
+            m.set_part_opacity(index, value)
         for index in self._hidden:
-            m.SetPartOpacity(index, 0.0)
-        m.Draw()
-        finished = m.IsMotionFinished()
+            m.set_part_opacity(index, 0.0)
+        m.deform()
+        m.draw(self._matrix)
+        finished = m.motion_finished()
         crossed = int(bool(finished and self.playing and self.repeat))
         self.iterations += crossed
+        if self.playing:
+            self._timed_events(finished)
         if finished:
             self._end_motion("finished")
         events, self.events = self.events, []
         return {
             "time": self.elapsed,
+            "duration": self._duration(),
+            "shuffle": self.shuffle or self.return_shuffle,
+            "physics": self.physics,
+            "speaking": speaking,
+            "mouth": mouth,
             "motion_finished": finished,
             "auto_blink": self.auto_blink,
             "auto_breath": self.auto_breath,
@@ -363,6 +819,7 @@ class Renderer:
             "loops_crossed": crossed,
             "parameters": pose,
             "parameter_overrides": self.parameters.copy(),
+            "parameter_offsets": self.offsets.copy(),
             "lip_sync": self.lip_sync,
             "highlight": self.highlight,
             "hidden_parts": [self.info["parts"][i] for i in sorted(self._hidden)],
@@ -372,4 +829,9 @@ class Renderer:
         }
 
     def close(self):
+        if self.model is not None:
+            self.model.close()
+        if self._textures:
+            GL.glDeleteTextures(self._textures)
+            self._textures = []
         self.model = None

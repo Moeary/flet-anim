@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Run on a Mac from an ordinary Terminal with a graphical login.
+# Run on a Mac from an ordinary Terminal with a graphical login. Set CUBISM_SDK to
+# an official SDK folder or ZIP to build the Live2D bridge. An existing one is kept.
+# Set OFFSCREEN=1 to skip every check that opens windows on the desktop.
 set -euo pipefail
 if [[ -n "${1:-}" ]]; then
     [[ -f "$1" ]] || { echo "Expected an existing local Live2D model JSON" >&2; exit 1; }
@@ -22,13 +24,19 @@ if ! pixi install --locked; then
 fi
 pixi run --locked cmake --version
 pixi run --locked native --jobs 3
-pixi run --locked python -m flet_anim build-live2d --jobs 3
-pixi run --locked doctor --probe --strict
+if [[ -n "${CUBISM_SDK:-}" ]]; then
+    pixi run --locked python -m flet_anim build-live2d --jobs 3
+fi
+pixi run --locked python scripts/tools/probe_backends.py
 pixi run --locked validate --sample spine --render
 pixi run --locked examples-zip
 pixi run --locked python -m flet_anim actions --sample spine --format pairs
 export REQUIRE_SPINE=1
 pixi run --locked test
+if [[ -n "${OFFSCREEN:-}" ]]; then
+    echo "Offscreen checks completed. Desktop window checks were skipped."
+    exit
+fi
 pixi run --locked desktop-test
 pixi run --locked actions-test
 pixi run --locked gallery-test

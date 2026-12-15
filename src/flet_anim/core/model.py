@@ -8,7 +8,7 @@ from typing import Any, Self
 
 from ..actions import Action, ActionCatalog, ActionRef, _file_actions, _runtime_actions
 from ..behavior import ModelBehavior
-from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part
+from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part, Shape
 from .session import Command, Frame, RenderError, RenderSession
 from .view import AnimationView
 
@@ -95,6 +95,19 @@ class ModelSession(RenderSession):
             raise ValueError("Provide a non-empty layer ID")
         return LayerMesh.from_dict(await self._query("mesh", layer=layer))
 
+    async def get_shapes(self) -> tuple[Shape, ...]:
+        """Read Spine bounding boxes and points for the most recent pose."""
+        if not self.info.get("controls"):
+            raise ValueError("Shapes need a current Spine runtime")
+        rows: Any = await self._query("shapes")
+        return tuple(
+            Shape(**dict(row, points=tuple((x, y) for x, y in row["points"]))) for row in rows
+        )
+
+    async def get_parameters(self) -> dict[str, float]:
+        """Read current Live2D parameter values, after motion, physics and overrides."""
+        return await self._query("parameters")
+
     async def hit_test(self, x: float, y: float) -> dict[str, Any]:
         """Query a rendered pixel without advancing playback or emitting an on_hit event."""
         if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (x, y)) or not (
@@ -146,11 +159,13 @@ class ModelView(AnimationView):
             if self._info:
                 table = _runtime_actions(self._info)
             else:
-                table = _file_actions(
-                    self.src, kind=self._module.split(".")[1], family=self._options.get("family")
-                )
+                table = self._file_actions()
             self._action_cache = (self._generation, bool(self._info), table)
         return self._action_cache[2]
+
+    def _file_actions(self, **extra: Any) -> ActionCatalog:
+        kind, family = self._module.split(".")[1], self._options.get("family")
+        return _file_actions(self.src, kind=kind, family=family, **extra)
 
     def play_action(self, action: ActionRef, *, loop: bool = True, once: bool = False) -> Action:
         """Select by index, key, native value or Action. Once returns to the prior loop."""
@@ -198,7 +213,11 @@ class ModelView(AnimationView):
 
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         if self._behavior is not None and not self.paused:
-            self._behavior._advance(delta, busy=bool(commands or frame.events))
+            self._behavior._advance(
+                delta,
+                busy=bool(commands)
+                or any(kind not in ("animation_event", "speech_end") for kind, _ in frame.events),
+            )
 
     async def _dispatch(self, kind, data):
         if kind == "hit" and self._behavior is not None and self._tap_rules:

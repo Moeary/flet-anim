@@ -10,7 +10,7 @@ from importlib.util import find_spec
 from typing import Literal
 
 _GRAPHICS = ("glfw", "OpenGL", "numpy")
-DEPENDENCIES = {"live2d": (*_GRAPHICS, "live2d"), "spine": _GRAPHICS, "lottie": ("rlottie_python",)}
+DEPENDENCIES = {"live2d": _GRAPHICS, "spine": _GRAPHICS, "lottie": ("rlottie_python",)}
 RIVE_FILES = (
     "flutter/flet_rive/pubspec.yaml",
     "flutter/flet_rive/lib/flet_rive.dart",
@@ -42,15 +42,7 @@ def missing_dependencies(kind: str) -> tuple[str, ...]:
         deps = tuple(name for name in DEPENDENCIES[kind] if name != "glfw")
     else:
         deps = DEPENDENCIES.get(kind, ())
-
-    def installed(name):
-        if name == "live2d":
-            from .live2d.runtime import sdk_installed
-
-            return sdk_installed()
-        return find_spec(name) is not None
-
-    return tuple(dep for dep in deps if not installed(dep))
+    return tuple(dep for dep in deps if find_spec(dep) is None)
 
 
 def _rive_check() -> BackendCheck:
@@ -102,6 +94,34 @@ def _rive_check() -> BackendCheck:
             "Set FLET_DESKTOP_FLAVOR=full before starting Flet. Linux needs Ubuntu 24.04 x64.",
         )
     return BackendCheck("rive", "ready", "extension_installed")
+
+
+def _live2d_check() -> BackendCheck:
+    from .live2d import license
+    from .live2d.runtime import HINT, bridge_library, core_library
+    from .spine.platforms import check_library
+
+    if not license.accepted():
+        return BackendCheck(
+            "live2d",
+            "missing",
+            "live2d_license_required",
+            "Live2D needs your consent to its license agreements.",
+            license.HINT,
+        )
+    bridge, core = bridge_library(), core_library()
+    missing = [] if bridge.is_file() else [f"the Live2D bridge at {bridge}"]
+    if core is None or not core.is_file():
+        missing.append("the Cubism Core library" + (f" at {core}" if core else ""))
+    if missing:
+        return BackendCheck(
+            "live2d", "missing", "live2d_runtime_missing", "Missing " + " and ".join(missing), HINT
+        )
+    try:
+        check_library(bridge)
+    except (RuntimeError, OSError) as exc:
+        return BackendCheck("live2d", "broken", "live2d_binary_invalid", str(exc), HINT)
+    return BackendCheck("live2d", "ready", "runtime_found")
 
 
 def _spine_check(family: str | None) -> BackendCheck:
@@ -163,23 +183,6 @@ def check_backend(kind: str, *, family: str | None = None) -> BackendCheck:
     if kind == "rive":
         return _rive_check()
     missing = missing_dependencies(kind)
-    if kind == "live2d":
-        from .live2d.runtime import compatibility_issue
-
-        if issue := compatibility_issue():
-            hint = "python -m flet_anim build-live2d"
-            if set(missing) - {"live2d"}:
-                hint = 'python -m pip install "flet-anim[live2d]" && ' + hint
-            if os.getenv("FLET_ANIM_LIVE2D_STOCK") == "1":
-                hint = "Unset FLET_ANIM_LIVE2D_STOCK first. " + hint
-            return BackendCheck(
-                kind,
-                "incompatible" if not missing else "missing",
-                "live2d_local_build_required",
-                issue,
-                hint,
-                missing,
-            )
     if missing:
         return BackendCheck(
             kind,
@@ -190,6 +193,8 @@ def check_backend(kind: str, *, family: str | None = None) -> BackendCheck:
             missing,
             family,
         )
+    if kind == "live2d":
+        return _live2d_check()
     if kind == "spine":
         return _spine_check(family)
     return BackendCheck(kind, "ready", "dependencies_found")

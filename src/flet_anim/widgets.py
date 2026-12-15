@@ -20,6 +20,7 @@ from .lottie import Lottie
 from .spine import Spine
 
 Language = Literal["en", "zh"]
+_SEEKABLE = (Spine, Live2D, Lottie, RasterView)
 
 
 class _Binding:
@@ -409,7 +410,7 @@ class AnimationTimeline(ft.Container):
         self._binding = _Binding(self.refresh, EventName.READY)
         self._auto = auto_refresh
         self._watcher: Future[Any] | None = None
-        self._drag: tuple[int, int, str | None] | None = None
+        self._drag: tuple[int, int, Any] | None = None
         self._last: tuple[float, float] | None = None
         self._slider = ft.Slider(
             min=0,
@@ -444,7 +445,7 @@ class AnimationTimeline(ft.Container):
         player = self.player
         if self._drag is not None:
             return
-        duration = player.duration if isinstance(player, (Spine, Lottie, RasterView)) else None
+        duration = player.duration if isinstance(player, _SEEKABLE) else None
         current = player.current_time if player and duration else 0.0
         state = (current, duration or 0.0)
         if self._last == state:
@@ -453,7 +454,7 @@ class AnimationTimeline(ft.Container):
         self.visible = bool(duration and duration > 0)
         if duration and self.visible:
             self._slider.value = min(1.0, max(0.0, current / duration))
-            self._position.value = f"{current:.2f} / {duration:.2f} s"
+            self._position.value = f"{min(current, duration):.2f} / {duration:.2f} s"
         if self._binding.attached:
             self.update()
 
@@ -461,7 +462,7 @@ class AnimationTimeline(ft.Container):
         if type(progress) not in (float, int) or not 0 <= progress <= 1:
             raise ValueError("Expected normalized progress in [0, 1]")
         actor = self.player
-        if not isinstance(actor, (Spine, Lottie, RasterView)) or not actor.duration:
+        if not isinstance(actor, _SEEKABLE) or not actor.duration:
             raise RuntimeError("The current animation has no seekable timeline")
         # Looping players wrap exactly at duration. Preserve the last visible frame.
         end = actor.duration
@@ -470,11 +471,12 @@ class AnimationTimeline(ft.Container):
         actor.seek(min(end, progress * actor.duration))
         self._last = None
 
-    def _identity(self) -> tuple[int, int, str | None] | None:
+    def _identity(self) -> tuple[int, int, Any] | None:
         player = self.player
         if player is None:
             return None
-        return id(player), player._generation, player._state.get("animation")
+        state = player._state
+        return id(player), player._generation, state.get("animation", state.get("motion"))
 
     def _begin(self, event: Any) -> None:
         self._drag = self._identity()

@@ -34,7 +34,6 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
         "glfw",
         "PyOpenGL",
         "numpy",
-        "live2d-py",
         "rlottie-python",
     ):
         try:
@@ -199,7 +198,7 @@ def main():
         from .live2d.build import main as build_live2d
 
         return build_live2d(sys.argv[2:])
-    commands.add_parser("build-live2d", help="Build a local compatibility SDK on macOS or Linux")
+    commands.add_parser("build-live2d", help="Build the local Live2D bridge")
     commands.add_parser("samples", help="Show local sample paths and missing components")
     examples = commands.add_parser(
         "examples", help="List, retrieve or run optional source examples"

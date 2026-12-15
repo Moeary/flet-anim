@@ -76,8 +76,11 @@ def check_pair(wheel: Path, sdist: Path) -> None:
         for p in (ROOT / "src/flet_anim").rglob("*")
         if p.is_file() and (p.suffix == ".py" or p.name == "py.typed")
     }
-    for name in ("_examples.json", "spine/native/bridge.cpp", "spine/native/CMakeLists.txt"):
-        files["flet_anim/" + name] = ROOT / "src/flet_anim" / name
+    files["flet_anim/_examples.json"] = ROOT / "src/flet_anim/_examples.json"
+    for folder in ("spine/native", "live2d/native"):
+        for path in (ROOT / "src/flet_anim" / folder).rglob("*"):
+            if path.is_file():
+                files[path.relative_to(ROOT / "src").as_posix()] = path
     expected = {f"src/{n}": p for n, p in files.items()}
     for name in ("THIRD_PARTY.md", "docs/project/distribution.md"):
         files["flet_anim/" + name] = ROOT / name

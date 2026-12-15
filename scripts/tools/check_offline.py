@@ -55,8 +55,7 @@ async def main():
     results=await anim.probe("spine","lottie","aseprite","dragonbones","webp")
     assert all(row["status"]=="rendered" for row in results.values()),results
     assert not anim.examples_dir().exists()
-    import live2d
-    assert live2d.Model
+    assert anim.check_backend("live2d").code=="live2d_license_required"
     print("OFFLINE OK",sys.version.split()[0],anim.__version__,flush=True)
 
 if __name__=="__main__":asyncio.run(main())

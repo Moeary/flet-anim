@@ -19,7 +19,7 @@
 
 ```bash
 pixi install --locked
-pixi run --locked native          # 编译四套 Spine 运行时
+pixi run --locked native          # 编译五套 Spine 运行时
 pixi run --locked test            # 单元与渲染测试
 pixi run --locked lint            # 风格检查
 pixi run --locked -e quality typecheck

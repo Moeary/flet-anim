@@ -25,6 +25,7 @@ from .images import AnimatedImage, Gif, ImageSequence, SpriteSheet
 from .inspection import inspect_model
 from .inspector import ModelInspector
 from .live2d import Live2D
+from .live2d.setup import setup_live2d
 from .lottie import Lottie
 from .model import (
     Model,
@@ -47,6 +48,7 @@ from .structure import (
     Attachment,
     Bone,
     BonePose,
+    Constraint,
     Layer,
     LayerMesh,
     LayerPose,
@@ -54,6 +56,7 @@ from .structure import (
     ModelStructure,
     Parameter,
     Part,
+    Shape,
     TreeRow,
 )
 from .web import run_web, web_app
@@ -73,6 +76,7 @@ __all__ = [
     "Bone",
     "BonePose",
     "BackendCheck",
+    "Constraint",
     "DesktopPet",
     "DragonBones",
     "EventName",
@@ -116,6 +120,7 @@ __all__ = [
     "RenderSession",
     "Rive",
     "Session",
+    "Shape",
     "Spine",
     "SpriteSheet",
     "TreeRow",
@@ -125,6 +130,7 @@ __all__ = [
     "probe",
     "detect",
     "run_desktop",
+    "setup_live2d",
     "run_web",
     "sample",
     "example_status",

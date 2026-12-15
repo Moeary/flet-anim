@@ -30,7 +30,10 @@ jobs:
       FLET_SPINE_HOME: ${{ github.workspace }}/.native
       REQUIRE_SPINE: "1"
       FLET_DESKTOP_FLAVOR: full
-      FLET_ANIM_LIVE2D_HOME: ${{ github.workspace }}/.native/live2d-host
+      FLET_ANIM_LIVE2D_HOME: ${{ github.workspace }}/.native/cubism-host
+      # The repository owner sets this variable after accepting the Live2D licenses.
+      # Without it, the Live2D bridge is not built and its native checks are skipped.
+      REQUIRE_LIVE2D: ${{ vars.CUBISM_LICENSE_ACCEPTED == 'true' && '1' || '' }}
       FLET_ANIM_TEST_TIMEOUT: "45"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -75,7 +78,9 @@ jobs:
         if: runner.os == 'macOS' && github.event_name != 'workflow_dispatch'
         run: |
           pixi run --locked native --jobs 3
-          pixi run --locked python -m flet_anim build-live2d --jobs 3
+      - name: Build the Live2D bridge with the official Cubism SDK
+        if: env.REQUIRE_LIVE2D == '1'
+        run: python -m flet_anim build-live2d --accept-license --jobs 3
       - name: Verify the complete Apple Silicon source checkout
         if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
         run: bash scripts/tools/verify_mac.sh
@@ -84,7 +89,7 @@ jobs:
         env:
           REQUIRE_SPINE: ""
         run: pixi run --locked -e minimum test --tb=short
-      - name: Build all four official Spine runtime families
+      - name: Build all five official Spine runtime families
         if: runner.os != 'macOS'
         run: python -m flet_anim build-spine all --jobs 3
       - name: Check code style
@@ -123,6 +128,11 @@ jobs:
         run: |
           python scripts/tools/check_pet_move.py
           python scripts/tools/check_pet.py
+      - name: Show crash reports of the macOS client
+        if: failure() && runner.os == 'macOS'
+        run: |
+          sleep 10
+          python scripts/tools/crash_reports.py
       - name: Check the optional action browser with the installed wheel
         env:
           FLET_SPINE_HOME: ""
@@ -130,7 +140,7 @@ jobs:
       - name: Probe the native backends
         env:
           FLET_SPINE_HOME: ""
-        run: python -m flet_anim doctor --probe --strict
+        run: python scripts/tools/probe_backends.py
       - name: Verify Linux model rendering and export without a display
         if: runner.os == 'Linux'
         env:

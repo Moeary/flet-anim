@@ -105,13 +105,13 @@ python -m flet_anim inspect --sample spine --tree
 python -m flet_anim inspect --sample spine --layers --bone arm0
 ```
 
-在 Python 中使用 `model = anim.inspect_model(path)`，再查 `model.layers`、`model.bones`、`model.parts`。基础包即可读取 Spine JSON 和 Cubism 显示信息。单独的 `.skel` 需要新版 Spine 桥接库，不用准备图集。单独的 `.moc3` 可通过 live2d-py 或受信任的 Core 读取，无需贴图。旧 ABI 2 库可以继续播放，使用新查询前请更新运行时。
+在 Python 中使用 `model = anim.inspect_model(path)`，再查 `model.layers`、`model.bones`、`model.parts`。基础包即可读取 Spine JSON 和 Cubism 显示信息。单独的 `.skel` 需要新版 Spine 桥接库，不用准备图集。单独的 `.moc3` 只需要 Cubism Core，无需贴图。旧 ABI 2 库可以继续播放，使用新查询前请更新运行时。
 
-Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结构」可搜索 ID、按骨骼查看下属插槽、点选高亮、切换显隐和复制 ID。也可把 `anim.ModelInspector` 单独放进自己的 Flet 页面。Live2D 分别列出部件与网格，显式提供受信任的 Cubism Core 后还可读取父子关系、遮罩和初始绘制顺序。详见[模型结构与实时坐标](docs/guide/inspection.md)。
+Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结构」可搜索 ID、按骨骼查看下属插槽、点选高亮、切换显隐和复制 ID。也可把 `anim.ModelInspector` 单独放进自己的 Flet 页面。Live2D 分别列出部件与网格，包括父子关系、遮罩和绘制顺序。详见[模型结构与实时坐标](docs/guide/inspection.md)。
 
 ## 使用 Spine
 
-`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/guide/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0 和 4.1。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
+`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/guide/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0、4.1 和 4.3。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
 
 ```bash
 python -m pip install ".[spine]" "flet[desktop]==1.1.4"
@@ -141,10 +141,10 @@ if __name__ == "__main__":
 
 ## Live2D、Lottie 和 Rive
 
-- `[live2d]` 支持动作、表情、视线跟随、口型、命名区域及参数覆盖。Mac 在同一环境执行 `python -m flet_anim build-live2d`。Linux 的旧 OpenGL 也需要本地兼容绑定。桌面诊断可用 `python -m flet_anim doctor --backend live2d --strict`，加载授权模型另用 `python -m flet_anim inspect "/路径/角色.model3.json"`。
+- `[live2d]` 支持动作、表情、视线跟随、口型、命名区域及参数覆盖，适用于 Cubism 3 至 5 的模型，不支持 Cubism 2 的 `.moc`。渲染由本库自己的桥接库完成，底层是官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)。这是需要单独启用的扩展，先用浏览器下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/)，再运行 `python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"`，由你本人阅读并接受 Live2D 的协议后才会编译。桌面应用可用 `await anim.setup_live2d(page, language="zh")` 在弹窗中完成。用 `python -m flet_anim doctor --backend live2d --strict` 检查，加载授权模型用 `python -m flet_anim inspect "/路径/角色.model3.json"`。
 - `[lottie]` 支持 Lottie JSON、TGS 和 dotLottie。
 - `[rive]` 安装官方 `flet-rive==1.1.4`，其依赖固定为 `flet==1.1.4`。Linux 的 Rive 需要 Ubuntu 24.04 x86-64 完整客户端。Rive 画面由 Flutter 渲染。
-- `[all]` 包含上述 Python 可选依赖。Spine 原生库和 Mac 的 Live2D 兼容绑定另行准备。0.3.0 的既有用户请先看[迁移与修复](docs/guide/installation.md)。
+- `[all]` 包含上述 Python 可选依赖。Spine 和 Live2D 的桥接库另行准备。0.3.0 的既有用户请先看[迁移与修复](docs/guide/installation.md)。
 
 ## Studio 和本地开发
 

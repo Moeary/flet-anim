@@ -1,11 +1,53 @@
 """A private desktop-GL context. Only imported by the renderer process."""
 
+import ctypes
 import os
 import sys
 from contextlib import closing, contextmanager
+from typing import Any
 
 import numpy as np
 from OpenGL import GL
+
+# OpenGL 3 entry points that Apple's legacy profile only provides as EXT.
+_LEGACY = {
+    "glBindFramebuffer",
+    "glBlitFramebuffer",
+    "glDeleteFramebuffers",
+    "glFramebufferTexture2D",
+    "glGenFramebuffers",
+}
+
+
+def _exported(library, name):
+    function = getattr(library, name, None)
+    return ctypes.cast(function, ctypes.c_void_p).value if function else None
+
+
+def proc_address(name: str) -> int | None:
+    """Resolve a GL function of the current context for a native library."""
+    if sys.platform == "darwin":
+        library = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+        return _exported(library, name + "EXT" if name in _LEGACY else name)
+    if os.getenv("PYOPENGL_PLATFORM") == "egl":
+        egl = ctypes.CDLL("libEGL.so.1")
+        egl.eglGetProcAddress.argtypes = [ctypes.c_char_p]
+        egl.eglGetProcAddress.restype = ctypes.c_void_p
+        if address := egl.eglGetProcAddress(name.encode()):
+            return address
+        # Before EGL 1.5, core functions may only be exported by the library.
+        for library in ("libOpenGL.so.0", "libGL.so.1"):
+            try:
+                if address := _exported(ctypes.CDLL(library), name):
+                    return address
+            except OSError:
+                continue
+        return None
+    import glfw
+
+    # ctypes converts a c_void_p result to int or None.
+    pointer: Any = glfw.get_proc_address(name)
+    return pointer
 
 
 def _string(token):

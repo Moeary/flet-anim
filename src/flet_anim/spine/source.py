@@ -16,6 +16,7 @@ class Source:
     atlas: bytes
     directory: Path
     textures: tuple[Path, ...]
+    sampling: tuple[tuple[str, str, str], ...] = ()
 
     def page(self, index: int, name: str) -> Path:
         if self.textures:
@@ -42,6 +43,18 @@ def _get_skeleton(path: Path):
         value = json.loads(data)
         if not isinstance(value, dict):
             raise ValueError("Expected a Spine object")
+        # spine-cpp 3.8 dereferences a null pointer for a skin that only lists
+        # bones or constraints. Give the reader the empty table it expects.
+        skins = value.get("skins")
+        bare = [
+            skin
+            for skin in (skins if isinstance(skins, list) else ())
+            if isinstance(skin, dict) and "attachments" not in skin
+        ]
+        if bare:
+            for skin in bare:
+                skin["attachments"] = {}
+            data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
         return data, value
     return data, None
 
@@ -69,10 +82,26 @@ def _atlas_pages(path: Path) -> list[str]:
     return re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", text)
 
 
+def _sampling(lines: list[str]) -> tuple[str, str, str]:
+    """(minification, magnification, repeat axes) from one atlas page header."""
+    header = {}
+    for line in lines[1:]:
+        key, separator, value = line.partition(":")
+        if not separator:
+            break  # The first region name ends the header.
+        header[key.strip().lower()] = value.strip()
+    # The current format omits default values, and its default is nearest.
+    # Headers without even a size come from other exporters. Keep those smooth.
+    default = "Nearest" if "size" in header else "Linear"
+    names = [v.strip() for v in header.get("filter", default).split(",")]
+    return names[0], names[-1], header.get("repeat", "none").lower()
+
+
 def _combine(files):
     """Concatenate standard atlas pages in memory while preserving each texture's root."""
     pages = []
     textures = []
+    sampling = []
     for path, mapped in files:
         chunks = _atlas_pages(path)
         if mapped and len(chunks) != len(mapped):
@@ -81,6 +110,7 @@ def _combine(files):
             )
         for index, chunk in enumerate(chunks):
             lines = chunk.splitlines()
+            sampling.append(_sampling(lines))
             texture = mapped[index] if mapped else (path.parent / lines[0].strip()).resolve()
             # Some exporters omit page dimensions, expecting a texture loader
             # to supply them. Our bridge constructs mesh UVs before GL upload.
@@ -91,7 +121,7 @@ def _combine(files):
                     lines.insert(1, f"size: {bitmap.width},{bitmap.height}")
             pages.append("\n".join(lines))
             textures.append(texture)
-    return ("\n\n".join(pages) + "\n").encode(), tuple(textures)
+    return ("\n\n".join(pages) + "\n").encode(), tuple(textures), tuple(sampling)
 
 
 def resolve_source(
@@ -129,5 +159,5 @@ def resolve_source(
         raise ValueError(f"Unsupported Spine version {version!r}. Supported: {', '.join(PINS)}")
     if not files:
         files = [(_infer_atlas(skeleton), ())]
-    atlas_text, textures = _combine(files)
-    return Source(data, doc is None, selected, atlas_text, files[0][0].parent, textures)
+    atlas_text, textures, sampling = _combine(files)
+    return Source(data, doc is None, selected, atlas_text, files[0][0].parent, textures, sampling)

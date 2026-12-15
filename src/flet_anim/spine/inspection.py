@@ -133,7 +133,9 @@ def read_json(
                 entries.append(entry)
                 if check_region and kind in ("mesh", "region", "linkedmesh"):
                     sequence = (
-                        item.get("sequence") if (detected or family) in ("4.1", "4.2") else None
+                        item.get("sequence")
+                        if (detected or family) in ("4.1", "4.2", "4.3")
+                        else None
                     )
                     check_region(entry, sequence)
     return ModelStructure(

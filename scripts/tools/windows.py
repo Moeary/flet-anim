@@ -148,14 +148,13 @@ path = "src"
         raise RuntimeError("Expected a single official Rive extension registration")
     output = stage / "build/windows"
     site = output / "site-packages"
-    for family in ("3.8", "4.0", "4.1", "4.2"):
+    for family in ("3.8", "4.0", "4.1", "4.2", "4.3"):
         folder = site / "flet_anim_spine_runtime/abi2" / family
         for name in ("flet_spine.dll", "LICENSE.spine-runtimes", "source.txt"):
             if not (folder / name).is_file():
                 raise RuntimeError(f"Missing runtime payload: {family}/{name}")
     for pattern in (
         "flet_rive-*.dist-info/licenses/LICENSE",
-        "live2d_py-*.dist-info/licenses/LICENSE",
         "rlottie_python-*.dist-info/LICENSE",
     ):
         if not any(site.glob(pattern)):
@@ -168,7 +167,7 @@ path = "src"
         json.dumps({"version": VERSION, "wheels": wheel_hashes()}, indent=2) + "\n",
         encoding="utf-8",
     )
-    print("Verified one Rive registration, four Spine libraries and runtime notices.")
+    print("Verified one Rive registration, five Spine libraries and runtime notices.")
 
 
 if __name__ == "__main__":

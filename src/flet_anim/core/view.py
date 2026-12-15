@@ -62,10 +62,23 @@ class EventName(StrEnum):
     ANIMATION_CHANGE = "animation_change"
     MOTION_START = "motion_start"
     MOTION_END = "motion_end"
+    ANIMATION_EVENT = "animation_event"
+    TRACK_EVENT = "track_event"
+    SPEECH_END = "speech_end"
 
 
 _EventKey: TypeAlias = Literal[
-    "ready", "error", "hit", "complete", "loop", "animation_change", "motion_start", "motion_end"
+    "ready",
+    "error",
+    "hit",
+    "complete",
+    "loop",
+    "animation_change",
+    "motion_start",
+    "motion_end",
+    "animation_event",
+    "track_event",
+    "speech_end",
 ]
 
 
@@ -150,6 +163,7 @@ class AnimationView(ft.Container):
         on_complete: Callback[dict[str, Any]] | None = None,
         on_loop: Callback[dict[str, Any]] | None = None,
         mouse_tracking: bool = False,
+        mirrored: bool = False,
         **layout,
     ):
         frame_size(width, height)
@@ -163,6 +177,8 @@ class AnimationView(ft.Container):
         self._logical = width, height
         self._module = module
         self._options = dict(options, src=str(Path(src).expanduser().resolve()))
+        if mirrored:
+            self._options["mirrored"] = True
         self._listeners: dict[str, dict[object, Callback[Any]]] = {}
         self._on_ready = on_ready
         self._on_error = on_error
@@ -432,6 +448,15 @@ class AnimationView(ft.Container):
         self._view_transform = (zoom, x, y)
         self._send("view", zoom, x, y, key="view")
 
+    @property
+    def mirrored(self) -> bool:
+        return bool(self._options.get("mirrored"))
+
+    def set_mirrored(self, enabled: bool = True) -> None:
+        """Flip the picture horizontally. Pointer positions and queries follow it."""
+        self._options["mirrored"] = bool(enabled)
+        self._send("mirror", bool(enabled), key="mirror")
+
     def _size_changed(self, e):
         if e.width > 0 and e.height > 0:
             self._logical = e.width, e.height
@@ -622,6 +647,9 @@ class AnimationView(ft.Container):
         self._count = 0
         # RawImage retains the last uploaded packet for channel reconnects.
         # A detached player no longer needs that buffer or its old channel.
+        self._renew_image()
+
+    def _renew_image(self) -> None:
         previous = self._image
         previous.release_channel()
         self._image = _FrameImage(
@@ -736,7 +764,42 @@ class AnimationView(ft.Container):
             packet = await asyncio.to_thread(_encode_web_frame, frame, self._web_format)
             await image.render_encoded(packet)
         else:
-            await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
+            await self._present_local(frame)
+
+    async def _present_local(self, frame: Frame) -> None:
+        """Upload a frame, allowing for a window that has not painted its new control.
+
+        The client opens the image channel while it builds the control. macOS stops
+        painting a covered window, so that can take until the user uncovers it.
+        """
+        generation, retried = self._generation, False
+        while True:
+            image = self._image
+            try:
+                await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
+                return
+            except TimeoutError as exc:
+                # An open channel that stops answering is a lost client.
+                if image._ready.is_set() or not self._mounted:
+                    raise
+                if generation != self._generation:
+                    return
+                page = self.page
+                if not page.app_visible:
+                    await page.wait_until_visible()
+                    if generation != self._generation:
+                        return
+                elif retried:
+                    raise TimeoutError(
+                        "The Flet window did not display the player. "
+                        f"Window visible: {page.window.visible}, "
+                        f"minimized: {page.window.minimized}"
+                    ) from exc
+                else:
+                    log.warning("The Flet window did not open the image channel. Trying again.")
+                    retried = True
+                    self._renew_image()
+                    self.update()
 
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         """Model players can schedule interactions without a separate background task."""

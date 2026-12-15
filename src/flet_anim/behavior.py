@@ -254,7 +254,7 @@ class ModelBehavior:
     def react(self, hit: dict[str, Any]) -> TapAction | None:
         """Apply one hit-test result. Empty space never matches the wildcard."""
         targets = [hit.get("slot"), hit.get("bone")]
-        for key in ("areas", "drawables", "parts"):
+        for key in ("boxes", "areas", "drawables", "parts"):
             names = hit.get(key)
             if isinstance(names, (list, tuple)):
                 targets.extend(names)

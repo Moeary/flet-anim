@@ -27,7 +27,7 @@ class Bone:
 
 @dataclass(frozen=True, slots=True)
 class Part:
-    """A Cubism part. Parent IDs require Cubism Core data."""
+    """A Cubism part. Display info alone has no parent IDs."""
 
     id: str
     name: str
@@ -82,6 +82,26 @@ class Attachment:
     name: str
     kind: str
     path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Constraint:
+    """A Spine constraint that can be adjusted at runtime. Target is an IK goal bone."""
+
+    name: str
+    kind: Literal["ik", "transform", "path", "physics", "slider"]
+    target: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Shape:
+    """A posed Spine bounding box or point, in framebuffer pixels."""
+
+    slot: str
+    name: str
+    kind: Literal["box", "point"]
+    points: tuple[Point, ...]
+    rotation: float = 0
 
 
 def _subtree(nodes: list[tuple[str, str | None]], root: str, recursive: bool) -> set[str]:
@@ -196,8 +216,8 @@ class ModelStructure:
         """Match IDs, labels, owners and attachment names without mutating the model."""
         if bone is not None and part is not None:
             raise ValueError("Choose either a Spine bone or a Live2D part")
-        if part is not None and self.source in ("live2d-sdk", "display-info"):
-            raise ValueError("Part-to-ArtMesh links require an explicit Cubism Core library")
+        if part is not None and self.source == "display-info":
+            raise ValueError("Part-to-ArtMesh links require the model, not its display info")
         bones = (
             None
             if bone is None

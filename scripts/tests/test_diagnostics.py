@@ -4,14 +4,11 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 import flet_anim as anim
 from flet_anim import capabilities
-from flet_anim.live2d import runtime as live
 
 
 def cli(*args, env=None):
@@ -54,22 +51,6 @@ def test_live2d_stdout_is_parseable_even_with_native_diagnostics():
         assert check["model_tested"] is False
     else:
         assert check["hint"] and check["message"]
-
-
-def test_mac_stock_install_has_actionable_status(monkeypatch):
-    monkeypatch.setattr(live, "sys", SimpleNamespace(platform="darwin"))
-    monkeypatch.setattr(live, "platform", SimpleNamespace(machine=lambda: "arm64"))
-    monkeypatch.setattr(live, "sdk_installed", lambda: True)
-    monkeypatch.setattr(live, "local_package", lambda: None)
-    monkeypatch.setattr(capabilities, "missing_dependencies", lambda _: ())
-    monkeypatch.setattr(capabilities.metadata, "version", lambda _: "1.1.1")
-    monkeypatch.delenv("FLET_ANIM_LIVE2D_STOCK", raising=False)
-    assert not anim.available("live2d")
-    issue = anim.check_backend("live2d")
-    assert issue.code == "live2d_local_build_required"
-    assert issue.hint == "python -m flet_anim build-live2d"
-    monkeypatch.setattr(live, "local_package", lambda: Path("local"))
-    assert anim.available("live2d")
 
 
 def test_spine_corrupt_runtime_detected_without_loading(monkeypatch, tmp_path):

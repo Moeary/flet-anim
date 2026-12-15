@@ -154,7 +154,7 @@ async def main(page: ft.Page):
             first.on_click(None)
             await view.flush()
             assert isinstance(view, anim.Gif) and view.paused and view.renderer_pid is None
-            assert not any(find_spec(m) for m in ("glfw", "live2d", "numpy", "flet_rive", "OpenGL"))
+            assert not any(find_spec(m) for m in ("glfw", "numpy", "flet_rive", "OpenGL"))
             second.on_click(None)
             await view.flush()
             assert not view.paused

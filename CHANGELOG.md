@@ -4,8 +4,20 @@
 
 - License FletAnim's own code, documentation and original samples under Apache-2.0.
 - Example downloads now work without signing in to GitHub.
+- Render Live2D through FletAnim's own bridge to the official Cubism Native Framework instead of live2d-py. Run `build-live2d --sdk PATH` once with a Cubism SDK for Native 5-r.5 or newer. Models start faster, old parameter names such as PARAM_ANGLE_X follow gaze and breathing, and live poses report draw order and visibility.
+- Make Live2D an opt-in extension. Each user reads and accepts the Live2D agreements in the terminal or in the `setup_live2d()` dialog. Nothing of Live2D is downloaded, built or loaded before that.
+- Remove support for Cubism 2 (`.moc`) models and the `FLET_ANIM_LIVE2D_STOCK` variable.
+- Add a screen color to `set_part_color()` and `set_layer_color()`.
+- Support Spine 4.3 next to 3.8, 4.0, 4.1 and 4.2.
+- Report Spine event keys and Live2D motion user data through `on_animation_event`.
+- Spine: combine skins, hold attachments, tint the skeleton or a slot, pose and drag bones, follow the pointer, adjust constraints and physics, control track speed, direction and additive blending, set mix defaults, and read bounding boxes and points. Atlas filter, wrap and mipmap settings now apply.
+- Live2D: shuffle idle motions, respect motion priorities, seek, load or discover unlisted motions and expressions, combine expressions, drive the mouth from WAV audio, offset parameters, freeze physics, and tint the model, a Part or an ArtMesh. Motion starts report their duration and sound file.
+- Mirror any frame-based player with `set_mirrored()`, read live Live2D parameter values, and keep combined skins, expressions and the new model options in saved pet layouts.
+- Held Live2D parameters now apply before physics, so hair and cloth react to them.
+- Show a Spine model's most complete skin when its default skin is empty, and frame it by its first pose when the setup pose is far away.
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
+- Wait for a covered or slow window to paint a new player instead of failing with an empty TimeoutError.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.
 - List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
 - Keep JSON action enumeration independent of graphics drivers, textures and motion files. Inspect binary Spine skeletons through the matching native bridge.

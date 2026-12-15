@@ -44,7 +44,7 @@ location=Path(anim.__file__).resolve()
 assert location.is_relative_to(Path(sys.prefix).resolve()), location
 assert not [p for p in location.parent.rglob('*') if p.suffix in {'.so','.dylib','.pyd','.dll'}]
 assert not (location.parent / '_samples').exists()
-assert not (set(sys.modules) & {'glfw','live2d','OpenGL.GL','rlottie_python'})
+assert not (set(sys.modules) & {'glfw','numpy','OpenGL.GL','rlottie_python'})
 """
 
 
@@ -156,7 +156,7 @@ def check(work, previous, desktop):
         "-c",
         BASE
         + """
-for name in ('numpy','glfw','OpenGL','live2d','rlottie_python','flet_rive','flet_anim_spine_runtime'):
+for name in ('numpy','glfw','OpenGL','rlottie_python','flet_rive','flet_anim_spine_runtime'):
     assert importlib.util.find_spec(name) is None, name
 """,
     )

@@ -8,6 +8,7 @@ from PIL import Image
 
 import flet_anim as anim
 from flet_anim.spine.platforms import check_library, native_tag
+from flet_anim.spine.runtime import PINS
 
 
 @pytest.mark.parametrize("fps", [1, 2])
@@ -112,7 +113,7 @@ def test_overlay_validation():
         view.queue_animation("wave", mix=-1)
 
 
-@pytest.mark.parametrize("family", ["3.8", "4.0", "4.1", "4.2"])
+@pytest.mark.parametrize("family", list(PINS))
 async def test_spine_tracks_queue_and_mix(tmp_path, family, assert_same_pose):
     from examples.make_sample import generate
 
@@ -156,7 +157,7 @@ async def test_odd_frame_buffer_size(fmt):
         assert len(frame.pixels) == 137 * 113 * 4 and frame.image().getbbox()
 
 
-@pytest.mark.parametrize("family", ["3.8", "4.0", "4.1", "4.2"])
+@pytest.mark.parametrize("family", list(PINS))
 async def test_paused_spine_scrub_completes_mix_without_advancing_queue(
     tmp_path, family, assert_same_pose
 ):

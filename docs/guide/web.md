@@ -11,7 +11,7 @@
 | Lottie、TGS、dotLottie | 安装 `[lottie]` 后由服务器渲染 | 需要先转换为轻量动画 |
 | Rive | Flutter 客户端需要公开的素材和相应 WebAssembly 引擎 | 随附静态示例没有集成该扩展 |
 
-动态示例复用桌面端的 `MotionPlayer`、`SkinSelector`、`ParameterEditor` 和 `AnimationTimeline`。控件只持有本会话的播放器。选择相同素材的两个标签页可以各自换肤、定位和暂停。Live2D 没有可随机定位的固定时间轴，参数编辑器可以单独释放某个覆盖值。桌面窗口属于本机操作，浏览器会话不能调用 `summon` 或创建 `PetManager`。
+动态示例复用桌面端的 `MotionPlayer`、`SkinSelector`、`ParameterEditor` 和 `AnimationTimeline`。控件只持有本会话的播放器。选择相同素材的两个标签页可以各自换肤、定位和暂停。Live2D 动作声明了时长时也可定位，参数编辑器可以单独释放某个覆盖值。桌面窗口属于本机操作，浏览器会话不能调用 `summon` 或创建 `PetManager`。
 
 ## 本机启动动态网页
 
@@ -28,7 +28,7 @@ pixi run --locked -e web web
 pixi run --locked -e web web --live2d "models/actor.model3.json" --spine "models/actor.skel" --web-format webp
 ```
 
-服务器需要对应的原生依赖、图形驱动和模型引用的文件。macOS 的 Live2D 兼容绑定及 Linux 的无显示 EGL 与 Xvfb 环境见[平台说明](platforms.md)。只读查询文件时不需要创建图形窗口。
+服务器需要对应的原生依赖、图形驱动和模型引用的文件。Live2D 桥接库及 Linux 的无显示 EGL 与 Xvfb 环境见[平台说明](platforms.md)。只读查询文件时不需要创建图形窗口。
 
 ![浏览器里的动态模型与结构树](../images/web.png)
 
