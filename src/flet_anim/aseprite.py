@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+from .core.blend import composite
 from .core.raster import RasterView, Timeline, tag_frames
 
 
@@ -57,30 +58,26 @@ def _cel(reader, depth, previous):
     return layer, (x, y, opacity, z, bitmap)
 
 
+_BLENDS = {
+    1: ImageChops.multiply,
+    2: ImageChops.screen,
+    3: ImageChops.overlay,
+    4: ImageChops.darker,
+    5: ImageChops.lighter,
+    8: ImageChops.hard_light,
+    9: ImageChops.soft_light,
+    10: ImageChops.difference,
+    16: ImageChops.add,
+    17: ImageChops.subtract,
+}
+
+
 def _merge(canvas, layer, mode, opacity):
     if opacity < 255:
         layer.putalpha(layer.getchannel("A").point(lambda p: round(p * opacity / 255)))
-    if mode:
-        op = {
-            1: ImageChops.multiply,
-            2: ImageChops.screen,
-            3: ImageChops.overlay,
-            4: ImageChops.darker,
-            5: ImageChops.lighter,
-            8: ImageChops.hard_light,
-            9: ImageChops.soft_light,
-            10: ImageChops.difference,
-            16: ImageChops.add,
-            17: ImageChops.subtract,
-        }.get(mode)
-        if op is None:
-            raise ValueError(f"Unsupported Aseprite blend mode {mode}")
-        rgb = layer.convert("RGB")
-        blend = op(canvas.convert("RGB"), rgb)
-        mixed = Image.composite(blend, rgb, canvas.getchannel("A"))
-        mixed.putalpha(layer.getchannel("A"))
-        layer = mixed
-    canvas.alpha_composite(layer)
+    if mode and mode not in _BLENDS:
+        raise ValueError(f"Unsupported Aseprite blend mode {mode}")
+    composite(canvas, layer, _BLENDS.get(mode))
 
 
 class AsepriteSource(Timeline):

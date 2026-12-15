@@ -41,7 +41,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | --- | --- | --- |
 | `live2d` | `Live2D` | Cubism 3 至 5 的模型 JSON，包含 `.moc3` 与纹理引用。支持 ViewerEX 提取后的 `model0.json`。不支持 Cubism 2 的 .moc |
 | `spine` | `Spine` | Spine 3.8、4.0、4.1、4.2、4.3 JSON / 二进制骨骼和图集，或 ViewerEX 包装 JSON。支持多页、多 Atlas、加权网格和裁剪 |
-| `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序和常用单骨与双骨 IK |
+| `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、子骨架、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序、混合模式和单骨与双骨 IK |
 | `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，标签和常用混合模式 |
 | `sheet` | `SpriteSheet` | 规则行列图集，或 TexturePacker / Aseprite 导出的 JSON、帧时长、标签和裁边信息 |
 | `sequence` | `ImageSequence` | 目录按数字自然排序，文件列表按输入顺序。支持 `pattern` 和 `frame_rate`，`reload()` 可以切换到另一份有序列表或目录 |
@@ -151,7 +151,7 @@ actor.set_parameter("ParamAngleX", None)
 - Spine 的 `set_skin()` 可接受皮肤列表。`set_attachment`、`set_color`、`set_slot_color`、`set_bone`、`move_bone`、`follow_pointer`、`set_constraint`、`set_physics`、`nudge_physics` 和 `get_shapes()` 见[模型控制](../guide/model-controls.md)。
 - `set_overlay(track, name, loop=True, mix=0.0, alpha=1.0, speed=1, additive=False, reverse=False)` 控制 1 至 31 号附加轨道，传入 None 清除对应轨道。附加轨道的效果受动作所含关键帧影响。当前队列和叠加轨道见 `state["queue"]`、`state["overlays"]`。
 - Spine 可指定 `atlas` 路径或路径列表、`family`、`pma` 和数值 `fit`。`refit()` 使用下一帧重新计算固定构图。命中检测按绘制顺序和裁剪后的三角形返回顶层插槽，不排除贴图内透明像素。
-- DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x 单图集 JSON，尚未覆盖二进制格式、嵌套子骨架、所有约束和引擎事件。
+- DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x 单图集 JSON，支持嵌套子骨架、共享网格、骨骼继承选项、IK 关键帧、透明度和常用混合模式。未选中的皮肤内容取自默认皮肤。未指定 `animation` 时播放文件的默认动作，没有则播放第一个。尚未覆盖二进制格式、多图集、路径约束、曲面骨骼和引擎事件。
 
 ### 逐帧与矢量动画
 

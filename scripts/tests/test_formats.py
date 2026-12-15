@@ -236,7 +236,7 @@ def test_dragonbones_draw_order_and_deform():
             {"duration": 6, "offset": 2, "vertices": [2, 6]},
         ]
     }
-    assert _deform(original, track, 3, True)["vertices"] == [4, 6, 9, 13]
+    assert _deform(original, track, 3, 12, True)["vertices"] == [4, 6, 9, 13]
     assert original["vertices"] == [2, 4, 8, 10]
 
 
