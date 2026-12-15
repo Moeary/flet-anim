@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import os
+import signal
 import sys
 from dataclasses import replace
 from types import SimpleNamespace
@@ -811,6 +812,28 @@ async def test_pet_region_response_and_restored_rules(displays, tmp_path):
         await pets.show_all()
         await wait_for(lambda: new.state["animation"] == "wave")
         assert new.state["queue"] == ["idle"] and not new.last_error
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_pet_survives_the_loss_of_its_renderer(displays, monkeypatch):
+    from flet_anim.core import view
+
+    monkeypatch.setattr(view, "_STABLE", 0.0)
+    async with anim.PetManager() as pets:
+        pet = await pets.summon("Lumi", anim.Spine(anim.sample(), width=96, height=96))
+        player = pet.player
+        player.set_skin("peach")
+        await player.flush()
+        pid = player.renderer_pid
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        await wait_for(
+            lambda: player.renderer_pid not in (None, pid) and player.frames_rendered > 3
+        )
+        assert not pet.closed and pet.last_error is None and player.state["skin"] == "peach"
+        # A second one in a row ends the pet with the reason.
+        os.kill(player.renderer_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        await wait_for(lambda: pet.closed)
+        assert "while playing" in str(pet.last_error)
 
 
 @pytest.mark.parametrize("compact", [False, True])
