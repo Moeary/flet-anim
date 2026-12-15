@@ -47,6 +47,7 @@ from .structure import (
     Attachment,
     Bone,
     BonePose,
+    Constraint,
     Layer,
     LayerMesh,
     LayerPose,
@@ -54,6 +55,7 @@ from .structure import (
     ModelStructure,
     Parameter,
     Part,
+    Shape,
     TreeRow,
 )
 from .web import run_web, web_app
@@ -73,6 +75,7 @@ __all__ = [
     "Bone",
     "BonePose",
     "BackendCheck",
+    "Constraint",
     "DesktopPet",
     "DragonBones",
     "EventName",
@@ -116,6 +119,7 @@ __all__ = [
     "RenderSession",
     "Rive",
     "Session",
+    "Shape",
     "Spine",
     "SpriteSheet",
     "TreeRow",

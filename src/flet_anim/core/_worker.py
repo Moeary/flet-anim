@@ -103,6 +103,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         )
                     reply(info=info)
                     return
+                from .tint import apply as apply_tint
+
                 backend = importlib.import_module(module)
                 with closing(backend.Renderer(width, height, **options)) as renderer:
                     reply(info=renderer.info)
@@ -145,6 +147,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         if memory.buf is None:
                             raise RuntimeError("The shared frame buffer was closed")
                         target.read(memory.buf[: width * height * 4])
+                        if tint := getattr(renderer, "tint", None):
+                            apply_tint(memory.buf[: width * height * 4], *tint)
                         if renderer.highlight is not None or getattr(
                             renderer, "bones_visible", False
                         ):

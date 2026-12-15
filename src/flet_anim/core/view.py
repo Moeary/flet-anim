@@ -64,6 +64,7 @@ class EventName(StrEnum):
     MOTION_END = "motion_end"
     ANIMATION_EVENT = "animation_event"
     TRACK_EVENT = "track_event"
+    SPEECH_END = "speech_end"
 
 
 _EventKey: TypeAlias = Literal[
@@ -77,6 +78,7 @@ _EventKey: TypeAlias = Literal[
     "motion_end",
     "animation_event",
     "track_event",
+    "speech_end",
 ]
 
 

@@ -155,11 +155,13 @@ class ModelView(AnimationView):
             if self._info:
                 table = _runtime_actions(self._info)
             else:
-                table = _file_actions(
-                    self.src, kind=self._module.split(".")[1], family=self._options.get("family")
-                )
+                table = self._file_actions()
             self._action_cache = (self._generation, bool(self._info), table)
         return self._action_cache[2]
+
+    def _file_actions(self, **extra: Any) -> ActionCatalog:
+        kind, family = self._module.split(".")[1], self._options.get("family")
+        return _file_actions(self.src, kind=kind, family=family, **extra)
 
     def play_action(self, action: ActionRef, *, loop: bool = True, once: bool = False) -> Action:
         """Select by index, key, native value or Action. Once returns to the prior loop."""
@@ -209,7 +211,8 @@ class ModelView(AnimationView):
         if self._behavior is not None and not self.paused:
             self._behavior._advance(
                 delta,
-                busy=bool(commands) or any(kind != "animation_event" for kind, _ in frame.events),
+                busy=bool(commands)
+                or any(kind not in ("animation_event", "speech_end") for kind, _ in frame.events),
             )
 
     async def _dispatch(self, kind, data):

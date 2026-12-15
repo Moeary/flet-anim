@@ -1,0 +1,152 @@
+# 模型控制
+
+本页介绍 `Live2D` 与 `Spine` 在播放动作之外的控制能力：事件、换装、染色、口型、骨骼、物理和时间轴。所有方法都可以在挂载前或播放中调用，命令随下一帧生效。名称写错时不会中断播放，说明会出现在 `on_error` 和 `last_error` 中。
+
+可用名称来自 `actor.info`，也可以用 `actor.actions`、`actor.list_layers()` 等接口查询，见[模型结构](inspection.md)。
+
+## 动作里的事件
+
+动画师可以在时间轴上放置事件，用来触发音效、粒子或游戏逻辑。两种模型共用 `on_animation_event`。
+
+```python
+import flet_anim as anim
+
+
+def on_event(e: anim.AnimationEvent) -> None:
+    print(e.data["name"], e.data["time"])
+
+
+hero = anim.Spine("hero.skel", animation="walk", on_animation_event=on_event)
+girl = anim.Live2D("girl.model3.json", motion=("Idle", 0), on_animation_event=on_event)
+```
+
+| 模型 | 事件来源 | `e.data` |
+| --- | --- | --- |
+| Spine | 动画中的事件关键帧 | `name`、`time`、`track`、`animation`，以及 `int`、`float`、`string`、`audio`、`volume`、`balance` |
+| Live2D | `motion3.json` 的 UserData | `name`、`time`、`group`、`index` |
+
+`actor.events` 列出模型声明的事件名。一次更新跨过多个事件时按时间顺序逐个触发。`seek()` 跳过的事件不触发。Cubism 2 的 `.mtn` 没有这类事件。
+
+Spine 另有 `on_track_event`，报告各轨道的 start、interrupt、end 和 complete。这类通知较频繁，只有设置回调或订阅 `"track_event"` 后才会发送。
+
+## Live2D
+
+### 动作
+
+```python
+actor = anim.Live2D(
+    "girl.model3.json",
+    shuffle="Idle",           # 待机组随机循环，True 表示所有组
+    motion_lip_sync=True,     # 按动作音频自动张嘴
+    discover=True,            # 加载目录中未被引用的动作与表情
+)
+actor.play_random("TapBody")
+actor.play_motion("TapBody", 1, priority="normal")
+actor.seek(1.5)
+```
+
+- `play_random(group=None, loop=False)` 随机选择动作，有其他选择时不会连续重复。循环模式每次换一个。`play_once()` 结束后会回到随机待机。
+- `priority` 可为 `idle`、`normal`、`force`，默认 `force`。前两者只能打断优先级更低的动作，被忽略的请求不报错。
+- `seek(seconds)` 定位当前动作，`AnimationTimeline` 也可直接绑定。需要 Cubism 3 以上并在文件中声明了时长。定位从默认姿势开始，重新模拟最后几秒的物理，因此同一时间得到一致的画面，物理残余动量可能带来肉眼不可见的差别。
+- 许多模型的设置文件没有登记全部动作和表情。`discover=True` 会在模型目录中查找其余的 `*.motion3.json` 与 `*.exp3.json`，动作归入 `Extra` 组，表情使用文件名。也可以用 `extra_motions={"Wave": ["wave.motion3.json"]}` 和 `extra_expressions={"Angry": "angry.exp3.json"}` 明确指定。
+
+### 声音与口型
+
+本库不播放声音。`on_motion_start` 的数据包含 `sound`（音频文件路径或 `None`）和 `duration`，可交给任意音频控件，例如 [flet-audio](https://pypi.org/project/flet-audio/)。`actor.sounds` 列出全部动作音频。
+
+```python
+actor.speak("hello.wav", delay=0.08)   # 同时由你的音频控件播放 hello.wav
+actor.stop_speaking()
+```
+
+`speak()` 分析音量并驱动口型，读完后触发 `on_speech_end`。只支持未压缩的 PCM WAV，其他格式请先转换。`delay` 用来补偿音频输出延迟，`gain` 调整张嘴幅度。口型随播放器时钟前进，`speed` 不为 1 或播放器被隐藏时会与声音错开。实时语音请改用 `set_lip_sync(level)` 逐次提交 0 至 1 的强度，它优先于 `speak()`。
+
+### 表情与参数
+
+- `set_expression(["Smile", "Blush"])` 叠加多个表情，需要 Cubism 3 以上。传单个名称或 `None` 恢复原来的用法。
+- `set_parameter(name, value)` 固定参数值。从 0.8 起固定值在物理之前提交，头发和衣物会随之摆动，适合面部捕捉。
+- `offset_parameter(name, value)` 在动作、视线和呼吸之上增加偏移，`None` 移除。同一参数被固定时忽略偏移。
+- `set_physics(False)` 冻结头发与衣物的物理模拟，需要 Cubism 3 以上。
+
+### 颜色
+
+```python
+actor.set_color("#ff8080")                # 整体变红
+actor.set_color((1, 1, 1, 0.4))           # 整体淡出，不会透出内部图层
+actor.set_color(None, screen="#ffffff")   # 纯白剪影，可作受击闪光
+actor.set_part_color("PartArm", "#80ff80")
+actor.set_layer_color("ArtMesh12", (1, 0.5, 0.5))
+actor.set_color(None)
+```
+
+颜色接受 `#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层只支持正片叠底。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
+
+`actor.user_data` 返回在 Cubism Editor 中写入 ArtMesh 的备注。
+
+## Spine
+
+### 动画与轨道
+
+```python
+actor = anim.Spine(
+    "hero.skel",
+    animation="idle",
+    default_mix=0.2,          # 未指定 mix 的切换都过渡 0.2 秒
+    texture_filter="mipmap",  # 默认 atlas，遵循图集设置
+)
+actor.set_mix("idle", "run", 0.1)
+actor.set_animation("run", speed=1.5)
+actor.set_animation("door", loop=False, reverse=True)
+actor.set_overlay(1, "breathe", additive=True, alpha=0.5)
+actor.set_track(1, alpha=0.2)
+```
+
+- 倒放需要 Spine 4.0 以上。
+- 附加叠加（`additive=True`）把动作差值加到下层轨道。
+
+### 换装
+
+```python
+actor.set_skin(["body/base", "hair/long", "clothes/red"])
+actor.set_attachment("weapon", "sword")
+actor.set_attachment("weapon", None)      # 空手
+actor.reset_attachment("weapon")          # 交还给动画和皮肤
+```
+
+皮肤列表按顺序合并，后面的覆盖前面的同名附件。`set_attachment()` 的选择不会被动画的附件关键帧改回。
+
+### 颜色
+
+`set_color()` 作用于整副骨架，`set_slot_color(slot, color)` 作用于一个插槽，均与动画自身的颜色相乘，支持透明度。`dark` 参数抬高暗部：`set_color("#ffffff", dark="#ffffff")` 得到纯白剪影。传入 `None` 恢复。
+
+### 骨骼、约束与物理
+
+```python
+actor.follow_pointer("crosshair")         # 骨骼跟随指针，常用于瞄准
+actor.move_bone("target", 240, 120)       # 移到播放器中的像素位置
+actor.set_bone("head", rotation=15, add=True)
+actor.set_bone("head", scale_x=1.4, scale_y=1.4)
+actor.reset_bone("head")
+
+actor.set_constraint("aim-ik", mix=0.5)
+actor.reset_constraint("aim-ik")
+
+actor.nudge_physics(40, 0)                # 像是角色被向右推了 40 像素
+actor.set_physics(False)
+```
+
+- 骨骼设置在动画之后、约束求解之前应用，因此移动 IK 目标会带动整条手臂。`add=True` 在动画之上叠加。
+- `actor.constraints` 列出约束的名称、类型和 IK 目标。可调的值随类型不同，IK 有 `mix`、`softness`、`bend`、`stretch`，路径有 `position`、`spacing`，物理有 `inertia`、`strength`、`damping`、`wind`、`gravity` 等。同名的不同约束用 `kind` 区分。
+- 物理需要 Spine 4.2 以上。`reset_physics()` 让摆动立即静止。
+
+### 碰撞框与挂点
+
+`await actor.get_shapes()` 返回当前帧的边界框多边形和点附件，坐标为播放器中的像素，点附件还带有朝向。点击落在边界框内时，`on_hit` 的数据包含 `boxes`，也可以用 `actor.on_tap("head-box", motion="nod")` 绑定反应。
+
+## 更新已安装的运行时
+
+本页的 Spine 控制需要当前版本的桥接库。早先编译的库仍能播放动画，调用控制方法时会提示重新构建：
+
+```console
+python -m flet_anim build-spine 4.2
+```

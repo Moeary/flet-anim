@@ -19,7 +19,7 @@ python -m flet_anim doctor --backend gif --strict
 
 | 选项 | 格式 | 还需要什么 |
 | --- | --- | --- |
-| `[spine]` | Spine 3.8、4.0、4.1、4.2 | 编译对应版本的运行时，见第 3 步 |
+| `[spine]` | Spine 3.8、4.0、4.1、4.2、4.3 | 编译对应版本的运行时，见第 3 步 |
 | `[live2d]` | Live2D Cubism | macOS 需要在本机编译绑定，见第 3 步 |
 | `[lottie]` | Lottie JSON、TGS、dotLottie | 无 |
 | `[rive]` | Rive | 完整的 Flet 桌面客户端 |
@@ -161,7 +161,7 @@ if __name__ == "__main__":
 | 现象 | 处理 |
 | --- | --- |
 | 提示缺少运行时或依赖 | 运行 `python -m flet_anim doctor --probe`，按输出中的 `hint` 处理 |
-| `Unsupported Spine version` | 目前支持 3.8 至 4.2。请用 Spine 编辑器导出受支持的版本 |
+| `Unsupported Spine version` | 目前支持 3.8 至 4.3。请用 Spine 编辑器导出受支持的版本 |
 | macOS 上 Live2D 无法启动 | 在同一个虚拟环境中运行 `python -m flet_anim build-live2d` |
 | 窗口空白 | 先用 `validate PATH --runtime --render` 判断是模型问题还是界面问题 |
 | `sample()` 找不到文件 | 安装包不含素材，先运行 `python -m flet_anim examples fetch spine` |

@@ -1,7 +1,6 @@
 """Spine skeleton animation for Python Flet."""
 
 import math
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias
@@ -9,26 +8,13 @@ from typing import Any, Literal, Self, TypeAlias
 from flet_anim.actions import ActionRef
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
+from flet_anim.core.tint import Color, parse_color
 from flet_anim.core.view import Callback, _emit
 from flet_anim.structure import Constraint, Shape
 
 __all__ = ["Spine", "AnimationEvent"]
 
-Color: TypeAlias = str | Sequence[float]
 TextureFilter: TypeAlias = Literal["atlas", "nearest", "linear", "mipmap"]
-
-
-def _color(value: Color, channels: int = 4) -> list[float]:
-    """Accept #RRGGBB, #RRGGBBAA or three to four floats in 0..1."""
-    if isinstance(value, str):
-        if not re.fullmatch(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", value):
-            raise ValueError("Colors use #RRGGBB, #RRGGBBAA or a sequence of floats")
-        result = [int(value[i : i + 2], 16) / 255 for i in range(1, len(value), 2)]
-    else:
-        result = [float(v) for v in value]
-    if len(result) not in (3, 4) or not all(0 <= v <= 1 for v in result):
-        raise ValueError("Colors need three or four channels in 0..1")
-    return (result + [1.0])[:channels]
 
 
 def _skin(value: str | Sequence[str] | None) -> str | list[str] | None:
@@ -301,8 +287,8 @@ class Spine(ModelView):
         self._tint(slot, color, dark)
 
     def _tint(self, slot, color, dark):
-        light = None if color is None else _color(color)
-        shade = None if dark is None else _color(dark, 3)
+        light = None if color is None else parse_color(color)
+        shade = None if dark is None else parse_color(dark, 3)
         self._send("tint", slot, light, shade, key=("tint", slot))
 
     def set_bone(

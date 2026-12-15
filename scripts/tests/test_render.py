@@ -103,7 +103,8 @@ async def test_user_live2d_model():
         if s.info["motions"]:
             key = next(k for k, n in s.info["motions"].items() if n > 0)
             result = await s.frame(0.05, ("motion", key, 0, False))
-            assert result.events[0] == ["motion_start", {"group": key, "index": 0}]
+            kind, start = result.events[0]
+            assert kind == "motion_start" and (start["group"], start["index"]) == (key, 0)
             stopped = await s.frame(0, ("stop_motion",))
             assert any(name == "motion_end" for name, _ in result.events + stopped.events)
         if s.info["parameters"]:

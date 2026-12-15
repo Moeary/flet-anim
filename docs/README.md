@@ -10,6 +10,7 @@
 | [安装与迁移](guide/installation.md) | 各格式的依赖、离线安装、旧版升级和诊断 |
 | [平台说明](guide/platforms.md) | Windows、macOS、Linux 的系统要求与已知限制 |
 | [动作表](guide/actions.md) | 按下标、名称或键选择模型动作 |
+| [模型控制](guide/model-controls.md) | 事件、换装、染色、口型、骨骼、物理和时间轴 |
 | [透明桌宠](guide/pets.md) | 独立窗口、点击反应、多窗口管理和布局 |
 | [模型结构](guide/inspection.md) | 图层、骨骼、网格和实时姿态 |
 | [网页](guide/web.md) | 动态网页和静态 Pyodide 站点 |

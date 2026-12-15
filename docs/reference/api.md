@@ -1,6 +1,6 @@
 # FletAnim 0.8 API
 
-[桌宠与模型目录](../guide/pets.md) · [模型结构、图层与骨骼](../guide/inspection.md) · [安装与迁移](../guide/installation.md) · [网页适配](../guide/web.md)
+[桌宠与模型目录](../guide/pets.md) · [模型控制](../guide/model-controls.md) · [模型结构、图层与骨骼](../guide/inspection.md) · [安装与迁移](../guide/installation.md) · [网页适配](../guide/web.md)
 
 `import flet_anim as anim` 是所有控件的公共入口。桌面和动态网页由 Python 所在的主机读取文件。Pyodide 使用构建时放入应用的文件。播放器不接受任意 URL。传入文件路径时应选择可信素材。界面层按需启动后台渲染，只有调用构造函数不会启动渲染进程。
 
@@ -40,7 +40,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | kind | 控件 | 输入及特性 |
 | --- | --- | --- |
 | `live2d` | `Live2D` | Cubism 模型 JSON，包含模型与纹理引用。支持 ViewerEX 提取后的 `model0.json`。已实测 V3+，旧版 .moc 未用真实模型验证 |
-| `spine` | `Spine` | Spine 3.8、4.0、4.1、4.2 JSON / 二进制骨骼和图集，或 ViewerEX 包装 JSON。支持多页、多 Atlas、加权网格和裁剪 |
+| `spine` | `Spine` | Spine 3.8、4.0、4.1、4.2、4.3 JSON / 二进制骨骼和图集，或 ViewerEX 包装 JSON。支持多页、多 Atlas、加权网格和裁剪 |
 | `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序和常用单骨与双骨 IK |
 | `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，标签和常用混合模式 |
 | `sheet` | `SpriteSheet` | 规则行列图集，或 TexturePacker / Aseprite 导出的 JSON、帧时长、标签和裁边信息 |
@@ -73,19 +73,19 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 同步与异步处理器都接收 `AnimationEvent`。`event.name` 为事件名，`event.control` 是播放器，`event.data` 为当前事件的独立快照。若回调修改其他 Flet 控件，调用 `page.update()` 显示变更。
 
-事件名依次使用 `ready`、`complete`、`loop`，再分发当前帧产生的 `hit`、`error`、`motion_start`、`motion_end` 或 `animation_change`。并非每帧都会产生这些事件。错误载荷是字符串，可使用 `AnimationEvent[str]` 标注。其余事件数据是字典。回调可以是普通函数或异步函数。回调异常交给 `on_error`，错误处理器自身抛出的异常会被记录。长时间运行的回调会阻塞下一帧，适合把耗时工作交给独立任务。
+事件名依次使用 `ready`、`complete`、`loop`，再分发当前帧产生的 `hit`、`error`、`motion_start`、`motion_end`、`animation_change`、`animation_event`、`track_event` 或 `speech_end`。并非每帧都会产生这些事件。错误载荷是字符串，可使用 `AnimationEvent[str]` 标注。其余事件数据是字典。回调可以是普通函数或异步函数。回调异常交给 `on_error`，错误处理器自身抛出的异常会被记录。长时间运行的回调会阻塞下一帧，适合把耗时工作交给独立任务。
 
 - `set_view(zoom=1, x=0, y=0)` 设置缩放和平移。x 正向朝右，y 正向朝上，以半幅为一单位。无参数时回到初始构图。
 - `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。
 - 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
 - `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。
-- 除 Live2D 和 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 动作、物理和表情有累积状态，未提供任意时间跳转。
+- 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要 Cubism 3 以上并声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
 - `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
 
 ### 同一个播放器的多个订阅者
 
-`unsubscribe = actor.subscribe("hit", handler)` 在原来的 `on_hit` 回调之外新增独立观察者。调用 `unsubscribe()` 取消该订阅，重复取消安全。支持字符串和 `anim.EventName` 枚举。常用事件为 `ready`、`hit`、`loop`、`complete`、`error`，另有 Spine 的 `animation_change` 和 Live2D 的 `motion_start`、`motion_end`。只会收到订阅之后的事件。
+`unsubscribe = actor.subscribe("hit", handler)` 在原来的 `on_hit` 回调之外新增独立观察者。调用 `unsubscribe()` 取消该订阅，重复取消安全。支持字符串和 `anim.EventName` 枚举。常用事件为 `ready`、`hit`、`loop`、`complete`、`error`，两种模型共有 `animation_event`，另有 Spine 的 `animation_change`、`track_event` 和 Live2D 的 `motion_start`、`motion_end`、`speech_end`。只会收到订阅之后的事件。
 
 每个监听器都会收到独立的 `AnimationEvent` 快照。先执行构造时的回调，再按订阅顺序依次执行同步或异步函数。调度期间取消的回调会跳过，新增的回调从下一次开始。更换源时，旧模型尚未发出的事件会停止分发。请在页面的事件循环中绑定和移除 UI 监听器。需要等待下一帧时，请在回调外调用 `flush()`。
 
@@ -111,6 +111,8 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 ## 模型专属操作
 
+这里列出主要签名，示例和注意事项见[模型控制](../guide/model-controls.md)。
+
 ### Live2D
 
 下面的示例只创建控件并准备命令。挂载到页面或创建离屏会话时，需要将占位路径替换为有权使用的模型文件。
@@ -130,19 +132,22 @@ actor.set_parameter("ParamAngleX", 12)
 actor.set_parameter("ParamAngleX", None)
 ```
 
-- `info["motions"]` 提供组名和动作数。使用 `play_motion(group, index=0, loop=False)`、`stop_motion()`，或在构造时传入 `motion=(group, index)`。动作结束原因见回调的 `reason`，可能是 `finished`、`stopped` 或 `replaced`。
-- `set_expression(name, duration=None)` 切换表情。传入秒数启用临时表情，例如 `actor.set_expression("smile", duration=0.8)`。传入 `None` 重置。
-- `set_parameter(name, value)` 在模型允许范围内覆盖参数，None 释放。可用 `actor.set_parameters({"ParamAngleX": 8, "ParamAngleY": -4})` 在同一帧提交多个参数。覆盖在动作和物理更新后、绘制前应用，释放后恢复模型自行计算的姿态。`reset_parameters()` 清除参数和口型覆盖。
-- `set_lip_sync(level)` 将外部提供的 0 至 1 数值映射到模型的口型参数范围，None 释放。不会自动读取音频。优先使用模型的 LipSync 参数组，其次查找 `ParamMouthOpenY` 或 `PARAM_MOUTH_OPEN_Y`。可通过 `Live2D(path, lip_sync_ids=["ParamMouthOpen"])` 指定自定义通道。同一参数的显式覆盖优先于口型。查看 `info["lip_sync_ids"]` 和 `state["parameters"]` 确认目标。
-- `set_part_opacity(name, value)` 调节 Cubism Part 的透明度，值为 0 至 1，None 释放覆盖。这与旧项目的单 ArtMesh 着色器补丁是两种不同的能力。
-- `set_auto_blink(enabled)`、`set_auto_breath(enabled)` 控制自动行为。命中数据提供 `parts`、`drawables` 和模型命名区域 `areas`。`info["hit_areas"]` 列出已定义的区域名称。不执行 ViewerEX 的自定义脚本。
+- `info["motions"]` 提供组名和动作数。使用 `play_motion(group, index=0, loop=False, priority="force")`、`play_random(group=None, loop=False)`、`seek(seconds)`、`stop_motion()`，或在构造时传入 `motion=(group, index)` 或 `shuffle=组名`。`on_motion_start` 的数据还包括 `duration` 和 `sound`。动作结束原因见回调的 `reason`，可能是 `finished`、`stopped` 或 `replaced`。
+- 构造参数 `discover`、`extra_motions`、`extra_expressions` 加载设置文件没有登记的动作和表情。
+- `set_expression(name, duration=None)` 切换表情，Cubism 3 以上可传入列表叠加。传入秒数启用临时表情，例如 `actor.set_expression("smile", duration=0.8)`。传入 `None` 重置。
+- `set_parameter(name, value)` 在模型允许范围内覆盖参数，None 释放。可用 `actor.set_parameters({"ParamAngleX": 8, "ParamAngleY": -4})` 在同一帧提交多个参数。覆盖在动作之后、物理之前应用，绘制前再次确认，因此头发和衣物会随之摆动。释放后恢复模型自行计算的姿态。`offset_parameter(name, value)` 叠加偏移。`reset_parameters()` 清除参数、偏移和口型覆盖。
+- `set_lip_sync(level)` 将外部提供的 0 至 1 数值映射到模型的口型参数范围，None 释放。`speak(wav, delay=0, gain=1)` 按 PCM WAV 的音量驱动口型，`motion_lip_sync=True` 自动使用动作音频。本库不播放声音。优先使用模型的 LipSync 参数组，其次查找 `ParamMouthOpenY` 或 `PARAM_MOUTH_OPEN_Y`。可通过 `Live2D(path, lip_sync_ids=["ParamMouthOpen"])` 指定自定义通道。同一参数的显式覆盖优先于口型。查看 `info["lip_sync_ids"]` 和 `state["parameters"]` 确认目标。
+- `set_part_opacity(name, value)` 调节 Cubism Part 的透明度，值为 0 至 1，None 释放覆盖。
+- `set_color(color, screen=None)` 为整个画面染色，`set_part_color(name, color)` 和 `set_layer_color(id, color)` 为部件或 ArtMesh 正片叠底。
+- `set_auto_blink(enabled)`、`set_auto_breath(enabled)`、`set_physics(enabled)` 控制自动行为。命中数据提供 `parts`、`drawables` 和模型命名区域 `areas`。`info["hit_areas"]` 列出已定义的区域名称。不执行 ViewerEX 的自定义脚本。
 
 ### Spine 和 DragonBones
 
 - `set_animation(name, loop=True)`、`set_skin(name)`、`set_slot_visible(name, visible)` 均可在运行中调用。可用名称来自 `info` 中的 `animations`、`skins` 和 `slots`。
-- Spine 支持 `set_animation(name, loop=True, mix=0.0)`、`queue_animation(name, loop=False, mix=0.0)` 和 `clear_queue()`。mix 为过渡秒数。替换主轨会清空队列。切换时 `on_animation_change` 可读取 previous、animation、mix。
+- Spine 支持 `set_animation(name, loop=True, mix=None, speed=1, reverse=False)`、`queue_animation(name, loop=False, mix=None)` 和 `clear_queue()`。mix 为过渡秒数，未指定时依次采用 `set_mix(from, to, seconds)` 和 `default_mix`。替换主轨会清空队列。切换时 `on_animation_change` 可读取 previous、animation、mix。
 - 在 Spine 淡化过渡中调用 `seek(seconds)` 会结束主轨的混合，直接定位到目标动作的指定姿势，保留附加轨道和接下来的队列。暂停时定位到动作末尾也不会提前切到下一个动作。下一次正时间步才推进队列。
-- `set_overlay(track, name, loop=True, mix=0.0, alpha=1.0)` 控制 1 至 31 号附加轨道，传入 None 清除对应轨道。附加轨道的效果受动作所含关键帧影响。当前队列和叠加轨道见 `state["queue"]`、`state["overlays"]`。
+- Spine 的 `set_skin()` 可接受皮肤列表。`set_attachment`、`set_color`、`set_slot_color`、`set_bone`、`move_bone`、`follow_pointer`、`set_constraint`、`set_physics`、`nudge_physics` 和 `get_shapes()` 见[模型控制](../guide/model-controls.md)。
+- `set_overlay(track, name, loop=True, mix=0.0, alpha=1.0, speed=1, additive=False, reverse=False)` 控制 1 至 31 号附加轨道，传入 None 清除对应轨道。附加轨道的效果受动作所含关键帧影响。当前队列和叠加轨道见 `state["queue"]`、`state["overlays"]`。
 - Spine 可指定 `atlas` 路径或路径列表、`family`、`pma` 和数值 `fit`。`refit()` 使用下一帧重新计算固定构图。命中检测按绘制顺序和裁剪后的三角形返回顶层插槽，不排除贴图内透明像素。
 - DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x 单图集 JSON，尚未覆盖二进制格式、嵌套子骨架、所有约束和引擎事件。
 

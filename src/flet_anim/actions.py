@@ -156,14 +156,23 @@ def _spine_actions(
 
 
 def _live_actions(
-    motions: Iterable[tuple[str, int]], labels: Mapping[str, Sequence[str]] | None = None
+    motions: Iterable[tuple[str, int]],
+    labels: Mapping[str, Sequence[str]] | None = None,
+    durations: Mapping[str, Sequence[float | None]] | None = None,
 ) -> ActionCatalog:
     def rows():
         for index, (group, n) in enumerate(motions):
             key = f"{group}[{n}]"
             titles = labels.get(group, ()) if labels else ()
             title = titles[n] if n < len(titles) else ""
-            yield Action(index, key, (group, n), f"{key} · {title}" if title else key)
+            times = durations.get(group, ()) if durations else ()
+            yield Action(
+                index,
+                key,
+                (group, n),
+                f"{key} · {title}" if title else key,
+                times[n] if n < len(times) else None,
+            )
 
     return ActionCatalog("live2d", rows())
 
@@ -201,13 +210,19 @@ def _runtime_actions(info: dict[str, Any]) -> ActionCatalog:
         return _live_actions(
             ((g, i) for g, n in info["motions"].items() for i in range(n)),
             info.get("motion_labels"),
+            info.get("motion_durations"),
         )
     names = info.get("animations", {})
     return _spine_actions(names, names if isinstance(names, dict) else None)
 
 
 def _file_actions(
-    src: str | Path, *, kind: str = "auto", family: str | None = None, timeout: float = 30
+    src: str | Path,
+    *,
+    kind: str = "auto",
+    family: str | None = None,
+    timeout: float = 30,
+    extra: Mapping[str, Sequence[str]] | None = None,
 ) -> ActionCatalog:
     """Read only the entry point and skeleton. Never open textures or motion sidecars."""
     from .inspection import _inspect_binary
@@ -233,6 +248,8 @@ def _file_actions(
         if not isinstance(refs, dict) or not isinstance(refs.get("Moc", refs.get("model")), str):
             raise ValueError("Expected a Live2D model settings file")
         labels = _live_labels(doc)
+        for group, names in (extra or {}).items():
+            labels.setdefault(group, []).extend(names)
         return _live_actions(
             ((g, i) for g, entries in labels.items() for i in range(len(entries))), labels
         )

@@ -4,6 +4,12 @@
 
 - License FletAnim's own code, documentation and original samples under Apache-2.0.
 - Example downloads now work without signing in to GitHub.
+- Support Spine 4.3 next to 3.8, 4.0, 4.1 and 4.2.
+- Report Spine event keys and Live2D motion user data through `on_animation_event`.
+- Spine: combine skins, hold attachments, tint the skeleton or a slot, pose and drag bones, follow the pointer, adjust constraints and physics, control track speed, direction and additive blending, set mix defaults, and read bounding boxes and points. Atlas filter, wrap and mipmap settings now apply.
+- Live2D: shuffle idle motions, respect motion priorities, seek, load or discover unlisted motions and expressions, combine expressions, drive the mouth from WAV audio, offset parameters, freeze physics, and tint the model, a Part or an ArtMesh. Motion starts report their duration and sound file.
+- Held Live2D parameters now apply before physics, so hair and cloth react to them.
+- Show a Spine model's most complete skin when its default skin is empty, and frame it by its first pose when the setup pose is far away.
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.

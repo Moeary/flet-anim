@@ -110,8 +110,8 @@ import sys
 for k in PINS:
     path=runtime_dir(k)/LIBRARY
     assert path.is_relative_to(sys.prefix) and path.is_file()
-    assert bind(path,k).fs_inspect_version() == 1
-print("All four inspection-capable bridges loaded from the wheel.")""",
+    assert bind(path,k).fs_inspect_version() == bind(path,k).fs_control_version() == 1
+print("All five bridges with inspection and controls loaded from the wheel.")""",
             )
         (work / "scripts/tools").mkdir(parents=True)
         shutil.copy2(

@@ -84,7 +84,7 @@ jobs:
         env:
           REQUIRE_SPINE: ""
         run: pixi run --locked -e minimum test --tb=short
-      - name: Build all four official Spine runtime families
+      - name: Build all five official Spine runtime families
         if: runner.os != 'macOS'
         run: python -m flet_anim build-spine all --jobs 3
       - name: Check code style

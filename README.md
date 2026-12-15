@@ -105,7 +105,7 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 | Base | AnimatedImage, Gif, ImageSequence, SpriteSheet, Aseprite, DragonBones | gif, apng, webp, sequence, sheet, aseprite, dragonbones |
 | `[lottie]` | Lottie via rlottie-python | lottie, dotlottie, tgs |
 | `[rive]` | Rive via the official Flutter extension and a full desktop client | rive |
-| `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1 and 4.2 | spine |
+| `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1, 4.2 and 4.3 | spine |
 | `[live2d]` | Live2D via live2d-py | Bring a model you have permission to use |
 
 The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/guide/installation.md) before upgrading an existing environment.

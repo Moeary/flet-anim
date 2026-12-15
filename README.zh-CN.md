@@ -111,7 +111,7 @@ Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结�
 
 ## 使用 Spine
 
-`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/guide/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0 和 4.1。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
+`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/guide/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0、4.1 和 4.3。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
 
 ```bash
 python -m pip install ".[spine]" "flet[desktop]==1.1.4"
