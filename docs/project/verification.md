@@ -1,5 +1,14 @@
 # FletAnim 验证记录
 
+## 0.8.0 Live2D 与 Spine 控制功能
+
+2026-12-15，Apple M5，macOS 26.6，分支 `complete-models`，尚未经过远端 CI。官方样例只用于本机检查，未加入仓库。
+
+- `verify_mac.sh` 与独立 wheel 安装检查使用 Haru 全部通过。加入镜像和参数读取后，又重跑 pytest（451 项通过、10 项跳过）、桌面、画廊、动作和两项桌宠检查，均通过。未安装模型依赖的轻量环境 321 项通过、74 项跳过。
+- Spine 官方导出共 268 份，覆盖 3.8、4.0、4.1、4.2、4.3 的 JSON 与二进制，258 份播放正常。其余 10 份是没有图集的 spinosaurus，按预期提示指定图集。事件、换装、染色、骨骼、IK、轨道和镜像在五个版本上各有像素或坐标测试，物理在 4.2 和 4.3 上测试。
+- Live2D 官方样例 Haru、Hiyori、Mao、Mark、Natori、Ren、Rice、Wanko 均播放正常。拆分后的更新步骤与 SDK 自带更新逐帧对比，60 帧像素差为 0。部件与图层染色在还原后像素差为 0。口型用 Haru 自带的 WAV 验证。
+- Cubism 2 的新控制只经过模拟 SDK 的测试，没有真实模型数据。新功能尚未在 Windows 和 Linux 上运行。
+
 ## 0.8.0 Apple M5 真机
 
 2026-12-15，macOS 26.6，提交 `793bdb1`。`verify_mac.sh` 全部通过，pytest 366 项通过、17 项跳过，画廊 12 项通过，桌面客户端退出码均为 0。Spine 使用 OpenGL 4.1 Metal，Live2D 使用 2.1 Metal。没有提供真实的 Live2D 模型，只验证了 SDK 初始化。

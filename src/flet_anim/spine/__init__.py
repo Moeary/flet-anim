@@ -1,7 +1,7 @@
 """Spine skeleton animation for Python Flet."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias
 
@@ -9,7 +9,7 @@ from flet_anim.actions import ActionRef
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 from flet_anim.core.tint import Color, parse_color
-from flet_anim.core.view import Callback, _emit
+from flet_anim.core.view import Callback, EventName, _emit, _EventKey
 from flet_anim.structure import Constraint, Shape
 
 __all__ = ["Spine", "AnimationEvent"]
@@ -106,7 +106,7 @@ class Spine(ModelView):
         options.update(overrides)
         return type(self)(**options)
 
-    def subscribe(self, name, callback):
+    def subscribe(self, name: EventName | _EventKey, callback: Callback[Any]) -> Callable[[], None]:
         remove = super().subscribe(name, callback)
         if name == "track_event" and not self._options["track_events"]:
             # The renderer omits these frequent notices until somebody listens.
