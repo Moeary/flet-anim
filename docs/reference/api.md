@@ -89,7 +89,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 `unsubscribe = actor.subscribe("hit", handler)` 在原来的 `on_hit` 回调之外新增独立观察者。调用 `unsubscribe()` 取消该订阅，重复取消安全。支持字符串和 `anim.EventName` 枚举。常用事件为 `ready`、`hit`、`loop`、`complete`、`error`，两种模型共有 `animation_event`，另有 Spine 的 `animation_change`、`track_event` 和 Live2D 的 `motion_start`、`motion_end`、`speech_end`。只会收到订阅之后的事件。
 
-每个监听器都会收到独立的 `AnimationEvent` 快照。先执行构造时的回调，再按订阅顺序依次执行同步或异步函数。调度期间取消的回调会跳过，新增的回调从下一次开始。更换源时，旧模型尚未发出的事件会停止分发。请在页面的事件循环中绑定和移除 UI 监听器。需要等待下一帧时，请在回调外调用 `flush()`。
+每个监听器都会收到独立的 `AnimationEvent` 快照。先执行构造时的回调，再按订阅顺序依次执行同步或异步函数。调度期间取消的回调会跳过，新增的回调从下一次开始。更换源时，旧模型尚未发出的事件会停止分发。请在页面的事件循环中绑定和移除 UI 监听器。需要等待下一帧时，请在回调外调用 `flush()`。画面会等回调结束才继续，耗时的工作请交给 `page.run_task()`。回调抛出的错误会连同出错位置写入日志，不会停止播放。
 
 ## 可组合的 Flet 控件
 
