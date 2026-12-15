@@ -334,6 +334,8 @@ class Spine(ModelView):
 
     def follow_pointer(self, bone: str | None) -> None:
         """Keep a bone under the pointer, or release it with None."""
+        if bone is not None and (not isinstance(bone, str) or not bone):
+            raise ValueError("Provide a bone name or None")
         self._options["follow"] = bone
         with self._guard:
             self._commands.pop("drag", None)

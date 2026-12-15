@@ -2,8 +2,8 @@
 
 import asyncio
 import json
-from pathlib import Path
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 from PIL import Image
