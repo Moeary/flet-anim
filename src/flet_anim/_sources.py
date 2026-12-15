@@ -20,7 +20,7 @@ def _strings(value: Any) -> Iterator[str]:
             yield item
         elif isinstance(item, dict):
             if isinstance(item.get("u"), str) and isinstance(item.get("p"), str):
-                yield item["u"] + item["p"]
+                yield (item["u"] + item["p"]).replace("\\", "/").lstrip("/")
             waiting.extend(item.values())
         elif isinstance(item, (list, tuple)):
             waiting.extend(item)

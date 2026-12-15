@@ -39,7 +39,7 @@ def player(tmp_path, kind):
         write(folder / "a_tex.json", {"imagePath": "hero.png"})
         return anim.DragonBones(write(folder / "a_ske.json", {})), texture
     if kind == "lottie":
-        path = write(tmp_path / "a.json", {"assets": [{"u": "art/", "p": "hero.png"}]})
+        path = write(tmp_path / "a.json", {"assets": [{"u": "/art/", "p": "hero.png"}]})
         return anim.Lottie(path), texture
     if kind == "files":
         return anim.ImageSequence([picture(tmp_path / "other" / "1.png"), texture]), texture

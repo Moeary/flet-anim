@@ -974,6 +974,9 @@ class AnimationView(Standalone, ft.Container):
                 self._active_session = session
                 self._pid = session.pid
                 self._info = session.info
+                if missing := self._info.get("unsupported"):
+                    name = type(self).__name__
+                    log.warning("%s leaves out parts of the file: %s", name, ", ".join(missing))
                 loaded = time.monotonic()
                 if restoring:
                     # The first pose decides the framing. Keep it as it was before

@@ -158,7 +158,8 @@ actor.set_parameter("ParamAngleX", None)
 - `frame_rate` 设置图片、序列帧或网格的源帧率。`filtering="nearest"` 保留像素边缘。图集和 Aseprite 可用 `tag` 选择起始标签。图片中不超过 10 毫秒的帧时长按 100 毫秒播放，与浏览器一致，需要更快时指定 `frame_rate`。各帧尺寸不同时按最大的尺寸居中，缩放比例不变。
 - 行列图集用 `frame_count` 略去末尾的空格，用 `animations={"left": range(0, 4), "right": range(4, 8)}` 按从 0 开始的帧号命名动作，再用 `tag` 或 `set_animation()` 选择。JSON 图集读取 Aseprite 标签和 PixiJS 的 `animations`，也可用这个参数补充。
 - Aseprite 支持图层组、瓦片地图（含翻转）和编辑器的全部 18 种混合模式。引用外部文件的瓦片集需要先嵌入工程。不会写回编辑工程。
-- Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。以 rlottie 的渲染能力为限，暂不支持 dotLottie 高级状态机或主题。
+- Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。暂不支持 dotLottie 高级状态机或主题。
+- Lottie JSON 引用的图片从文件旁读取，单个动画合计不超过 32 MiB，缺少图片时报错。网址上的图片需要先保存到本地。渲染由 rlottie 完成，它画不出文字图层、表达式、特效、混合模式、图层样式等内容。文件中含有这些内容时会写一条警告日志，`player.info["unsupported"]` 列出名称。文字可在编辑器中先转成形状，表达式可先转成关键帧，再导出。
 - Rive 的 `artboard`、`animation`、`animations`、`state_machines` 指定画板和轨道，`set_animation(name)`、`set_state_machine(name)` 可在运行时切换。循环由文件定义。网页使用 `web_asset` 指定站点公开资源的相对路径，默认取本地文件名。Rive 使用 Flutter 原生渲染，没有 Python 离屏 session、逐帧 seek 或离屏导出。
 
 ## 独立渲染与导出
