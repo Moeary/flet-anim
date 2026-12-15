@@ -112,7 +112,7 @@ def _bounds(frame):
     buf = (ctypes.c_float * (frame.vertex_count * 11)).from_address(frame.vertices)
     points = np.ctypeslib.as_array(buf).reshape(-1, 11)[:, :2]
     lo, hi = points.min(axis=0), points.max(axis=0)
-    if not np.isfinite([lo, hi]).all() or np.any(hi <= lo):
+    if not (np.isfinite(lo) & np.isfinite(hi)).all() or np.any(hi <= lo):
         return None
     return tuple(map(float, [*(lo + hi) * 0.5, *(hi - lo)]))
 

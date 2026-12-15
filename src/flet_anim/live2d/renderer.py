@@ -78,7 +78,8 @@ def _upload(path):
         rgba.tobytes(),
     )
     # Apple's legacy profile only has the EXT name.
-    (GL.glGenerateMipmap if GL.glGenerateMipmap else glGenerateMipmapEXT)(GL.GL_TEXTURE_2D)
+    mipmap = GL.glGenerateMipmap if bool(GL.glGenerateMipmap) else glGenerateMipmapEXT
+    mipmap(GL.GL_TEXTURE_2D)
     GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR_MIPMAP_LINEAR)
     GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
     return int(texture)
