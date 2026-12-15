@@ -29,6 +29,7 @@
 - End `python -m flet_anim inspect` with a short message instead of a traceback when a file cannot be loaded.
 - Support PyInstaller and `flet pack` with bundled hooks. Every player in a packaged application used to open the whole application again, without end.
 - Keep players running while long jobs of the application occupy the threads of `asyncio.to_thread`. Spine, Live2D and Lottie used to stop with "Renderer timed out".
+- Continue playback when an event handler awaits a cancelled task, and log where a failing handler went wrong.
 - Allow PyOpenGL 4.
 - Free the frame memory of players that are still open when an application exits. Python used to warn about leaked objects.
 - Prevent Linux renderers from starting an application built with `flet build` while they look for GLFW.

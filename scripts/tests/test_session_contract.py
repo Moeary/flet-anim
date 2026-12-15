@@ -268,3 +268,35 @@ async def test_busy_application_threads_do_not_stop_a_renderer():
             finally:
                 release.set()
                 await job
+
+
+@pytest.mark.parametrize("failure", [ValueError("simulated"), asyncio.CancelledError()])
+async def test_failing_handlers_do_not_end_playback(caplog, failure):
+    class Output:
+        def __init__(self):
+            self.loop = asyncio.get_running_loop()
+            self.showing = asyncio.Event()
+            self.showing.set()
+
+        async def present(self, frame):
+            pass
+
+        def playback_ended(self, error):
+            pytest.fail(f"Playback ended: {error}")
+
+    async def observe(event):
+        raise failure
+
+    view = anim.Gif(anim.sample("gif"), width=16, height=16, on_ready=observe)
+    output = Output()
+    view._attach_output(output)
+    try:
+        for _ in range(3):
+            await view.flush(timeout=10)
+    finally:
+        output.playback_ended = lambda error: None
+        view._detach_output(output)
+        await view.wait_closed()
+    assert type(failure).__name__ in view.last_error
+    # The log names the line of the application.
+    assert "in observe" in caplog.text

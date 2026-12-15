@@ -117,11 +117,16 @@ async def _emit(
             result = handler(AnimationEvent(control, deepcopy(data), name))
             if inspect.isawaitable(result):
                 await result
-        except Exception as exc:
-            if name == "error":
-                log.exception("Error in %s.on_error", type(control).__name__)
-            else:
-                await control._report(f"on_{name}: {type(exc).__name__}: {exc}")
+        except (Exception, asyncio.CancelledError) as exc:
+            task = asyncio.current_task()
+            if isinstance(exc, asyncio.CancelledError) and task is not None and task.cancelling():
+                raise  # The player itself is stopping.
+            # Otherwise the handler awaited something that was cancelled. Playback goes on.
+            log.exception("Error in %s.on_%s", type(control).__name__, name)
+            if name != "error":
+                control._error = f"on_{name}: {type(exc).__name__}: {exc}"
+                if control._handles_errors:
+                    await control._report(control._error)
 
 
 class _FrameImage(ft.RawImage):
