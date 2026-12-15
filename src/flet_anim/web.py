@@ -67,7 +67,9 @@ def web_app(main: Callable[[ft.Page], Any], **options: Any) -> _Application:
         from flet.fastapi import app
     except ModuleNotFoundError as exc:
         if (exc.name or "").partition(".")[0] == "flet_web" or exc.name == "flet.fastapi":
-            raise RuntimeError('Install "flet[web]==1.1.4" on the Python host.') from exc
+            from ._flet_extra import requirement
+
+            raise RuntimeError(f'Install "{requirement("web")}" on the Python host.') from exc
         raise
     options.setdefault("no_cdn", True)
     application = app(main, **options)

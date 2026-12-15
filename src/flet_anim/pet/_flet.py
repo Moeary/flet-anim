@@ -85,8 +85,10 @@ class FletWindow:
             from flet.messaging.flet_socket_server import FletSocketServer
             from flet_desktop import open_flet_view_async
         except ImportError as exc:
+            from .._flet_extra import requirement
+
             raise RuntimeError(
-                'Install "flet[desktop]==1.1.4" for additional Flet windows'
+                f'Install "{requirement("desktop")}" for additional Flet windows'
             ) from exc
 
         self._options = settings
