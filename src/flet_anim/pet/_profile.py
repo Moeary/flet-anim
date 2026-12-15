@@ -163,16 +163,17 @@ def snapshot(pets: Mapping[str, Any], path: Path) -> dict[str, Any]:
             raise TypeError(
                 f"Profiles do not support custom players such as {type(player).__name__}"
             )
-        entries.append(
-            {
-                "name": name,
-                "kind": kind,
-                "source": _source(player, base),
-                "options": _export_options(player, kind, base),
-                "window": asdict(pet.settings),
-                "view": player._view_transform,
-            }
-        )
+        entry = {
+            "name": name,
+            "kind": kind,
+            "source": _source(player, base),
+            "options": _export_options(player, kind, base),
+            "window": asdict(pet.settings),
+            "view": player._view_transform,
+        }
+        if changes := player._look():
+            entry["changes"] = changes
+        entries.append(entry)
     return {"format": _FORMAT, "version": _VERSION, "pets": entries}
 
 
@@ -310,7 +311,7 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
     base = path.parent.resolve()
     plans: dict[str, tuple[AnimationView, PetSettings]] = {}
     for entry in _read(path):
-        if not isinstance(entry, dict) or set(entry) != {
+        if not isinstance(entry, dict) or set(entry) - {"changes"} != {
             "name",
             "source",
             "kind",
@@ -339,5 +340,12 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
             if not isinstance(view, list) or len(view) != 3 or not all(map(_number, view)):
                 raise ValueError("Invalid view transform")
             player.set_view(*view)
+        changes = entry.get("changes", [])
+        try:
+            if not all(isinstance(c, list) and c and isinstance(c[0], str) for c in changes):
+                raise ValueError("Expected a list of commands")
+            player._adopt(map(tuple, changes))
+        except (TypeError, ValueError, LookupError, AttributeError) as exc:
+            raise ValueError(f"Invalid changes of pet {name}: {exc}") from exc
         plans[name] = player, settings
     return plans

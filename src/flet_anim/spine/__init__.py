@@ -10,7 +10,7 @@ from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 from flet_anim.core.session import Command
 from flet_anim.core.tint import Color, parse_color
-from flet_anim.core.view import Callback, EventName, _emit, _EventKey
+from flet_anim.core.view import Callback, EventName, Held, _emit, _EventKey, hold
 from flet_anim.structure import Constraint, Shape
 
 __all__ = ["Spine", "AnimationEvent"]
@@ -90,8 +90,13 @@ class Spine(ModelView):
             **kwargs,
         )
 
+    _LOOK = frozenset(
+        ("attachment", "tint", "bone", "constraint", "slot", "bone_visible")
+        + ("mix", "overlay", "track")
+    )
+
     def clone(self, **overrides: Any) -> Self:
-        """New, unmounted player with the same source, current track and skin, no callbacks."""
+        """New, unmounted player with the same source and present look, no callbacks."""
         options = self._clone_options()
         state = self.state
         if state:
@@ -105,7 +110,11 @@ class Spine(ModelView):
         if "action" in overrides:
             options.pop("animation", None)
         options.update(overrides)
-        return type(self)(**options)
+        copy = type(self)(**options)
+        other = "action" in overrides or "animation" in overrides
+        # Track values belong to the animation that they were set for.
+        copy._adopt(c for c in self._look() if not (other and c[:2] == ("track", 0)))
+        return copy
 
     def subscribe(self, name: EventName | _EventKey, callback: Callback[Any]) -> Callable[[], None]:
         remove = super().subscribe(name, callback)
@@ -251,7 +260,7 @@ class Spine(ModelView):
         command = ("overlay", track, name, loop, self._mix_time(mix), alpha)
         self._send(*command, *([options] if options else []))
 
-    def _remember(self, command: Command) -> None:
+    def _remember(self, held: Held, command: Command) -> None:
         # The followed bone and the default mix are stored in the creation options.
         name, *args = command
         match name:
@@ -261,52 +270,52 @@ class Spine(ModelView):
                         return  # Returns to the animation that is held already.
                     args = [args[1], True]
                 # Start without a crossfade. A new animation resets its track.
-                self._hold(("track", 0))
-                self._hold("queued")
-                self._hold("animation", ("animation", *args[:2], 0.0, *args[3:]))
+                hold(held, ("track", 0))
+                hold(held, "queued")
+                hold(held, "animation", ("animation", *args[:2], 0.0, *args[3:]))
             case "queue" if args[1]:
                 # A repeating animation at the end of a queue is where it was heading.
-                self._hold("queued", ("animation", args[0], True, 0.0))
+                hold(held, "queued", ("animation", args[0], True, 0.0))
             case "clear_queue":
-                queued = self._held.get("queued")
+                queued = held.get("queued")
                 if queued is not None and queued[1] != self._state.get("animation"):
-                    self._hold("queued")  # The queue had not reached it yet.
+                    hold(held, "queued")  # The queue had not reached it yet.
             case "skin" | "bones" | "highlight" | "refit":
-                self._hold(name, command)
+                hold(held, name, command)
             case "physics":
-                self._hold(name, (name, args[0]))
+                hold(held, name, (name, args[0]))
             case "mix":
                 if args[0] is not None:
-                    self._hold((name, *args[:2]), command)
+                    hold(held, (name, *args[:2]), command)
             case "overlay":
-                self._hold(("track", args[0]))
-                self._hold((name, args[0]), command if args[1] is not None else None)
+                hold(held, ("track", args[0]))
+                hold(held, (name, args[0]), command if args[1] is not None else None)
             case "track":
                 # Separate calls may each change some of the values.
                 key = name, args[0]
-                known = self._held[key][2] if key in self._held else {}
-                self._hold(key, (name, args[0], known | args[1]))
+                known = held[key][2] if key in held else {}
+                hold(held, key, (name, args[0], known | args[1]))
             case "constraint":
                 if args[1] is None:
                     for key in [
-                        k for k in self._held if isinstance(k, tuple) and k[:2] == (name, args[0])
+                        k for k in held if isinstance(k, tuple) and k[:2] == (name, args[0])
                     ]:
-                        self._hold(key)
+                        hold(held, key)
                 else:
                     target = name, args[0], args[2]
-                    known = self._held[target][2] if target in self._held else {}
-                    self._hold(target, (name, args[0], known | args[1], args[2]))
+                    known = held[target][2] if target in held else {}
+                    hold(held, target, (name, args[0], known | args[1], args[2]))
             case "attachment":
-                self._hold((name, args[0]), command if len(args) < 3 else None)
+                hold(held, (name, args[0]), command if len(args) < 3 else None)
             case "bone" | "move_bone":
-                self._hold(("bone", args[0]), command if args[1] is not None else None)
+                hold(held, ("bone", args[0]), command if args[1] is not None else None)
             case "tint":
-                self._hold((name, args[0]), command if args[1:] != [None, None] else None)
+                hold(held, (name, args[0]), command if args[1:] != [None, None] else None)
             case "slot" | "bone_visible":
-                self._hold((name, args[0]), command)
+                hold(held, (name, args[0]), command)
             case "reset_visibility":
-                for key in [k for k in self._held if k[0] in ("slot", "bone_visible")]:
-                    self._hold(key)
+                for key in [k for k in held if k[0] in ("slot", "bone_visible")]:
+                    hold(held, key)
 
     async def _dispatch(self, kind, data):
         if kind == "animation_change":

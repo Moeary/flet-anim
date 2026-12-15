@@ -19,6 +19,7 @@
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
 - Pause a player that leaves the screen, and resume it from the same pose. A list scrolled on, another tab, a hidden parent or window used to end playback for good after ten seconds.
 - Keep the skin, animation, colors, parameters and other lasting changes when a player leaves the page and returns, or when a browser reconnects. `reload()` still starts from the creation options. A finished player plays again when it returns.
+- Copies of a Spine or Live2D player, pets summoned from a preview and saved pet layouts keep colors, hidden parts, held bones and parameters. `export(current=True)` renders the present look instead of the creation options.
 - macOS: show a new pet only after the client has reported its position. The overlap could hide the new window again and quit its client. Set the window style before the size, so that AppKit no longer takes the height of the title bar off a new pet.
 - Renderers no longer run the application's script again. A script that ends with a bare `ft.run(main)` works, and large applications start their models faster.
 - Survive a system sleep on Windows. Pending frames used to time out on wakeup.

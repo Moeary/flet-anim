@@ -57,7 +57,7 @@ if __name__ == "__main__":
 
 - `pets` 是以名称为键的只读映射。可以传入 `Model`、路径或已有播放器。只在渲染首帧后加入映射。关闭或右键收回会自动移除。名称区分大小写，启动中的同名请求也会被拒绝。
 - `await pets.hide_all()`、`await pets.show_all()` 保留各自的暂停状态。`pets.pause_all()`、`pets.play_all()` 控制播放。`await pets.dismiss(name)` 关闭一个。`await pets.close_all()` 取消正在启动的窗口，等待每个窗口清理完成，随后仍可召唤。退出 `async with` 或 `await pets.close()` 结束管理器的生命周期。
-- 布局包含来源、窗口坐标、模式、缩放、透明度、镜像、置顶和鼠标设置，以及主要播放参数、皮肤、暂停和显隐。本地示例按名称保存，恢复布局时需能找到对应的示例文件。外部文件优先相对布局文件定位，跨 Windows 盘符时使用绝对路径。布局不复制素材，也不包含回调、Core 路径、运行时、驱动、播放进度或原生句柄。自定义播放器子类不能自动保存。
+- 布局包含来源、窗口坐标、模式、缩放、透明度、镜像、置顶和鼠标设置，以及主要播放参数、皮肤、染色与部件显隐等外观修改、暂停和显隐。本地示例按名称保存，恢复布局时需能找到对应的示例文件。外部文件优先相对布局文件定位，跨 Windows 盘符时使用绝对路径。布局不复制素材，也不包含回调、Core 路径、运行时、驱动、播放进度或原生句柄。自定义播放器子类不能自动保存。
 - 只打开信任的本地布局，其中的路径可以引用上级目录。保存时会原子替换本库的布局文件，遇到已有的其他 JSON 会报错。恢复先解析所有选项，再隐藏加载新窗口。任何首帧失败都会收回本批新窗口，保留原有桌宠。默认拒绝重名，`replace=True` 在新窗口就绪后替换同名桌宠，其他桌宠保留。替换完成后，旧窗口清理错误会单独抛出。
 - `await pet.close()` 和 `await pet.wait_closed()` 会汇报 `PetCloseError`，`pet.closed` 表示该句柄已停用，`pet.close_error` 可在关闭回调中读取。管理器批量关闭会尝试清理全部窗口，再用 `ExceptionGroup` 归集失败。播放器自己的回调中可请求 `await pet.close()`，批量关闭应安排到独立任务中。
 
@@ -107,7 +107,7 @@ if __name__ == "__main__":
 
 - `await anim.summon(path, width=320, height=320, fps=30)` 接受可信本地路径。附加的播放器参数交给 `anim.Player`。例如 `atlas=`、`animation=`、`skin=` 用于 Spine，`motion=("Idle", 0)` 与 `loop=True` 用于 Live2D。以实际文件的动作名为准。Rive 使用 Flutter 画板，没有此接口需要的逐帧输出。
 - 传入尚未挂载的可见播放器时，`pet.player` 就是该对象。传入已经挂载的 Live2D 或 Spine 时，自动创建新实例。其他已经挂载的播放器请改传路径。配置好的播放器不再接受额外的构造参数。
-- 需要明确控制复制行为时，使用 `await anim.summon(actor.clone(width=360, height=360, autoplay=True, on_hit=handle_hit))`。副本保留文件、渲染选项、速度、帧率及当前动作选择。Spine 同时保留皮肤，Live2D 保留眨眼和呼吸设置。副本从头播放，不共享回调、动作队列、物理状态、实时参数或调试高亮。
+- 需要明确控制复制行为时，使用 `await anim.summon(actor.clone(width=360, height=360, autoplay=True, on_hit=handle_hit))`。副本保留文件、渲染选项、速度、帧率及当前动作选择。Spine 同时保留皮肤，Live2D 保留眨眼和呼吸设置，染色、部件显隐、固定的参数等外观修改也会复制。副本从头播放，不共享回调、动作队列、物理状态或调试高亮，之后的修改互不影响。
 - 调用会等到首帧，启动超时默认 30 秒，可用 `timeout=` 指定。默认跟随当前 Flet 页面，也可显式传 `page=page`。控制方法请在创建桌宠的事件循环中执行。主入口保留 `if __name__ == "__main__"`，原生渲染使用独立进程。
 - 也可以在自己的 asyncio 程序里直接召唤，等待 `await pet.wait_closed()` 以保持事件循环运行。支持 `async with await anim.summon(path) as pet`。用户右键或应用调用 `await pet.close()` 后释放窗口和渲染器，可重复关闭。`on_close=` 接收桌宠句柄，可传同步或异步函数。
 

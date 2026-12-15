@@ -11,7 +11,7 @@ from flet_anim.core.model import ModelView
 
 from ..core.session import Command
 from ..core.tint import Color, parse_color
-from ..core.view import Callback, _emit
+from ..core.view import Callback, Held, _emit, hold
 from .resources import discover as _discover
 from .resources import stem
 
@@ -131,8 +131,10 @@ class Live2D(ModelView):
             **kwargs,
         )
 
+    _LOOK = frozenset(("parameter", "offset", "part", "part_visible", "tint", "color"))
+
     def clone(self, **overrides: Any) -> Self:
-        """New, unmounted player. Keep active motion and automatic behavior, omit callbacks."""
+        """New, unmounted player with the same source and present look, no callbacks."""
         options = self._clone_options()
         state = self.state
         if state:
@@ -156,7 +158,9 @@ class Live2D(ModelView):
         elif overrides.get("shuffle", False) is not False:
             options.pop("motion", None)
         options.update(overrides)
-        return type(self)(**options)
+        copy = type(self)(**options)
+        copy._adopt(self._look())
+        return copy
 
     @property
     def motions(self) -> tuple[tuple[str, int], ...]:
@@ -243,7 +247,7 @@ class Live2D(ModelView):
             raise ValueError("Time must be finite and non-negative")
         self._send("seek", float(seconds))
 
-    def _remember(self, command: Command) -> None:
+    def _remember(self, held: Held, command: Command) -> None:
         name, *args = command
         match name:
             case "motion" | "random":
@@ -251,34 +255,34 @@ class Live2D(ModelView):
                 # relative to the motion that played at the time.
                 kept = 3 if name == "motion" else 2
                 if args[kept - 1]:
-                    self._hold("motion", (name, *args[:kept]))
+                    hold(held, "motion", (name, *args[:kept]))
             case "one_shot":
                 if args[2] is not None:
-                    self._hold("motion", ("motion", *args[2], True))
+                    hold(held, "motion", ("motion", *args[2], True))
             case "stop_motion":
-                self._hold("motion", command)
+                hold(held, "motion", command)
             case "expression":
                 if len(args) == 1:
-                    self._hold(name, command)
+                    hold(held, name, command)
             case "physics" | "blink" | "breath" | "highlight":
-                self._hold(name, command)
+                hold(held, name, command)
             case "parameter" | "offset" | "part":
-                self._hold((name, args[0]), command if args[1] is not None else None)
+                hold(held, (name, args[0]), command if args[1] is not None else None)
             case "lip_sync":
-                self._hold((name,), command if args[0] is not None else None)
+                hold(held, (name,), command if args[0] is not None else None)
             case "tint":
-                self._hold(name, command if args != [None, None] else None)
+                hold(held, name, command if args != [None, None] else None)
             case "color":
                 key = name, *args[:2]
-                self._hold(key, command if args[2:] != [None, None] else None)
+                hold(held, key, command if args[2:] != [None, None] else None)
             case "part_visible":
-                self._hold((name, args[0]), command if not args[1] else None)
+                hold(held, (name, args[0]), command if not args[1] else None)
             case "reset_visibility" | "reset_parameters":
                 names = {"part_visible"}
                 if name == "reset_parameters":
                     names = {"parameter", "offset", "lip_sync"}
-                for key in [k for k in self._held if isinstance(k, tuple) and k[0] in names]:
-                    self._hold(key)
+                for key in [k for k in held if isinstance(k, tuple) and k[0] in names]:
+                    hold(held, key)
 
     async def _dispatch(self, kind, data):
         if kind == "motion_start":

@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import Future
 from copy import deepcopy
 from dataclasses import dataclass
@@ -152,8 +152,21 @@ class _FrameOutput(Protocol):
     def playback_ended(self, error: str | None) -> None: ...
 
 
+Held: TypeAlias = dict[Any, Command]
+
+
+def hold(held: Held, key: object, command: Command | None = None) -> None:
+    """Replace what is held for one target. Later commands come last."""
+    held.pop(key, None)
+    if command is not None:
+        held[key] = command
+
+
 class AnimationView(ft.Container):
     """Fixed-resolution RawImage. Native resources are acquired only while mounted."""
+
+    # Lasting commands without a creation option of their own. Copies keep them too.
+    _LOOK: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -219,7 +232,7 @@ class AnimationView(ft.Container):
         # In call order. A keyed command replaces its pending predecessor.
         self._commands: dict[object, Command] = {}
         # What a new renderer needs to continue when the player returns to a page.
-        self._held: dict[Any, Command] = {}
+        self._held: Held = {}
         self._finished = False
         self._recovered: float | None = None
         self._waiters: list[Future[Frame]] = []
@@ -402,10 +415,15 @@ class AnimationView(ft.Container):
         speed: float | None = None,
         loop: bool | None = None,
         commands: tuple[Command, ...] | list[Command] = (),
+        current: bool = False,
         overwrite: bool = False,
         max_bytes: int = 256 * 1024 * 1024,
     ) -> Path:
-        """Encode a new offscreen session. Never advances the mounted player's clock."""
+        """Encode a new offscreen session. Never advances the mounted player's clock.
+
+        The session uses the creation options. With current, it also takes over the
+        skin, animation, colors and other lasting changes made since.
+        """
         from ..export import export_animation
 
         return await export_animation(
@@ -416,6 +434,7 @@ class AnimationView(ft.Container):
             speed=speed,
             loop=loop,
             commands=commands,
+            current=current,
             overwrite=overwrite,
             max_bytes=max_bytes,
         )
@@ -467,15 +486,28 @@ class AnimationView(ft.Container):
             self._commands.pop(key, None)
         self._commands[key] = command
 
-    def _hold(self, key: object, command: Command | None = None) -> None:
-        self._held.pop(key, None)
-        if command is not None:
-            self._held[key] = command
-
-    def _remember(self, command: Command) -> None:
+    def _remember(self, held: Held, command: Command) -> None:
         """Hold a command with a lasting effect until another one replaces it."""
         if command[0] == "animation":
-            self._hold("animation", command)
+            hold(held, "animation", command)
+
+    def _changes(self) -> list[Command]:
+        """What turns a new renderer with the creation options into the present look."""
+        with self._guard:
+            held, pending = dict(self._held), list(self._commands.values())
+        for command in pending:
+            self._remember(held, command)
+        return list(held.values())
+
+    def _look(self) -> list[Command]:
+        return [command for command in self._changes() if command[0] in self._LOOK]
+
+    def _adopt(self, commands: Iterable[Command]) -> None:
+        for command in commands:
+            validate_command(command)
+            if command[0] not in self._LOOK:
+                raise ValueError(f"Unsupported change: {command[0]}")
+            self._remember(self._held, command)
 
     def _restore_held(self) -> None:
         with self._guard:
@@ -694,7 +726,7 @@ class AnimationView(ft.Container):
         self._web_connection = None
         self._stop()
         for command in self._take_commands():
-            self._remember(command)
+            self._remember(self._held, command)
         self._state = {}
         self._info = {}
         self._count = 0
@@ -915,7 +947,7 @@ class AnimationView(ft.Container):
                         pending, self._waiters = self._waiters, []
                     held = dict(self._held)
                     for command in commands:
-                        self._remember(command)
+                        self._remember(self._held, command)
                     if self._paused and self._count and not commands and not pending:
                         await wake.wait()
                         continue
@@ -947,7 +979,7 @@ class AnimationView(ft.Container):
                         self._held = held
                         for index, command in enumerate(commands):
                             if index not in rejected:
-                                self._remember(command)
+                                self._remember(self._held, command)
                     self._state = frame.state
                     if commands and not any(name == "error" for name, _ in frame.events):
                         self._error = None

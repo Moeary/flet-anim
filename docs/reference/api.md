@@ -83,7 +83,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
 - `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载失败需要显式 `reload()`。渲染进程若在播放 10 秒以上后意外退出或停止响应（例如显卡驱动重置），播放器会带着当前的外观和动作自动重启一次并记录警告。十分钟内再次失败则触发 `on_error`，此后同样需要 `reload()`。
 - 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
-- `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
+- `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。`export(current=True)` 会带上此后所作的换装、动作、染色等持续生效的更改。
 
 ### 同一个播放器的多个订阅者
 
@@ -181,7 +181,7 @@ if __name__ == "__main__":
 
 `session()` 返回实现 `Session` 协议的单次使用会话，配合 `async with` 使用。需要重新打开时请创建新会话。`close()` 可重复等待。`frame(delta, *commands)` 先处理命令，再推进 0 至 60 秒。每个命令是以非空名称开头的元组或列表，只传入可序列化的有限值。结构错误会直接抛出 `ValueError`，不会关闭会话。后端拒绝动作或参数时，请检查 `Frame.events` 中的 `["error", 消息]`。取消已提交的请求、超时或渲染器退出后请重新创建会话。返回的 `Frame.pixels` 是紧密排列的预乘 RGBA8888。`Frame.image()` 转为普通 RGBA。原生模型仍需桌面 OpenGL 上下文。
 
-`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
+`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), current=False, overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
 
 ## 平台
 

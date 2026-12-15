@@ -1,14 +1,18 @@
 """A player that leaves the page and returns gets a new renderer with its earlier state."""
 
 import asyncio
+import json
 import os
 import signal
 from contextlib import suppress
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image, ImageChops
 
 import flet_anim as anim
 from flet_anim.core import view
+from flet_anim.pet import _profile
 
 pytest.importorskip("numpy", reason="Model extras are not installed")
 from test_spine_controls import FAMILIES, rig  # noqa: E402
@@ -203,3 +207,65 @@ async def test_lost_renderer_is_replaced_once(tmp_path, open_stage, monkeypatch)
     await player.flush(timeout=20)
     await crash()
     assert len(stage.errors) == 2
+
+
+@pytest.mark.parametrize("family", FAMILIES[-1:])
+async def test_copies_layouts_and_exports_keep_the_look(tmp_path, family, assert_same_pose):
+    player = spine(tmp_path, family)
+    player.set_skin("left-red")
+    player.set_slot_color("right", "#00ff00")
+    player.set_bone("left", rotation=30)
+    player.set_slot_visible("tip", False)
+    player.set_animation("lift")
+
+    async def look(actor, *commands):
+        async with actor.session() as session:
+            await session.frame(0)
+            frame = await session.frame(0, *actor._changes(), *commands)
+            assert not [e for e in frame.events if e[0] == "error"], frame.events
+            return frame
+
+    expected = await look(player)
+    copy = player.clone(skin="left-red", animation="lift")
+    assert_same_pose(await look(copy), expected)
+    copy.set_slot_color("right", None)
+    assert_same_pose(await look(player), expected)
+
+    path = tmp_path / "pets.json"
+    options = SimpleNamespace(player=player, settings=anim.PetSettings())
+    data = _profile.snapshot({"one": options}, path)
+    _profile.write_profile(path, data)
+    restored, _ = _profile.load_profile(path)["one"]
+    assert_same_pose(
+        await look(restored, ("skin", "left-red"), ("animation", "lift", True)), expected
+    )
+
+    out = await player.export(tmp_path / "look.png", duration=0.1, fps=10, current=True)
+    with Image.open(out) as shown:
+        assert ImageChops.difference(shown.convert("RGBA"), expected.image()).getbbox() is None
+    plain = await player.export(tmp_path / "plain.png", duration=0.1, fps=10)
+    assert plain.read_bytes() != out.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        "tint",
+        [[]],
+        [["speak", "/etc/hosts", 0, 1]],
+        [["tint", ["a"], [1, 1, 1], None]],
+        [["track", 0, 5]],
+        [["overlay"]],
+    ],
+)
+def test_damaged_changes_in_a_layout_are_rejected(tmp_path, changes):
+    player = spine(tmp_path, "4.2")
+    path = tmp_path / "pets.json"
+    data = _profile.snapshot(
+        {"one": SimpleNamespace(player=player, settings=anim.PetSettings())}, path
+    )
+    assert "changes" not in data["pets"][0]
+    data["pets"][0]["changes"] = changes
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="Invalid changes of pet one"):
+        _profile.load_profile(path)

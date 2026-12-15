@@ -91,6 +91,7 @@ async def export_animation(
     speed=None,
     loop=None,
     commands=(),
+    current=False,
     overwrite=False,
     max_bytes=256 * 1024 * 1024,
 ) -> Path:
@@ -107,7 +108,14 @@ async def export_animation(
         raise ValueError("Invalid frame rate or playback speed")
     if output.suffix.lower() == ".gif" and fps > 100:
         raise ValueError("GIF frame delays are quantized to 10 ms")
+    if current:
+        changes = [c for c in player._changes() if c[0] not in ("highlight", "bones")]
+        if player._view_transform:
+            changes.append(("view", *player._view_transform))
+        commands = (*changes, *commands)
     async with player.session() as s:
+        if current:
+            await s.frame(0)  # The original pose decides the framing, as on screen.
         first = await s.frame(0, *commands)
         if first.events and any(t == "error" for t, _ in first.events):
             raise ValueError(str(first.events))
