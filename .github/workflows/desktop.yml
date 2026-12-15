@@ -128,11 +128,6 @@ jobs:
         run: |
           python scripts/tools/check_pet_move.py
           python scripts/tools/check_pet.py
-      - name: Show crash reports of the macOS client
-        if: failure() && runner.os == 'macOS'
-        run: |
-          sleep 10
-          python scripts/tools/crash_reports.py
       - name: Check the optional action browser with the installed wheel
         env:
           FLET_SPINE_HOME: ""
@@ -176,3 +171,8 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python examples/gallery_check.py
+      - name: Show crash reports of the macOS client
+        if: failure() && runner.os == 'macOS'
+        run: |
+          sleep 10
+          python scripts/tools/crash_reports.py

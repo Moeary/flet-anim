@@ -64,6 +64,19 @@ async def test_many_failed_releases_and_owner_shutdown(monkeypatch):
     page.window.destroy.assert_not_awaited()
 
 
+async def test_window_that_is_gone_already_is_not_an_error(monkeypatch):
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    page = desktop_page([])
+    page.window.destroy.side_effect = RuntimeError("Session closed")
+    actor = view([], "a", ValueError("worker"))
+    await close_desktop(page)
+    with pytest.raises(ValueError, match="worker"):
+        await close_desktop(page, actor)
+    page.window.destroy.side_effect = RuntimeError("Window.destroy failed")
+    with pytest.raises(RuntimeError, match="failed"):
+        await close_desktop(page)
+
+
 @pytest.mark.parametrize("visible", (False, True))
 async def test_linux_releases_after_empty_frame_and_hides_before_destroy(monkeypatch, visible):
     monkeypatch.setattr(desktop.sys, "platform", "linux")
