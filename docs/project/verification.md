@@ -1,5 +1,16 @@
 # FletAnim 验证记录
 
+## 0.8.0 稳定性修复
+
+2026-12-16，Apple M5，macOS 26.6，分支 `window-visibility`。本机只做离屏和 headless 浏览器检查，真实窗口由 CI 检查。
+
+- [CI](https://github.com/Moeary/flet-anim/actions/runs/49599291350) 在 `ae743ac` 上三平台通过，macOS 复跑一次也通过。此前的 `3da8615` 上 macOS 连续五轮通过。
+- 下一节提到的桌宠窗口失败，查到两处原因并已修复：标题栏隐藏得太晚，窗口高度少 32 点；重试时发送相同的值，被客户端忽略。macOS 客户端曾在启动后自行以状态 0 退出，修改显示顺序后没有再出现，原因仍是推断。
+- pytest 在 Python 3.11 至 3.14 上各 497 项通过、19 项跳过。
+- Spine、Live2D（Haru）、GIF 和 Lottie 同时离屏连播 8 分钟，共渲染约 530 万帧。热身后各自的内存增长不超过 2 MB，没有命令报错。
+- 在隔离环境中用 Flet 1.2.0.dev1 试跑：pytest 除缺少本机 Live2D 桥接的一项外全部通过，包含五个 Spine 版本，浏览器离页恢复的 8 个场景通过。没有用 1.2 的桌面客户端打开过窗口，也没有在 1.2 上运行 Live2D。
+- 官方 SDK 压缩包、Windows 睡眠唤醒，以及 Windows 和 Linux 上的 Live2D 仍未验证。
+
 ## 0.8.0 自有 Cubism 桥接库
 
 2026-12-15，Apple M5，macOS 26.6，分支 `cubism-bridge`，尚未经过远端 CI。本轮用官方 Cubism Native Framework 5-r.5 和 Cubism Core 6.0.1 替换 live2d-py。Core 取自 live2d-py 1.1.1 源码包里的同版官方文件，没有下载完整的官方 SDK 压缩包，压缩包路径用相同目录结构的自制 ZIP 验证。

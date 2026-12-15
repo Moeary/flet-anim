@@ -120,6 +120,7 @@ def test_refused_download_explains_the_manual_way(home, monkeypatch):
     with pytest.raises(SystemExit, match=r"403.*\n.*browser.*--sdk"):
         build.main([])
     assert not list(home.rglob("*.zip"))
+    refusal.close()
 
 
 def test_record_is_personal_and_tied_to_the_current_agreements(home, monkeypatch):
