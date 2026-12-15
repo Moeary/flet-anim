@@ -118,6 +118,8 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                                     reply(value=asdict(renderer.get_pose()))
                                 elif message["query"] == "mesh":
                                     reply(value=asdict(renderer.get_mesh(message["layer"])))
+                                elif message["query"] == "shapes" and engine == "spine":
+                                    reply(value=[asdict(s) for s in renderer.get_shapes()])
                                 else:
                                     raise ValueError("Unknown model query")
                             except (

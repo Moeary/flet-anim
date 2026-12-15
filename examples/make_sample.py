@@ -179,7 +179,13 @@ def generate(folder: Path, family="4.2") -> Path:
             }
         return {"bones": tracks}
 
-    version = {"3.8": "3.8.75", "4.0": "4.0.64", "4.1": "4.1.24", "4.2": "4.2.43"}[family]
+    version = {
+        "3.8": "3.8.75",
+        "4.0": "4.0.64",
+        "4.1": "4.1.24",
+        "4.2": "4.2.43",
+        "4.3": "4.3.02",
+    }[family]
     model = {
         "skeleton": {"spine": version, "width": 360, "height": 360},
         "bones": bones,

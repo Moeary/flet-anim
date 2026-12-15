@@ -8,7 +8,7 @@ from typing import Any, Self
 
 from ..actions import Action, ActionCatalog, ActionRef, _file_actions, _runtime_actions
 from ..behavior import ModelBehavior
-from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part
+from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part, Shape
 from .session import Command, Frame, RenderError, RenderSession
 from .view import AnimationView
 
@@ -94,6 +94,15 @@ class ModelSession(RenderSession):
         if not isinstance(layer, str) or not layer:
             raise ValueError("Provide a non-empty layer ID")
         return LayerMesh.from_dict(await self._query("mesh", layer=layer))
+
+    async def get_shapes(self) -> tuple[Shape, ...]:
+        """Read Spine bounding boxes and points for the most recent pose."""
+        if not self.info.get("controls"):
+            raise ValueError("Shapes need a current Spine runtime")
+        rows: Any = await self._query("shapes")
+        return tuple(
+            Shape(**dict(row, points=tuple((x, y) for x, y in row["points"]))) for row in rows
+        )
 
     async def hit_test(self, x: float, y: float) -> dict[str, Any]:
         """Query a rendered pixel without advancing playback or emitting an on_hit event."""
@@ -198,7 +207,10 @@ class ModelView(AnimationView):
 
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         if self._behavior is not None and not self.paused:
-            self._behavior._advance(delta, busy=bool(commands or frame.events))
+            self._behavior._advance(
+                delta,
+                busy=bool(commands) or any(kind != "animation_event" for kind, _ in frame.events),
+            )
 
     async def _dispatch(self, kind, data):
         if kind == "hit" and self._behavior is not None and self._tap_rules:

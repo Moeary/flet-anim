@@ -223,7 +223,7 @@ def test_spine_missing_atlas_region_reports_skin_slot_and_attachment(tmp_path):
     assert len(anim.Model.load(path).bones) == 19
 
 
-@pytest.mark.parametrize("family", ["4.1", "4.2"])
+@pytest.mark.parametrize("family", ["4.1", "4.2", "4.3"])
 def test_spine_sequence_names_resolve_across_multiple_atlases(tmp_path, family):
     entry = {"path": "sparks", "sequence": {"count": 2, "digits": 3, "start": 4}}
     doc = {

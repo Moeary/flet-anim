@@ -62,10 +62,21 @@ class EventName(StrEnum):
     ANIMATION_CHANGE = "animation_change"
     MOTION_START = "motion_start"
     MOTION_END = "motion_end"
+    ANIMATION_EVENT = "animation_event"
+    TRACK_EVENT = "track_event"
 
 
 _EventKey: TypeAlias = Literal[
-    "ready", "error", "hit", "complete", "loop", "animation_change", "motion_start", "motion_end"
+    "ready",
+    "error",
+    "hit",
+    "complete",
+    "loop",
+    "animation_change",
+    "motion_start",
+    "motion_end",
+    "animation_event",
+    "track_event",
 ]
 
 

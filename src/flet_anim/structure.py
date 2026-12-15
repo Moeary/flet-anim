@@ -84,6 +84,26 @@ class Attachment:
     path: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Constraint:
+    """A Spine constraint that can be adjusted at runtime. Target is an IK goal bone."""
+
+    name: str
+    kind: Literal["ik", "transform", "path", "physics", "slider"]
+    target: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Shape:
+    """A posed Spine bounding box or point, in framebuffer pixels."""
+
+    slot: str
+    name: str
+    kind: Literal["box", "point"]
+    points: tuple[Point, ...]
+    rotation: float = 0
+
+
 def _subtree(nodes: list[tuple[str, str | None]], root: str, recursive: bool) -> set[str]:
     children: dict[str | None, list[str]] = defaultdict(list)
     for key, parent in nodes:

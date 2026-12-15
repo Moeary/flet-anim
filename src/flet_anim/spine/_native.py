@@ -74,6 +74,71 @@ class PoseInfo(c.Structure):
     ]
 
 
+class _EventInfo(c.Structure):
+    _fields_ = [
+        ("type", Int),
+        ("track", Int),
+        ("animation", S),
+        ("name", S),
+        ("text", S),
+        ("audio", S),
+        ("time", F),
+        ("number", F),
+        ("volume", F),
+        ("balance", F),
+        ("integer", Int),
+    ]
+
+
+class _ConstraintInfo(c.Structure):
+    _fields_ = [("name", S), ("target", S), ("kind", Int)]
+
+
+class _Shape(c.Structure):
+    _fields_ = [
+        ("slot", S),
+        ("name", S),
+        ("kind", Int),
+        ("first", Int),
+        ("count", Int),
+        ("rotation", F),
+    ]
+
+
+class _ShapeInfo(c.Structure):
+    _fields_ = [("shapes", c.POINTER(_Shape)), ("points", c.POINTER(F)), ("shape_count", Int)]
+
+
+# These tables mirror the enumerations in bridge.cpp. Their order is the ABI.
+CONSTRAINT_KINDS = ("ik", "transform", "path", "physics", "slider")
+CONSTRAINT_FIELDS = (
+    "mix",
+    "softness",
+    "bend",
+    "compress",
+    "stretch",
+    "mix_rotate",
+    "mix_x",
+    "mix_y",
+    "mix_scale_x",
+    "mix_scale_y",
+    "mix_shear_y",
+    "position",
+    "spacing",
+    "inertia",
+    "strength",
+    "damping",
+    "mass_inverse",
+    "wind",
+    "gravity",
+    "time",
+)
+BONE_FIELDS = ("x", "y", "rotation", "scale_x", "scale_y", "shear_x", "shear_y")
+BONE_MODES = ("set", "add", "world")
+TRACK_FIELDS = ("speed", "alpha", "reverse", "additive", "shortest_rotation")
+TRACK_EVENTS = ("start", "interrupt", "end", "complete")  # Then keyed events.
+
+
 def bind(path: Path, family: str):
     if not path.is_file():
         raise FileNotFoundError(
@@ -122,6 +187,27 @@ def bind(path: Path, family: str):
                     "inspect_source": (Int, P, S, Int, Int),
                     "inspect_setup": (Int, P, c.POINTER(_Setup)),
                     "inspect_pose": (Int, P, c.POINTER(PoseInfo)),
+                }
+            )
+    if hasattr(lib, "fs_control_version"):
+        lib.fs_control_version.argtypes = []
+        lib.fs_control_version.restype = Int
+        if lib.fs_control_version() == 1:
+            signatures.update(
+                {
+                    "events": (Int, P, c.POINTER(c.POINTER(_EventInfo))),
+                    "event_names": (Int, P),
+                    "event_name": (S, P, Int),
+                    "constraints": (Int, P, c.POINTER(c.POINTER(_ConstraintInfo))),
+                    "constraint_set": (Int, P, Int, Int, Int, F),
+                    "bone_set": (Int, P, S, Int, Int, c.POINTER(F)),
+                    "attach": (Int, P, S, S),
+                    "tint": (Int, P, S, c.POINTER(F), Int),
+                    "compose_skin": (Int, P, c.POINTER(S), Int),
+                    "track_set": (Int, P, Int, Int, F),
+                    "physics": (Int, P, Int, Int),
+                    "physics_move": (Int, P, F, F),
+                    "shapes": (Int, P, c.POINTER(_ShapeInfo)),
                 }
             )
     for name, (restype, *types) in signatures.items():
@@ -225,6 +311,9 @@ class Skeleton:
         self.lib = lib = bind(runtime_dir(source.version) / LIBRARY, source.version)
         self.family = source.version
         self.can_inspect = hasattr(lib, "fs_inspect_version") and lib.fs_inspect_version() == 1
+        self.can_control = hasattr(lib, "fs_control_version") and lib.fs_control_version() == 1
+        self.constraints: list[tuple[str, str, str]] = []
+        self.event_names: list[str] = []
         self.handle = h = lib.fs_create()
         if not h:
             raise MemoryError("Could not allocate Spine skeleton")
@@ -250,6 +339,15 @@ class Skeleton:
                 lib.fs_animation(h, i).decode(): lib.fs_duration(h, i)
                 for i in range(lib.fs_animations(h))
             }
+            if self.can_control:
+                self.event_names = [
+                    lib.fs_event_name(h, i).decode() for i in range(lib.fs_event_names(h))
+                ]
+                rows = c.POINTER(_ConstraintInfo)()
+                self.constraints = [
+                    (row.name.decode(), CONSTRAINT_KINDS[row.kind], row.target.decode())
+                    for row in rows[: lib.fs_constraints(h, c.byref(rows))]
+                ]
         except BaseException:
             self.close()
             raise
@@ -307,6 +405,113 @@ class Skeleton:
 
     def seek(self, seconds):
         self._check(self.lib.fs_seek(self.handle, seconds))
+
+    def require_control(self):
+        if not self.can_control:
+            raise ValueError(
+                f"The installed Spine {self.family} bridge lacks runtime controls. Update the "
+                f"runtime wheel or rebuild with python -m flet_anim build-spine {self.family}."
+            )
+
+    def _control(self, success):
+        # Invalid edits leave the skeleton untouched. Report them as command
+        # errors, which do not end playback.
+        if not success:
+            raise ValueError(
+                self.lib.fs_error(self.handle).decode(errors="replace") or "Invalid Spine command"
+            )
+
+    def drain_events(self):
+        if not self.can_control:
+            return
+        rows = c.POINTER(_EventInfo)()
+        for row in rows[: self.lib.fs_events(self.handle, c.byref(rows))]:
+            base = {"track": row.track, "animation": row.animation.decode()}
+            # Spine implements a fade-out as an internal animation.
+            if base["animation"] == "<empty>":
+                base["animation"] = None
+            if row.type < len(TRACK_EVENTS):
+                yield ["track_event", {"type": TRACK_EVENTS[row.type], **base}]
+            else:
+                yield [
+                    "animation_event",
+                    {
+                        "name": row.name.decode(),
+                        "time": row.time,
+                        **base,
+                        "int": row.integer,
+                        "float": row.number,
+                        "string": row.text.decode(),
+                        "audio": row.audio.decode() or None,
+                        "volume": row.volume,
+                        "balance": row.balance,
+                    },
+                ]
+
+    def set_constraint(self, index, field, value):
+        self._control(
+            self.lib.fs_constraint_set(
+                self.handle, index, CONSTRAINT_FIELDS.index(field), value is not None, value or 0
+            )
+        )
+
+    def set_bone(self, name, values, mode):
+        mask = sum(1 << i for i, key in enumerate(BONE_FIELDS) if key in values)
+        data = (F * 7)(*(values.get(key, 0) for key in BONE_FIELDS))
+        self._control(
+            self.lib.fs_bone_set(self.handle, name.encode(), mask, BONE_MODES.index(mode), data)
+        )
+
+    def attach(self, slot, name, *, clear=False):
+        value = None if clear else (name or "").encode()
+        self._control(self.lib.fs_attach(self.handle, slot.encode(), value))
+
+    def tint(self, slot, light, dark):
+        values = None
+        if light is not None or dark is not None:
+            values = (F * 7)(*(light or (1, 1, 1, 1)), *(dark or (0, 0, 0)))
+        self._control(
+            self.lib.fs_tint(
+                self.handle, None if slot is None else slot.encode(), values, dark is not None
+            )
+        )
+
+    def compose_skin(self, names):
+        for name in names:
+            if name not in self.skins:
+                raise ValueError(f"Unknown skin: {name}")
+        self._control(
+            self.lib.fs_compose_skin(
+                self.handle, (S * len(names))(*(n.encode() for n in names)), len(names)
+            )
+        )
+
+    def set_track(self, track, field, value):
+        self._control(
+            self.lib.fs_track_set(self.handle, track, TRACK_FIELDS.index(field), float(value))
+        )
+
+    def physics(self, enabled, reset=False):
+        self._control(self.lib.fs_physics(self.handle, enabled, reset))
+
+    def move_physics(self, x, y):
+        self._control(self.lib.fs_physics_move(self.handle, x, y))
+
+    def shapes(self):
+        """(slot, name, kind, points, rotation) from front to back, in skeleton units."""
+        if not self.can_control:
+            return
+        info = _ShapeInfo()
+        self._control(self.lib.fs_shapes(self.handle, c.byref(info)))
+        for shape in info.shapes[: info.shape_count]:
+            flat = info.points[shape.first * 2 : (shape.first + shape.count) * 2]
+            yield (
+                shape.slot.decode(),
+                shape.name.decode(),
+                ("box", "point")[shape.kind],
+                list(zip(flat[::2], flat[1::2], strict=True)),
+                shape.rotation,
+            )
 
     def frame(self, delta):
         """Returned pointers are only valid until the next frame or close."""

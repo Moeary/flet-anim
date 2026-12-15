@@ -24,6 +24,10 @@ PINS = {
         "5cb78e77d3711ddcd80c7bd043bb11cf70fcc88c",
         "3a6c3d93bb316641373904ffd1be4fa52299dbf4d71b26504b462265a187fedf",
     ),
+    "4.3": (
+        "da86deae15579e7fa2a04fe976f6013e5ebf4fe0",
+        "d84faa10fa4a50b62576ff39c3aadb28e40c3f4a0e00f23032492d10e9282bc8",
+    ),
 }
 LIBRARY = "flet_spine" + {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
 

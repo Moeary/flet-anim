@@ -10,8 +10,8 @@ from OpenGL.GL.shaders import compileProgram, compileShader
 from OpenGL.raw.GL.VERSION.GL_1_5 import glBufferData
 from PIL import Image
 
-from ..structure import BonePose, LayerMesh, LayerPose, ModelPose
-from ._native import Skeleton
+from ..structure import BonePose, LayerMesh, LayerPose, ModelPose, Shape
+from ._native import CONSTRAINT_FIELDS, Skeleton
 from .source import resolve_source
 
 _VERTEX = """#version 330 core
@@ -53,7 +53,18 @@ _BLEND = (
 )
 
 
-def _upload(path):
+_FILTERS = {
+    "nearest": GL.GL_NEAREST,
+    "linear": GL.GL_LINEAR,
+    "mipmap": GL.GL_LINEAR_MIPMAP_LINEAR,
+    "mipmapnearestnearest": GL.GL_NEAREST_MIPMAP_NEAREST,
+    "mipmaplinearnearest": GL.GL_LINEAR_MIPMAP_NEAREST,
+    "mipmapnearestlinear": GL.GL_NEAREST_MIPMAP_LINEAR,
+    "mipmaplinearlinear": GL.GL_LINEAR_MIPMAP_LINEAR,
+}
+
+
+def _upload(path, sampling=("Linear", "Linear", "none")):
     with Image.open(path) as src:
         rgba = src.convert("RGBA")
     texture = GL.glGenTextures(1)
@@ -68,11 +79,31 @@ def _upload(path):
         GL.GL_UNSIGNED_BYTE,
         rgba.tobytes(),
     )
-    for axis in (GL.GL_TEXTURE_WRAP_S, GL.GL_TEXTURE_WRAP_T):
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, axis, GL.GL_CLAMP_TO_EDGE)
-    for op in (GL.GL_TEXTURE_MIN_FILTER, GL.GL_TEXTURE_MAG_FILTER):
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, op, GL.GL_LINEAR)
+    small, large, repeat = sampling
+    for axis, name in ((GL.GL_TEXTURE_WRAP_S, "x"), (GL.GL_TEXTURE_WRAP_T, "y")):
+        GL.glTexParameteri(
+            GL.GL_TEXTURE_2D, axis, GL.GL_REPEAT if name in repeat else GL.GL_CLAMP_TO_EDGE
+        )
+    shrink = _FILTERS.get(small.lower(), GL.GL_LINEAR)
+    if shrink not in (GL.GL_NEAREST, GL.GL_LINEAR):
+        GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
+    GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, shrink)
+    # Mipmaps only exist for minification.
+    GL.glTexParameteri(
+        GL.GL_TEXTURE_2D,
+        GL.GL_TEXTURE_MAG_FILTER,
+        GL.GL_NEAREST if large.lower() == "nearest" else GL.GL_LINEAR,
+    )
     return texture
+
+
+def _inside(points, x, y):
+    """Even-odd test, so that concave hit boxes work."""
+    inside = False
+    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1], strict=True):
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            inside = not inside
+    return inside
 
 
 def _bounds(frame):
@@ -84,6 +115,10 @@ def _bounds(frame):
     if not np.isfinite([lo, hi]).all() or np.any(hi <= lo):
         return None
     return tuple(map(float, [*(lo + hi) * 0.5, *(hi - lo)]))
+
+
+def _apart(a, b):
+    return any(abs(a[i] - b[i]) * 2 >= a[i + 2] + b[i + 2] for i in (0, 1))
 
 
 class Renderer:
@@ -100,6 +135,10 @@ class Renderer:
         loop=True,
         pma=None,
         fit=0.90,
+        texture_filter="atlas",
+        default_mix=0.0,
+        follow=None,
+        track_events=False,
     ):
         source = resolve_source(src, atlas, family)
         self.skeleton = sk = Skeleton(source)
@@ -109,6 +148,14 @@ class Renderer:
         self.projection = None
         self.animation = None
         self._base_mixed = False
+        self.rate = 1.0
+        self.reverse = False
+        self.default_mix = default_mix
+        self.mixes: dict[tuple[str, str], float] = {}
+        self.follow = None
+        self.track_events = bool(track_events)
+        self.physics = True
+        self._shove = (0.0, 0.0)
         self.highlight = None
         self.bones_visible = False
         self.selected_bone = None
@@ -131,6 +178,8 @@ class Renderer:
             # Use setup-pose bounds as a fixed reference. Re-fitting each frame
             # would erase deliberate translations and make the model jitter.
             self.bounds = _bounds(sk.frame(0))
+            if not self.bounds and skin is None:
+                self._visible_skin()
             if animation is None and sk.animations:
                 animation = next(
                     (key for key in sk.animations if key.lower() == "idle"),
@@ -138,10 +187,17 @@ class Renderer:
                 )
             if animation is not None:
                 self.command("animation", animation, loop)
-            if not self.bounds:
-                self.bounds = _bounds(sk.frame(0))
-            for path, flag in sk.pages:
-                self.textures.append((_upload(path), flag if pma is None else pma))
+            # Some clips play far away from the setup pose. Fit those to their first
+            # frame instead of showing an empty view.
+            posed = _bounds(sk.frame(0))
+            if not self.bounds or (posed and _apart(self.bounds, posed)):
+                self.bounds = posed
+            for index, (path, flag) in enumerate(sk.pages):
+                sampling = source.sampling[index] if index < len(source.sampling) else None
+                if texture_filter != "atlas" or sampling is None:
+                    name = "Linear" if texture_filter == "atlas" else texture_filter
+                    sampling = (name, name, sampling[2] if sampling else "none")
+                self.textures.append((_upload(path, sampling), flag if pma is None else pma))
             self.info: dict = {
                 "version": source.version,
                 "animations": sk.animations,
@@ -149,6 +205,9 @@ class Renderer:
                 "slots": sk.slots,
                 "pages": len(self.textures),
                 "binary": source.binary,
+                "controls": sk.can_control,
+                "events": sk.event_names,
+                "constraints": sk.constraints,
             }
             self.structure = sk.structure() if sk.can_inspect else None
             if self.structure is not None:
@@ -159,9 +218,25 @@ class Renderer:
                     f"Install an inspection-capable Spine runtime or rebuild {source.version}."
                 )
             self._setup()
+            if follow is not None:
+                self.command("follow", follow)
         except BaseException:
             self.close()
             raise
+
+    def _visible_skin(self):
+        """Mix-and-match rigs show nothing by default. Start with the fullest skin."""
+        best, count = None, 2
+        for name in self.skeleton.skins[:64]:
+            self.skeleton.skin(name)
+            frame = self.skeleton.frame(0)
+            if frame.vertex_count > count:
+                best, count = name, frame.vertex_count
+        if best is not None:
+            self.command("skin", best)
+            self.bounds = _bounds(self.skeleton.frame(0))
+        elif self.skin is not None:
+            self.command("skin", self.skin)
 
     def _setup(self):
         # compileProgram also validates the current GL state. Core Profile on
@@ -184,8 +259,30 @@ class Renderer:
         GL.glEnable(GL.GL_BLEND)
         GL.glActiveTexture(GL.GL_TEXTURE0)
 
-    def _switch(self, animation, loop, mix=0.0):
+    def _blend(self, animation, mix):
+        """An explicit crossfade, or the table entry for this pair of animations."""
+        if mix is not None:
+            return mix
+        if self.animation is None:
+            return 0.0
+        return self.mixes.get((self.animation, animation), self.default_mix)
+
+    def _set_rate(self, speed, reverse):
+        self.rate, self.reverse = 1.0, False
+        if speed != 1:
+            self.skeleton.set_track(0, "speed", speed)
+            self.rate = float(speed)
+        if reverse:
+            self.skeleton.set_track(0, "reverse", True)
+            self.reverse = True
+
+    def _switch(self, animation, loop, mix=None, speed=1.0, reverse=False):
+        if speed != 1 or reverse:
+            self.skeleton.require_control()
+        if reverse and self.skeleton.family == "3.8":
+            raise ValueError("Reverse playback needs a Spine 4.0 or newer skeleton")
         prev = self.animation
+        mix = self._blend(animation, mix)
         if mix or self.overlays:
             self.skeleton.mix(animation, loop, 0, mix, 1.0)
         else:
@@ -193,6 +290,7 @@ class Renderer:
         self._base_mixed = bool(mix)
         self.animation, self.loop, self.time = animation, bool(loop), 0.0
         self.iterations = 0
+        self._set_rate(speed, reverse)
         if prev is not None:
             self.events.append(
                 ["animation_change", {"previous": prev, "animation": animation, "mix": mix}]
@@ -225,25 +323,70 @@ class Renderer:
             animation, loop, mix = args
             if animation not in self.skeleton.animations:
                 raise ValueError(f"Unknown animation: {animation}")
-            if not math.isfinite(mix) or mix < 0:
+            if mix is not None and (not math.isfinite(mix) or mix < 0):
                 raise ValueError("Invalid mix duration")
             self.pending.append((animation, loop, mix))
         elif name == "clear_queue":
             self.pending.clear()
         elif name == "overlay":
-            track, animation, loop, mix, alpha = args
+            track, animation, loop, mix, alpha, *options = args
+            if options:
+                self.skeleton.require_control()
             if animation is None:
                 self.skeleton.clear_overlay(track, mix)
                 self.overlays.pop(track, None)
             else:
                 self.skeleton.mix(animation, loop, track, mix, alpha)
                 self.overlays[track] = animation
+                for key, value in (options[0] if options else {}).items():
+                    self.skeleton.set_track(track, key, value)
+        elif name == "track":
+            track, values = args
+            self.skeleton.require_control()
+            for key, value in values.items():
+                self.skeleton.set_track(track, key, value)
+                if track == 0 and key == "speed":
+                    self.rate = float(value)
+                elif track == 0 and key == "reverse":
+                    self.reverse = bool(value)
+        elif name == "mix":
+            source, target, seconds = args
+            if source is None:
+                self.default_mix = seconds
+                return
+            for key in (source, target):
+                if key not in self.skeleton.animations:
+                    raise ValueError(f"Unknown animation: {key}")
+            self.mixes[source, target] = seconds
         elif name == "skin":
-            self.skeleton.skin(args[0])
+            if isinstance(args[0], str):
+                self.skeleton.skin(args[0])
+            else:
+                self.skeleton.require_control()
+                self.skeleton.compose_skin(args[0])
             self.skin = args[0]
+        elif name in (
+            "attachment",
+            "tint",
+            "bone",
+            "move_bone",
+            "follow",
+            "constraint",
+            "physics",
+            "physics_move",
+        ):
+            self.skeleton.require_control()
+            getattr(self, "_" + name)(*args)
+        elif name == "track_events":
+            self.track_events = bool(args[0])
+        elif name == "drag":
+            # Without a following bone, pointer tracking has nothing to move.
+            if self.follow is not None:
+                self._move_bone(self.follow, *args)
         elif name == "restart":
             if self.animation is not None:
                 self.skeleton.mix(self.animation, self.loop, 0, 0.0, 1.0)
+                self._set_rate(self.rate, self.reverse)
                 self._base_mixed = False
             self.time = 0.0
             self.iterations = 0
@@ -256,7 +399,13 @@ class Renderer:
             # that can leave the previous pose visible for every scrub position.
             # Reset track zero only, retaining overlays and the Python queue.
             if self._base_mixed:
+                # Replacing the blended entry is an implementation detail of
+                # scrubbing, not a new start of the animation.
+                self._collect()
                 self.skeleton.mix(self.animation, self.loop, 0, 0.0, 1.0)
+                for _ in self.skeleton.drain_events():
+                    pass
+                self._set_rate(self.rate, self.reverse)
                 self._base_mixed = False
             self.time = self._track_time(args[0])
             self.skeleton.seek(self.time)
@@ -264,13 +413,16 @@ class Renderer:
             self.view = args
         elif name == "hit":
             x, y = args
-            slot = None
+            slot, boxes = None, []
             if self.projection:
-                sx, sy, tx, ty = self.projection
-                slot = self.skeleton.hit(
-                    (x * 2 / self.width - 1 - tx) / sx, (1 - y * 2 / self.height - ty) / sy
-                )
-            hit = {"x": x, "y": y, "slot": slot}
+                point = self._unproject(x, y)
+                slot = self.skeleton.hit(*point)
+                boxes = [
+                    label
+                    for _, label, kind, points, _ in self.skeleton.shapes()
+                    if kind == "box" and _inside(points, *point)
+                ]
+            hit = {"x": x, "y": y, "slot": slot, "boxes": boxes}
             if self.structure is not None and slot:
                 hit["bone"] = self.structure.layer(slot).bone
             return hit
@@ -311,6 +463,88 @@ class Renderer:
             self.bounds = None
         else:
             raise ValueError(f"Unknown Spine command: {name}")
+
+    def _attachment(self, slot, value, clear=False):
+        self.skeleton.attach(slot, value, clear=clear)
+
+    def _tint(self, slot, light, dark):
+        self.skeleton.tint(slot, light, dark)
+
+    def _bone(self, name, values, mode="set"):
+        self.skeleton.set_bone(name, values or {}, mode)
+
+    def _move_bone(self, name, x, y):
+        x, y = self._unproject(x, y)
+        self.skeleton.set_bone(name, {"x": x, "y": y}, "world")
+
+    def _follow(self, name):
+        previous, self.follow = self.follow, None
+        if previous is not None:
+            self.skeleton.set_bone(previous, {}, "set")
+        if name is not None:
+            self.skeleton.set_bone(name, {}, "set")  # Validate before storing the name.
+            self.follow = name
+
+    def _constraint(self, name, values, kind=None):
+        found = [
+            index
+            for index, (label, family, _) in enumerate(self.skeleton.constraints)
+            if label == name and kind in (None, family)
+        ]
+        if not found:
+            raise ValueError(f"Unknown constraint: {name}")
+        if values is None:  # Release whatever was held, whichever kind it is.
+            for index in found:
+                for field in CONSTRAINT_FIELDS:
+                    try:
+                        self.skeleton.set_constraint(index, field, None)
+                    except ValueError:
+                        pass
+            return
+        for field, value in values.items():
+            # Older skeletons may reuse a name for constraints of several kinds.
+            failures = 0
+            for index in found:
+                try:
+                    self.skeleton.set_constraint(index, field, value)
+                except ValueError:
+                    failures += 1
+            if failures == len(found):
+                raise ValueError(f"Constraint {name!r} has no value named {field!r}")
+
+    def _physics(self, enabled, reset=False):
+        self.physics = bool(enabled)
+        self._shove = (0.0, 0.0)
+        self.skeleton.physics(self.physics, reset)
+
+    def _physics_move(self, x, y):
+        (x0, y0), (x1, y1) = self._unproject(0, 0), self._unproject(x, y)
+        self.skeleton.move_physics(0, 0)  # Report an unsupported family right away.
+        # Spine limits a force by the elapsed time, so a paused frame would
+        # swallow it. Keep it for the next step that advances.
+        dx, dy = self._shove
+        self._shove = dx + x1 - x0, dy + y1 - y0
+
+    def get_shapes(self):
+        if not self.projection:
+            return ()
+        return tuple(
+            Shape(slot, name, kind, tuple(self._project(*p) for p in points), rotation)
+            for slot, name, kind, points, rotation in self.skeleton.shapes()
+        )
+
+    def _unproject(self, x, y):
+        if not self.projection:
+            raise ValueError("The skeleton has no visible bounds to project")
+        sx, sy, tx, ty = self.projection
+        return (x * 2 / self.width - 1 - tx) / sx, (1 - y * 2 / self.height - ty) / sy
+
+    def _collect(self):
+        self.events.extend(
+            event
+            for event in self.skeleton.drain_events()
+            if self.track_events or event[0] != "track_event"
+        )
 
     def _sync_visibility(self):
         hidden = self._slot_hides.copy()
@@ -404,11 +638,16 @@ class Renderer:
         return value % duration if self.loop and duration else min(value, duration)
 
     def draw(self, delta):
+        if delta > 0 and any(self._shove):
+            self.skeleton.move_physics(*self._shove)
+            self._shove = (0.0, 0.0)
         # Split at each queued boundary. An export step may span more than
         # one transition, and its remaining time belongs to the next clip.
-        while self.pending and delta > 0:
+        while self.pending and delta > 0 and self.rate:
             name, loop, mix = self.pending[0]
+            mix = self._blend(name, mix)
             remaining = max(0.0, self.skeleton.animations.get(self.animation, 0.0) - self.time)
+            remaining /= self.rate
             before = max(0.0, remaining - mix)
             if before > delta + 1e-7:
                 break
@@ -420,9 +659,10 @@ class Renderer:
         frame = self.skeleton.frame(delta)
         self._geometry = frame
         duration = self.skeleton.animations.get(self.animation, 0.0)
-        crossed = int((self.time + delta) / duration) if self.loop and duration else 0
+        elapsed = self.time + delta * self.rate
+        crossed = int(elapsed / duration) if self.loop and duration else 0
         self.iterations += crossed
-        self.time = self._track_time(self.time + delta)
+        self.time = self._track_time(elapsed)
         if not self.bounds:
             self.bounds = _bounds(frame)
         if self.bounds:
@@ -446,6 +686,7 @@ class Renderer:
                 GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
                 GL.glBlendFuncSeparate(*_BLEND[batch.blend], GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
                 GL.glDrawArrays(GL.GL_TRIANGLES, batch.first, batch.count)
+        self._collect()
         events, self.events = self.events, []
         return {
             "_events": events,
@@ -472,6 +713,10 @@ class Renderer:
                 and self.time >= self.skeleton.animations[self.animation]
             ),
             "skin": self.skin,
+            "speed": self.rate,
+            "reverse": self.reverse,
+            "follow": self.follow,
+            "physics": self.physics,
             "animation": self.animation,
             "vertices": frame.vertex_count,
             "batches": frame.batch_count,

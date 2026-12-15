@@ -52,6 +52,8 @@ def unpack(archive: Path, root: Path) -> None:
                 target = root / "LICENSE.spine-runtimes"
             elif parts[:2] == ("spine-cpp", "spine-cpp") and parts[2:3] in (("include",), ("src",)):
                 target = root.joinpath(*parts[2:])
+            elif parts[:1] == ("spine-cpp",) and parts[1:2] in (("include",), ("src",)):
+                target = root.joinpath(*parts[1:])  # Spine 4.3 dropped the nested folder.
             else:
                 continue
             if not target.resolve().is_relative_to(root.resolve()):
