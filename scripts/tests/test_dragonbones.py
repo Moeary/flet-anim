@@ -233,3 +233,9 @@ async def test_a_missing_picture_is_named(scene):
     scene.display({"name": "wing"})
     with pytest.raises(anim.RenderError, match="no region 'wing'"):
         await scene()
+
+
+async def test_a_damaged_region_does_not_claim_memory(scene):
+    scene.atlas["SubTexture"][0]["width"] = 10**9
+    with pytest.raises(anim.RenderError, match="'red' is outside its texture"):
+        await scene()

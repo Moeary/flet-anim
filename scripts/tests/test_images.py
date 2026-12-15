@@ -133,3 +133,13 @@ def test_pet_layouts_keep_sheet_options(grid):
         "frame_count": 3,
         "animations": {"a": [0, 1]},
     }
+
+
+async def test_a_damaged_frame_does_not_enlarge_the_canvas(grid):
+    frames = [{"frame": {"x": 0, "y": 0, "w": 8, "h": side}} for side in (8, 10**9)]
+    path = grid.with_suffix(".json")
+    path.write_text(json.dumps({"frames": frames, "meta": {"image": "grid.png"}}))
+    async with anim.SpriteSheet(path, width=8, height=8).session() as session:
+        assert (await session.frame()).image().getbbox() == (0, 0, 8, 8)
+        with pytest.raises(anim.RenderError, match="Sprite 1 is outside"):
+            await session.frame(0.1)

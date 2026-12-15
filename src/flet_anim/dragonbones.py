@@ -519,7 +519,9 @@ class DragonSource:
         spec = self.regions.get(name)
         if spec is None:
             raise ValueError(f"The DragonBones texture has no region {name!r}")
-        x, y, w, h = [spec[k] for k in ("x", "y", "width", "height")]
+        x, y, w, h = (_number(spec, key) for key in ("x", "y", "width", "height"))
+        if min(x, y) < 0 or min(w, h) <= 0 or x + w > self.sheet.width or y + h > self.sheet.height:
+            raise ValueError(f"DragonBones region {name!r} is outside its texture")
         pixels = self.sheet.crop((x, y, x + w, y + h))
         if spec.get("rotated"):
             pixels = pixels.transpose(Image.Transpose.ROTATE_90)

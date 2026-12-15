@@ -196,7 +196,10 @@ class SheetSource(Timeline):
         elif frame_count is not None:
             raise ValueError("frame_count is for grids. The JSON file lists its own frames")
         super().__init__(durations, tags | (animations or {}), tag)
+        # image() reports a frame outside the texture. Do not make room for it here.
+        limit = max(8192, *self.bitmap.size)
         sizes = [self._size(record) for record in self.records]
+        sizes = [size for size in sizes if max(size) <= limit] or [(1, 1)]
         self.size = max(w for w, _ in sizes), max(h for _, h in sizes)
 
     @staticmethod

@@ -18,12 +18,12 @@ def details(panel):
 @pytest.mark.parametrize("kind", ["spine", "live2d"])
 @pytest.mark.parametrize("language", ["en", "zh"])
 async def test_every_button_of_a_connected_panel(open_stage, kind, language):
+    if not anim.available(kind) or (kind == "live2d" and not MODEL):
+        pytest.skip(f"Needs the {kind} runtime and a model")
     if kind == "spine":
         player = anim.Spine(anim.sample(), width=80, height=80)
-    elif MODEL and anim.available("live2d"):
-        player = anim.Live2D(MODEL, width=80, height=80)
     else:
-        pytest.skip("Needs a local Live2D model")
+        player = anim.Live2D(MODEL, width=80, height=80)
     panel = anim.ModelInspector(language=language)
     ready = asyncio.Event()
 
