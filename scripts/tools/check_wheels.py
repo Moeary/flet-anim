@@ -75,7 +75,7 @@ model = anim.Model.load(anim.sample())
 assert len(model.bones) == 19 and set(model.animations) == {"wave","idle"}
 report = model.validate(check_runtime=True)
 assert report.valid and not report.ok and report.runtime.hint
-for name in ('numpy','OpenGL','live2d','glfw','rlottie_python','flet_rive','flet_lottie','flet_anim_spine_runtime'):
+for name in ('numpy','OpenGL','glfw','rlottie_python','flet_rive','flet_lottie','flet_anim_spine_runtime'):
     assert find_spec(name) is None, name
 async def main():
     for name in ('aseprite','dragonbones','sheet','sequence','gif','webp','apng'):

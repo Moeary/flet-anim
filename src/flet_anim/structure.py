@@ -27,7 +27,7 @@ class Bone:
 
 @dataclass(frozen=True, slots=True)
 class Part:
-    """A Cubism part. Parent IDs require Cubism Core data."""
+    """A Cubism part. Display info alone has no parent IDs."""
 
     id: str
     name: str
@@ -216,8 +216,8 @@ class ModelStructure:
         """Match IDs, labels, owners and attachment names without mutating the model."""
         if bone is not None and part is not None:
             raise ValueError("Choose either a Spine bone or a Live2D part")
-        if part is not None and self.source in ("live2d-sdk", "display-info"):
-            raise ValueError("Part-to-ArtMesh links require an explicit Cubism Core library")
+        if part is not None and self.source == "display-info":
+            raise ValueError("Part-to-ArtMesh links require the model, not its display info")
         bones = (
             None
             if bone is None

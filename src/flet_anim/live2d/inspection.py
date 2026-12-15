@@ -1,18 +1,11 @@
-"""Read public live2d-py model data and optional Cubism display metadata."""
+"""Read setup data through Cubism Core and optional display metadata."""
 
 import json
-import os
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from ..structure import Layer, ModelStructure, Parameter, Part
-
-
-def core_path(core: str | Path | None) -> str | None:
-    """No implicit lookup beside a model or on the library search path."""
-    value = core or os.environ.get("FLET_ANIM_CUBISM_CORE")
-    return str(Path(value).expanduser().resolve()) if value else None
+from ..structure import ModelStructure, Parameter, Part
+from .resources import CUBISM_2
 
 
 def _records(data, name):
@@ -117,94 +110,23 @@ def labels(model: ModelStructure, path: Path, settings: dict) -> ModelStructure:
     return replace(model, notes=tuple(notes))
 
 
-def from_sdk(model, parameters=None) -> ModelStructure:
-    """Read mesh counts once, without transferring all vertex arrays."""
-    if parameters is None:
-        parameters = {
-            name: (
-                model.GetParamMinByIndex(i),
-                model.GetParamMaxByIndex(i),
-                model.GetParamDefaultByIndex(i),
-            )
-            for i, name in enumerate(model.GetParamIds())
-        }
-    return ModelStructure(
-        "live2d",
-        str(model.Version()),
-        "live2d-sdk",
-        tuple(
-            Layer(
-                name,
-                name,
-                i,
-                "artmesh",
-                vertices=model.GetDrawableVertexCount(i),
-                triangles=model.GetDrawableVertexIndexCount(i) // 3,
-            )
-            for i, name in enumerate(model.GetDrawableIds())
-        ),
-        parts=tuple(Part(name, name, i) for i, name in enumerate(model.GetPartIds())),
-        parameters=tuple(
-            Parameter(name, name, i, None, *values)
-            for i, (name, values) in enumerate(parameters.items())
-        ),
-        notes=(
-            "ArtMeshes are in SDK index order. For parent links, masks and setup render order, "
-            "supply a compatible Cubism Core library.",
-        ),
-    )
-
-
-def _sdk_setup(path: Path) -> ModelStructure:
-    from .runtime import open_sdk, sdk_installed
-
-    if not sdk_installed():
-        raise RuntimeError(
-            "Install flet-anim[live2d] or run python -m flet_anim build-live2d on macOS"
-        )
-    with open_sdk() as sdk:
-        instance = sdk.Model()
-        try:
-            instance.LoadModelJson(str(path), False)
-            return from_sdk(instance)
-        finally:
-            del instance
-
-
 def read_live(path: Path, core: str | None) -> ModelStructure:
     """Read setup geometry without opening texture, physics or motion resources."""
-    standalone = path.suffix.lower() == ".moc3"
-    settings = {} if standalone else json.loads(path.read_text(encoding="utf-8-sig"))
-    refs = settings.get("FileReferences") or {}
-    if not isinstance(refs, dict):
-        raise ValueError("Invalid Cubism FileReferences")
-    if standalone:
-        moc = path
-    elif isinstance(refs.get("Moc"), str) and refs["Moc"].lower().endswith(".moc3"):
-        moc = (path.parent / refs["Moc"]).resolve(strict=True)
-    else:
-        if core:
-            raise ValueError("Cubism Core inspection requires a .moc3 file")
-        from .renderer import validate_source
+    from ._core import read_core
+    from .runtime import require_core
 
-        return labels(_sdk_setup(validate_source(str(path))), path, settings)
+    if path.suffix.lower() == ".moc3":
+        moc, settings = path, {}
+    else:
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
+        if isinstance(settings, dict) and "model" in settings and "textures" in settings:
+            raise ValueError(CUBISM_2)
+        refs = settings.get("FileReferences") if isinstance(settings, dict) else None
+        name = refs.get("Moc") if isinstance(refs, dict) else None
+        if not isinstance(name, str) or not name.lower().endswith(".moc3"):
+            raise ValueError("Inspection requires a .moc3 file or a .model3.json that names one")
+        moc = (path.parent / name).resolve(strict=True)
     with moc.open("rb") as stream:
         if stream.read(4) != b"MOC3":
             raise ValueError("Invalid Cubism MOC3 header")
-    if core:
-        from .core_metadata import read_core
-
-        model = read_core(moc, core)
-    else:
-        # The binding takes a settings file even for non-rendering use. Only
-        # write the reference to a private temporary directory, never the model.
-        with TemporaryDirectory(prefix="flet-anim-inspect-") as temp:
-            manifest = Path(temp) / "inspect.model3.json"
-            manifest.write_text(
-                json.dumps(
-                    {"Version": 3, "FileReferences": {"Moc": moc.as_posix()}}, ensure_ascii=False
-                ),
-                encoding="utf-8",
-            )
-            model = _sdk_setup(manifest)
-    return labels(model, path, settings)
+    return labels(read_core(moc, require_core(core)), path, settings)

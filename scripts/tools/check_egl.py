@@ -14,8 +14,9 @@ import flet_anim as anim
 
 async def main() -> None:
     timeout = float(os.environ.get("FLET_ANIM_TEST_TIMEOUT", 45))
-    report = await anim.probe("spine", "live2d", timeout=timeout)
-    for kind in ("spine", "live2d"):
+    kinds = ["spine", *(["live2d"] if anim.available("live2d") else [])]
+    report = await anim.probe(*kinds, timeout=timeout)
+    for kind in kinds:
         status = report[kind]
         if status.get("context") != "egl" or status.get("status") not in {
             "rendered",

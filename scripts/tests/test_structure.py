@@ -122,7 +122,7 @@ def test_live2d_display_information_and_annotations(tmp_path):
     raw = anim.ModelStructure(
         "live2d",
         "3",
-        "live2d-sdk",
+        "display-info",
         (anim.Layer("Mesh01", "Mesh01", 0, "artmesh"),),
         parts=(anim.Part("PartBody", "PartBody", 0),),
     )
@@ -133,7 +133,7 @@ def test_live2d_display_information_and_annotations(tmp_path):
     assert inventory.list_layers("左眼")[0].id == "Mesh01"
     assert inventory.parts[0].name == "身体"
     assert labels(raw, tmp_path / "actor.moc3", {}).part("PartBody").name == "身体"
-    with pytest.raises(ValueError, match="Core"):
+    with pytest.raises(ValueError, match="display info"):
         inventory.list_layers(part="PartBody")
     with pytest.raises(ValueError, match="order"):
         inventory.list_layers(top_first=True)
@@ -434,7 +434,7 @@ def test_raw_moc3_and_missing_textures_are_inspectable(tmp_path):
         },
     )
     assert anim.inspect_model(settings) == alone
-    from flet_anim.live2d.renderer import validate_source
+    from flet_anim.live2d.resources import validate_source
 
     with pytest.raises(FileNotFoundError, match="unavailable.png"):
         validate_source(str(settings))

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -208,7 +209,11 @@ def test_detection_rejects_unknown(tmp_path):
 
 
 def test_no_eager_native_imports():
-    assert all(m not in sys.modules for m in ("OpenGL.GL", "live2d", "glfw", "rlottie_python"))
+    code = "import sys, flet_anim; print({'OpenGL', 'numpy', 'glfw', 'rlottie_python'} & {*sys.modules})"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "set()"
 
 
 async def test_repeated_apng_scrubbing():

@@ -338,15 +338,25 @@ class Live2D(ModelView):
         glow = None if screen is None else parse_color(screen, 3)
         self._send("tint", light, glow, key="tint")
 
-    def set_part_color(self, name: str, color: Color | None) -> None:
-        """Multiply a Part and its children by an RGB color. Use set_part_opacity to fade it."""
-        value = None if color is None else parse_color(color, 3)
-        self._send("color", "part", name, value, key=("color", "part", name))
+    def _color(self, kind: str, name: str, *colors: Color | None) -> None:
+        multiply, screen = (None if c is None else parse_color(c, 3) for c in colors)
+        self._send("color", kind, name, multiply, screen, key=("color", kind, name))
 
-    def set_layer_color(self, name: str, color: Color | None) -> None:
-        """Multiply one ArtMesh by an RGB color, replacing the color of its Part."""
-        value = None if color is None else parse_color(color, 3)
-        self._send("color", "layer", name, value, key=("color", "layer", name))
+    def set_part_color(
+        self, name: str, color: Color | None, *, screen: Color | None = None
+    ) -> None:
+        """Multiply a Part and its children by an RGB color. Use set_part_opacity to fade it.
+
+        Screen brightens toward its color, black changes nothing. Pass None for
+        both to return to the colors of the model.
+        """
+        self._color("part", name, color, screen)
+
+    def set_layer_color(
+        self, name: str, color: Color | None, *, screen: Color | None = None
+    ) -> None:
+        """Color one ArtMesh like set_part_color, replacing the color of its Part."""
+        self._color("layer", name, color, screen)
 
     async def get_parameters(self) -> dict[str, float]:
         """Current value of every parameter, after motion, physics and overrides."""

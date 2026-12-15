@@ -100,20 +100,26 @@ def test_live_dependencies_collect_all_and_refresh(tmp_path):
 
 
 def test_legacy_settings_and_json_cli(tmp_path):
-    (tmp_path / "a.moc").write_bytes(b"moc")
-    (tmp_path / "idle.mtn").write_bytes(b"$fps=30")
+    old = write(tmp_path / "a.model.json", {"model": "a.moc", "textures": ["a.png"]})
+    report = anim.Model.load(old).validate()
+    assert [issue.code for issue in report.errors] == ["unsupported_version"]
+
+    (tmp_path / "a.moc3").write_bytes(b"MOC3")
+    (tmp_path / "idle.motion3.json").write_text("{}")
     Image.new("RGBA", (1, 1)).save(tmp_path / "a.png")
     path = write(
-        tmp_path / "a.model.json",
+        tmp_path / "a.model3.json",
         {
-            "model": "a.moc",
-            "textures": ["a.png"],
-            "motions": {"idle": [{"file": "idle.mtn", "sound": "missing.wav"}]},
-            "hit_areas": [{"name": "head"}],
+            "FileReferences": {
+                "Moc": "a.moc3",
+                "Textures": ["a.png"],
+                "Motions": {"idle": [{"File": "idle.motion3.json", "Sound": "missing.wav"}]},
+            },
+            "HitAreas": [{"Name": "head", "Id": "Head"}],
         },
     )
     model = anim.Model.load(path)
-    assert model.file.format == "model" and model.hit_areas == ("head",)
+    assert model.file.format == "model3" and model.hit_areas == ("head",)
     assert model.motions == (("idle", 0),) and model.validate().ok
 
     def cli(*args):

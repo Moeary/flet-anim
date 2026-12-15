@@ -22,10 +22,7 @@ def check_surface(target, sdk=None):
         info["context"] = "egl"
         info["egl_platform"] = os.getenv("EGL_PLATFORM")
     if sdk is not None:
-        from .live2d.runtime import local_package
-
-        info["sdk"] = sdk.__version__
-        info["source"] = "local" if local_package() else "installed"
+        info["cubism_core"] = sdk.version
     target.begin()
     GL.glClearColor(0.25, 0.5, 0.75, 1.0)
     GL.glClear(GL.GL_COLOR_BUFFER_BIT)
@@ -72,9 +69,9 @@ def _failure_hint(kind, error, family):
             return "Check DISPLAY or WAYLAND_DISPLAY. For headless tests use Xvfb with Mesa GLX."
         return "Check the desktop session, graphics driver and supported OpenGL profile."
     if kind == "live2d":
-        if sys.platform in ("linux", "darwin"):
-            return "python -m flet_anim build-live2d"
-        return "Use a 64-bit Python, the live2d extra and a current desktop OpenGL driver."
+        from .live2d.runtime import HINT
+
+        return HINT
     if kind == "spine":
         return f"python -m flet_anim build-spine {family}"
     if kind in {"lottie", "dotlottie", "tgs"}:

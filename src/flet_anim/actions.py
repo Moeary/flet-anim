@@ -180,7 +180,7 @@ def _live_actions(
 def _live_labels(settings: dict[str, Any]) -> dict[str, list[str]]:
     """Display names are optional. Never expose an absolute asset path in a label."""
     refs = settings.get("FileReferences")
-    groups = refs.get("Motions") if isinstance(refs, dict) else settings.get("motions")
+    groups = refs.get("Motions") if isinstance(refs, dict) else None
     if groups is None:
         return {}
     if not isinstance(groups, dict):
@@ -193,13 +193,12 @@ def _live_labels(settings: dict[str, Any]) -> dict[str, list[str]]:
         for i, entry in enumerate(entries):
             if not isinstance(entry, dict):
                 raise ValueError(f"Invalid motion {group!r}[{i}]")
-            name = entry.get("Name", entry.get("name"))
+            name = entry.get("Name")
             if not isinstance(name, str) or not name.strip():
-                file = entry.get("File", entry.get("file", ""))
+                file = entry.get("File", "")
                 name = file.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(file, str) else ""
-                for suffix in (".motion3.json", ".mtn"):
-                    if name.lower().endswith(suffix):
-                        name = name[: -len(suffix)]
+                if name.lower().endswith(".motion3.json"):
+                    name = name[: -len(".motion3.json")]
             names.append(name.strip())
         labels[group] = names
     return labels
@@ -244,8 +243,12 @@ def _file_actions(
     ):
         if family is not None:
             raise ValueError("family applies to Spine only")
-        refs = doc.get("FileReferences", doc)
-        if not isinstance(refs, dict) or not isinstance(refs.get("Moc", refs.get("model")), str):
+        if "FileReferences" not in doc:
+            from .live2d.resources import CUBISM_2
+
+            raise ValueError(CUBISM_2)
+        refs = doc["FileReferences"]
+        if not isinstance(refs, dict) or not isinstance(refs.get("Moc"), str):
             raise ValueError("Expected a Live2D model settings file")
         labels = _live_labels(doc)
         for group, names in (extra or {}).items():

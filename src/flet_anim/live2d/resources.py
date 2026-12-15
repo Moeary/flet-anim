@@ -17,10 +17,34 @@ def _read(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+CUBISM_2 = "Cubism 2 models are not supported. Export for Cubism 3 or newer (.model3.json)"
+
+
 def _seconds(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def validate_source(src: str) -> Path:
+    path = Path(src).resolve(strict=True)
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid Live2D model settings: {path.name}")
+    refs = data.get("FileReferences")
+    if not isinstance(refs, dict):
+        if isinstance(data.get("model"), str):
+            raise ValueError(f"{path.name}: {CUBISM_2}")
+        raise ValueError("Expected a .model3.json file with FileReferences")
+    moc, textures = refs.get("Moc"), refs.get("Textures")
+    if not isinstance(moc, str) or not moc.lower().endswith(".moc3"):
+        raise ValueError("Expected a model JSON referencing a .moc3 file")
+    if not isinstance(textures, list) or not textures:
+        raise ValueError("Missing Live2D texture list")
+    for name in [moc, *textures]:
+        if not isinstance(name, str) or not (path.parent / name).is_file():
+            raise FileNotFoundError(f"Missing Live2D asset: {name}")
+    return path
 
 
 def motion_timing(path: Path) -> tuple[float | None, list[tuple[float, str]]]:
@@ -41,14 +65,14 @@ def motion_timing(path: Path) -> tuple[float | None, list[tuple[float, str]]]:
 
 
 def motion_entries(settings: Mapping[str, Any]) -> Iterator[tuple[str, int, str, str]]:
-    """Group, index, motion file and sound file from Cubism 2 or 3+ settings."""
+    """Group, index, motion file and sound file from model settings."""
     refs = settings.get("FileReferences")
-    groups = refs.get("Motions") if isinstance(refs, dict) else settings.get("motions")
+    groups = refs.get("Motions") if isinstance(refs, dict) else None
     for group, entries in groups.items() if isinstance(groups, dict) else ():
         for index, entry in enumerate(entries if isinstance(entries, list) else ()):
             if isinstance(entry, dict):
-                file = entry.get("File", entry.get("file"))
-                sound = entry.get("Sound", entry.get("sound"))
+                file = entry.get("File")
+                sound = entry.get("Sound")
                 yield (
                     group,
                     index,
@@ -91,7 +115,7 @@ def physics_outputs(path: Path, settings: Mapping[str, Any]) -> frozenset[str]:
 
 def stem(path: Path) -> str:
     name = path.name
-    for suffix in (MOTION, EXPRESSION, ".exp.json", ".mtn", ".json"):
+    for suffix in (MOTION, EXPRESSION, ".json"):
         if name.lower().endswith(suffix):
             return name[: -len(suffix)]
     return name

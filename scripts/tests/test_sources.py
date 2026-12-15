@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from examples.make_sample import generate
-from flet_anim.live2d.renderer import validate_source
+from flet_anim.live2d.resources import validate_source
 from flet_anim.spine.build import fetch, unpack
 from flet_anim.spine.runtime import PINS
 from flet_anim.spine.source import resolve_source
@@ -33,7 +33,7 @@ def test_wrapper_and_extensionless_paths(tmp_path):
         out.page(1, "other")
     with pytest.raises(ValueError, match="does not match"):
         resolve_source(str(wrapper), family="4.0")
-    with pytest.raises(ValueError, match="model JSON"):
+    with pytest.raises(ValueError, match="model3.json"):
         validate_source(str(wrapper))
 
 
@@ -61,21 +61,18 @@ def test_missing_or_ambiguous_atlas(tmp_path):
     assert resolve_source(str(path), str(tmp_path / "alt.atlas")).version == "4.2"
 
 
-@pytest.mark.parametrize("v2", [True, False])
-def test_live2d_asset_validation(tmp_path, v2):
+def test_live2d_asset_validation(tmp_path):
     path = tmp_path / "model.json"
-    moc = "a.moc" if v2 else "a.moc3"
-    data = (
-        {"model": moc, "textures": ["t.png"]}
-        if v2
-        else {"FileReferences": {"Moc": moc, "Textures": ["t.png"]}}
-    )
+    data = {"FileReferences": {"Moc": "a.moc3", "Textures": ["t.png"]}}
     path.write_text(json.dumps(data), encoding="utf-8-sig")
     with pytest.raises(FileNotFoundError, match="Missing Live2D"):
         validate_source(str(path))
-    (tmp_path / moc).touch()
+    (tmp_path / "a.moc3").touch()
     (tmp_path / "t.png").touch()
     assert validate_source(str(path)) == path
+    path.write_text(json.dumps({"model": "a.moc", "textures": ["t.png"]}))
+    with pytest.raises(ValueError, match="Cubism 2"):
+        validate_source(str(path))
 
 
 def test_offline_cache_and_integrity(tmp_path):

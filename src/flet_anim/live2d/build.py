@@ -1,7 +1,9 @@
-"""Opt-in local live2d-py build for older desktop OpenGL implementations.
+"""Build the Live2D bridge from official sources on this machine.
 
-Build the Python binding with its OpenGL debugging hooks disabled. The
-Cubism libraries are used as supplied. No SDK files go into FletAnim wheels.
+The Cubism Framework is downloaded from Live2D's GitHub repository. Cubism Core
+is proprietary: take it from a Cubism SDK for Native that you downloaded after
+accepting its license, or pass --accept-license to download that SDK here.
+Nothing proprietary goes into FletAnim packages.
 """
 
 import argparse
@@ -10,188 +12,220 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.request
+import zipfile
+from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
-from ..spine.platforms import check_library
-from .runtime import VERSION, sdk_home
+from ..spine.platforms import architecture, check_library, deployment_target
+from .runtime import ABI, CORE, LIBRARY, runtime_home
 
-ARCHIVE = f"live2d_py-{VERSION}.tar.gz"
-CONFIG_URL = f"https://raw.githubusercontent.com/EasyLive2D/live2d-py/v{VERSION}/cmake/"
-INPUTS = {
-    ARCHIVE: (
-        "https://files.pythonhosted.org/packages/a2/52/"
-        "4655c6d861d0b6ad5984d6bc59a45bac7221bb0c4d8373d971e6e5ee4a1d/" + ARCHIVE,
-        "ef3776034a3e0e0b128819e85e6fba875f008f138812f49b164f34505174e7fe",
-    ),
-    "Config.cmake": (
-        CONFIG_URL + "Config.cmake",
-        "37a985d7810481c8061368cc4a42faca82274f5483aa928533230313b68dd243",
-    ),
-    "VersionCheck.cmake": (
-        CONFIG_URL + "VersionCheck.cmake",
-        "e75b88c02bb8e6ecc301aaadf08b9b50426f771372d956c46841e6415e474aca",
-    ),
-}
+# Cubism 5 SDK for Native R5
+FRAMEWORK = "145155d2c5bdd8d23475cef9cc3ab46d3220190c"
+FRAMEWORK_SHA256 = "c502a718f08734e06305bfccfe589fa20570903cc6815874bb11fbb0e372aa62"
+FRAMEWORK_URL = f"https://codeload.github.com/Live2D/CubismNativeFramework/zip/{FRAMEWORK}"
+SDK_URL = "https://cubism.live2d.com/sdk-native/bin/CubismSdkForNative-5-r.5.zip"
+SDK_PAGE = "https://www.live2d.com/en/sdk/download/native/"
+LICENSES = (
+    "https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html",
+    "https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html",
+)
 
 
-def fetch(cache, name, offline):
-    url, expected = INPUTS[name]
-    target = cache / name
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def fetch(url: str, target: Path, offline: bool, expected: str | None = None) -> Path:
     if not target.is_file():
         if offline:
             raise FileNotFoundError(target)
-        cache.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         print(f"Downloading {url}", flush=True)
-        with tempfile.TemporaryDirectory(dir=cache) as tmp:
-            part = Path(tmp) / name
+        with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+            part = Path(tmp) / "archive.zip"
             with urllib.request.urlopen(url, timeout=120) as src, part.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
-            if name.endswith(".cmake"):
-                part.write_bytes(part.read_bytes().rstrip() + b"\n")
-            with part.open("rb") as stream:
-                if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                    raise ValueError(f"Unexpected SHA256 for {url}")
+                shutil.copyfileobj(src, dst, 1024 * 1024)
+            if expected and _digest(part) != expected:
+                raise ValueError(f"Unexpected SHA256 for {url}")
             part.replace(target)
-    with target.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-            raise ValueError(f"Unexpected SHA256 for {target}")
+    elif expected and _digest(target) != expected:
+        raise ValueError(f"Unexpected SHA256 for {target}")
     return target
 
 
-def unpack(archive, root):
-    with tarfile.open(archive, "r:gz") as source:
-        for member in source:
-            if member.isdir():
+def unpack(
+    archive: Path, root: Path, select: Callable[[tuple[str, ...]], tuple[str, ...] | None]
+) -> None:
+    """Extract the members for which select returns a relative target path."""
+    with zipfile.ZipFile(archive) as source:
+        for member in source.infolist():
+            parts = None if member.is_dir() else select(PurePosixPath(member.filename).parts)
+            if not parts:
                 continue
-            path = PurePosixPath(member.name)
-            if (
-                not member.isfile()
-                or path.is_absolute()
-                or ".." in path.parts
-                or path.parts[0] != f"live2d_py-{VERSION}"
-            ):
-                raise ValueError("Unexpected path in source archive")
-            # Never take an existing Python binding from the source distribution.
-            if path.name in ("_live2d.so", "_live2d.pyd"):
-                continue
-            target = root.joinpath(*path.parts[1:])
+            target = root.joinpath(*parts)
             if not target.resolve().is_relative_to(root.resolve()):
-                raise ValueError("Unexpected output path")
+                raise ValueError("Unexpected archive path")
             target.parent.mkdir(parents=True, exist_ok=True)
-            stream = source.extractfile(member)
-            if stream is None:
-                raise ValueError("Missing regular file in source archive")
-            with stream as src, target.open("xb") as dst:
+            with source.open(member) as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
 
 
-def configure_sources(root):
-    # The PyPI sdist omits the test project and formatting targets.
-    cmake = root / "CMakeLists.txt"
-    lines = cmake.read_text("utf-8").splitlines()
-    cmake.write_text(
-        "\n".join(
-            line
-            for line in lines
-            if not line.startswith(("add_subdirectory(tests/cpp", "include(cmake/Format.cmake)"))
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+def _framework_member(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    return parts[1:] if parts[1:2] == ("src",) or parts[1:] == ("LICENSE.md",) else None
+
+
+def _core_member(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    # The SDK also contains samples and the Core of every other platform.
+    if "Core" not in parts[:2]:
+        return None
+    inner = parts[parts.index("Core") + 1 :]
+    if inner[:1] == ("include",) or inner in (("LICENSE.md",), ("CHANGELOG.md",)):
+        return inner
+    return inner if inner[-1:] == (CORE,) else None
+
+
+def _candidates(system: str, machine: str) -> Iterator[str]:
+    """Core libraries for an OS and CPU, in SDK layout."""
+    if system == "darwin":
+        yield "macos"
+    elif system == "win32":
+        yield f"windows/{'x86_64' if machine == 'x86_64' else machine}"
+    else:
+        yield f"linux/{machine}"
+        yield f"experimental/linux/{machine}"
+
+
+def find_core(sdk: Path) -> Path:
+    """Accept the SDK folder, a folder containing it, or its Core folder."""
+    for folder in (sdk, sdk / "Core", *(p / "Core" for p in sorted(sdk.iterdir()) if p.is_dir())):
+        header = folder / "include" / "Live2DCubismCore.h"
+        if header.is_file():
+            if "csmGetRenderOrders" not in header.read_text(encoding="utf-8-sig"):
+                raise ValueError(f"Cubism SDK for Native 5-r.5 or newer is required: {SDK_PAGE}")
+            return folder
+    raise ValueError(f"No Core/include/Live2DCubismCore.h in {sdk}")
+
+
+def core_binary(core: Path, system: str = sys.platform, machine: str | None = None) -> Path:
+    cpu = architecture(machine)
+    for folder in _candidates(system, cpu):
+        if (path := core / "dll" / folder / CORE).is_file():
+            return path
+    raise ValueError(f"This SDK has no shared Cubism Core library for {system}/{cpu}")
+
+
+def compile_bridge(framework: Path, core: Path, root: Path, jobs: int) -> Path:
+    options = []
+    if not os.getenv("CMAKE_GENERATOR") and os.name == "nt" and shutil.which("mingw32-make"):
+        options = ["-G", "MinGW Makefiles"]
     if sys.platform == "darwin":
-        # The legacy profile can expose the same FBO calls with EXT suffixes only.
-        loader = root / "Live2D/Glad/src/glad.c"
-        source = loader.read_text("utf-8")
-        marker = "load_GL_EXT_framebuffer_object(load);"
-        if source.count(marker) != 1:
-            raise ValueError("Unexpected OpenGL loader version")
-        aliases = [
-            f"if (!glad_gl{fn}) glad_gl{fn} = glad_gl{fn}EXT;"
-            for fn in (
-                "GenFramebuffers",
-                "DeleteFramebuffers",
-                "BindFramebuffer",
-                "CheckFramebufferStatus",
-                "FramebufferTexture2D",
-                "GenRenderbuffers",
-                "DeleteRenderbuffers",
-                "BindRenderbuffer",
-                "RenderbufferStorage",
-                "FramebufferRenderbuffer",
-            )
+        options += [
+            f"-DCMAKE_OSX_ARCHITECTURES={architecture()}",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment_target()}",
         ]
-        loader.write_text(source.replace(marker, "\n".join([marker, *aliases])), encoding="utf-8")
+    out, stage = root / "build", root / "stage"
+    native = Path(__file__).resolve().parent / "native"
+    configure: list[str | Path] = [
+        "cmake",
+        "-S",
+        native,
+        "-B",
+        out,
+        *options,
+        "-DCMAKE_BUILD_TYPE=Release",
+    ]
+    configure += [
+        f"-DCUBISM_FRAMEWORK={framework.as_posix()}",
+        f"-DCUBISM_CORE={core.as_posix()}",
+    ]
+    subprocess.run(configure, check=True)
+    subprocess.run(
+        ["cmake", "--build", out, "--config", "Release", "--parallel", str(jobs)], check=True
+    )
+    subprocess.run(
+        ["cmake", "--install", out, "--config", "Release", "--prefix", stage], check=True
+    )
+    check_library(stage / LIBRARY)
+    return stage / LIBRARY
 
 
-def build(cache: Path, offline: bool, jobs: int) -> Path:
-    if sys.platform not in ("darwin", "linux"):
-        raise RuntimeError("Use the live2d-py wheel on Windows")
-    home = sdk_home()
-    home.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="flet-anim-live2d-") as temp:
-        base = Path(temp)
-        root, out = base / "src", base / "out"
-        unpack(fetch(cache, ARCHIVE, offline), root)
-        for name in ("Config.cmake", "VersionCheck.cmake"):
-            shutil.copy2(fetch(cache, name, offline), root / "cmake" / name)
-        configure_sources(root)
-        flags: list[str] = []
-        if sys.platform == "darwin":
-            flags.append("-DCMAKE_SHARED_LINKER_FLAGS=-undefined dynamic_lookup")
-        subprocess.run(
-            [
-                "cmake",
-                "-S",
-                root,
-                "-B",
-                out,
-                "-DDEBUG_ENABLE_CALLSTACK=OFF",
-                "-DCMAKE_BUILD_TYPE=Release",
-                f"-DPYTHON_INSTALLATION_PATH={sys.base_prefix}",
-                *flags,
-            ],
-            check=True,
+def _install(files: dict[Path, Path]) -> None:
+    """Stage next to the targets, so a failed copy never replaces a working runtime."""
+    for target, source in files.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+            copy = Path(staging) / target.name
+            shutil.copy2(source, copy)
+            copy.replace(target)
+
+
+def build(sdk: Path, cache: Path, offline: bool, jobs: int) -> Path:
+    home = runtime_home()
+    archive = fetch(FRAMEWORK_URL, cache / f"{FRAMEWORK}.zip", offline, FRAMEWORK_SHA256)
+    with tempfile.TemporaryDirectory(prefix="flet-live2d-") as tmp:
+        root = Path(tmp).resolve()
+        framework = root / "framework"
+        unpack(archive, framework, _framework_member)
+        if sdk.is_file():
+            unpack(sdk, root / "core", _core_member)
+            source = f"{sdk.name} SHA256 {_digest(sdk)}"
+            core = find_core(root / "core")
+        else:
+            core = find_core(sdk.resolve(strict=True))
+            source = f"{CORE} SHA256 {_digest(core_binary(core))}"
+        library = core_binary(core)
+        bridge = compile_bridge(framework, core, root, jobs)
+        origin = root / "source.txt"
+        origin.write_text(
+            f"https://github.com/Live2D/CubismNativeFramework/commit/{FRAMEWORK}\n"
+            f"SHA256 {FRAMEWORK_SHA256}\nCubism Core from {source}\n",
+            encoding="utf-8",
         )
-        subprocess.run(
-            ["cmake", "--build", out, "--config", "Release", "--parallel", str(jobs)], check=True
-        )
-        library = root / "package/live2d/_live2d.so"
-        check_library(library)
-        # Stage the binding without replacing the installed PyPI distribution.
-        with tempfile.TemporaryDirectory(dir=home) as temp_package:
-            stage = Path(temp_package) / "live2d"
-            stage.mkdir()
-            for name in ("__init__.py", "_live2d.so"):
-                shutil.copy2(library.parent / name, stage / name)
-            shutil.copytree(library.parent / "FrameworkShaders", stage / "FrameworkShaders")
-            subprocess.run(
-                [sys.executable, "-c", f"import live2d; assert live2d.__version__ == '{VERSION}'"],
-                cwd=temp_package,
-                check=True,
-            )
-            dest = home / "live2d"
-            # Copy the binary last so a failed compiler never clobbers a working SDK.
-            dest.mkdir(exist_ok=True)
-            shutil.copytree(
-                stage / "FrameworkShaders", dest / "FrameworkShaders", dirs_exist_ok=True
-            )
-            for name in ("__init__.py", "_live2d.so"):
-                (stage / name).replace(dest / name)
+        files = {
+            home / "LICENSE.cubism-framework.md": framework / "LICENSE.md",
+            home / "source.txt": origin,
+            home / CORE: library,
+            home / f"abi{ABI}" / LIBRARY: bridge,
+        }
+        if (core / "LICENSE.md").is_file():
+            files[home / "LICENSE.cubism-core.md"] = core / "LICENSE.md"
+        _install(files)
     return home
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 6))
-    parser.add_argument("--cache", type=Path, default=sdk_home() / "cache")
-    parser.add_argument("--offline", action="store_true")
+    parser = argparse.ArgumentParser(
+        prog="flet_anim build-live2d",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Licenses:\n  " + "\n  ".join(LICENSES),
+    )
+    sdk = parser.add_mutually_exclusive_group()
+    sdk.add_argument(
+        "--sdk",
+        type=Path,
+        default=os.environ.get("CUBISM_SDK"),
+        help=f"Official SDK folder or ZIP from {SDK_PAGE}. Defaults to CUBISM_SDK.",
+    )
+    sdk.add_argument(
+        "--accept-license",
+        action="store_true",
+        help="Accept the Live2D licenses below and download the official SDK",
+    )
+    parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
+    parser.add_argument("--cache", type=Path, default=runtime_home() / "cache")
+    parser.add_argument("--offline", action="store_true", help="Use cached downloads only")
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    print("Local Live2D binding installed at", build(args.cache, args.offline, args.jobs))
+    if args.accept_license:
+        args.sdk = fetch(SDK_URL, args.cache / SDK_URL.rsplit("/", 1)[1], args.offline)
+    elif args.sdk is None:
+        parser.error(f"Download the Cubism SDK for Native from {SDK_PAGE} and pass it with --sdk")
+    print("Live2D runtime installed at", build(Path(args.sdk), args.cache, args.offline, args.jobs))
 
 
 if __name__ == "__main__":

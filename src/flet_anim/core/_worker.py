@@ -73,18 +73,17 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
             with ExitStack() as stack:
                 memory = stack.enter_context(closing(SharedMemory(name=name)))
                 sdk = None
-                if engine == "live2d":
-                    from ..live2d.renderer import validate_source
-                    from ..live2d.runtime import open_graphics, open_sdk
+                if engine == "live2d" and not module.endswith(".probe"):
+                    from ..live2d.resources import validate_source
 
-                    if not module.endswith(".probe"):
-                        options["src"] = validate_source(options["src"])
-                    sdk = stack.enter_context(open_sdk())
-                from .surface import open_surface
+                    options["src"] = validate_source(options["src"])
+                from .surface import open_surface, proc_address
 
                 target = stack.enter_context(open_surface(width, height, engine))
-                if sdk:
-                    stack.enter_context(open_graphics(sdk, target))
+                if engine == "live2d":
+                    from ..live2d._native import open_cubism
+
+                    sdk = stack.enter_context(open_cubism(options.pop("core", None), proc_address))
                     options["sdk"] = sdk
                 if module.endswith(".probe"):
                     from ..diagnostics import check_surface

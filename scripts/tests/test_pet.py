@@ -305,7 +305,6 @@ def test_scan_model_entrypoints(tmp_path):
     found = anim.find_models(tmp_path)
     assert [(f.kind, f.format, f.name) for f in found] == [
         ("live2d", "model3", "A"),
-        ("live2d", "model", "legacy"),
         ("spine", "spine-json", "Lumi"),
         ("spine", "spine-binary", "Side"),
         ("spine", "viewerex", "sub"),

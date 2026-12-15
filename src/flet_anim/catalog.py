@@ -52,18 +52,10 @@ def _entry(path: Path, wrapped: set[Path]) -> ModelFile | None:
         return None
     refs = data.get("FileReferences")
     if isinstance(refs, dict):
-        moc = refs.get("Moc")
-        textures = refs.get("Textures")
-    else:
-        moc = data.get("model")
-        textures = data.get("textures")
-    if (
-        isinstance(moc, str)
-        and moc.lower().endswith((".moc", ".moc3"))
-        and isinstance(textures, list)
-        and textures
-    ):
-        return ModelFile(path, "live2d", "model3" if moc.lower().endswith(".moc3") else "model")
+        moc, textures = refs.get("Moc"), refs.get("Textures")
+        playable = isinstance(moc, str) and moc.lower().endswith(".moc3")
+        if playable and isinstance(textures, list) and textures:
+            return ModelFile(path, "live2d", "model3")
     skeleton = data.get("skeleton")
     if isinstance(skeleton, str) and isinstance(data.get("atlases"), list) and data["atlases"]:
         # Compare local entry names only. Do not follow any referenced files while scanning.

@@ -8,16 +8,19 @@ import wave
 from pathlib import Path
 
 import pytest
-from test_live2d import make_sdk
 
 import flet_anim as anim
 from flet_anim import Live2D
 from flet_anim.core import tint
-from flet_anim.live2d.renderer import Renderer
 from flet_anim.live2d.resources import discover, motion_timing
 from flet_anim.live2d.speech import level_at, read_levels
 
 np = pytest.importorskip("numpy", reason="Model extras are not installed")
+from test_live2d import make_sdk, shown  # noqa: E402
+
+from flet_anim.live2d._native import ADD, ADD_AFTER_PHYSICS, HOLD  # noqa: E402
+from flet_anim.live2d.renderer import Renderer  # noqa: E402
+
 MODEL = os.getenv("LIVE2D_MODEL")
 
 
@@ -60,12 +63,20 @@ def rig(tmp_path):
     (tmp_path / "notes.json").write_text(
         json.dumps({"UserData": [{"Target": "ArtMesh", "Id": "face", "Value": "note"}]})
     )
+    (tmp_path / "rig.moc3").write_bytes(b"MOC3")
+    for name in ("Smile", "Wink", "Blush"):
+        (tmp_path / f"{name}.exp3.json").write_text("{}")
     src = tmp_path / "rig.model3.json"
     src.write_text(
         json.dumps(
             {
                 "FileReferences": {
                     "Moc": "rig.moc3",
+                    "Textures": [],
+                    "Expressions": [
+                        {"Name": name, "File": f"{name}.exp3.json"}
+                        for name in ("Smile", "Wink", "Blush")
+                    ],
                     "Physics": "physics.json",
                     "UserData": "notes.json",
                     "Motions": {
@@ -77,21 +88,12 @@ def rig(tmp_path):
             }
         )
     )
-    sdk, model = make_sdk()
-    model.GetParamIds.return_value = ["Jaw", "Angle", "Hair"]
-    model.GetMotionGroups.return_value = {"Idle": 2, "Tap": 1}
-    model.GetPartIds.return_value = ["Body", "Arm"]
-    model.GetDrawableIds.return_value = ["face", "torso", "hand"]
-    model.GetDrawableVertexCount.return_value = 3
-    model.GetDrawableVertexIndexCount.return_value = 3
-    model.GetExpressions.return_value = ["Smile", "Wink", "Blush"]
-    counts = {"Idle": 2, "Tap": 1}
-
-    def load(group, path):
-        counts[group] = counts.get(group, 0) + 1
-        return counts[group] - 1
-
-    model.LoadExtraMotion.side_effect = load
+    corners = [(-1, -1), (1, -1), (-1, 1)]
+    sdk, model = make_sdk(
+        parameters=("Jaw", "Angle", "Hair"),
+        parts=("Body", "Arm"),
+        layers=[("face", "Body", corners), ("torso", "Body", corners), ("hand", "Arm", corners)],
+    )
     engines = []
 
     def make(**options):
@@ -131,7 +133,7 @@ def test_motion_start_carries_sound_and_duration_and_user_data_is_timed(rig):
     assert [(k, v["name"]) for k, v in engine.draw(0.2)["_events"]] == [("animation_event", "jump")]
     assert not engine.draw(0.1)["_events"]
     # A long final step still reports everything, before the end of the motion.
-    model.IsMotionFinished.return_value = True
+    model.motion_finished.return_value = True
     kinds = [(k, v.get("name")) for k, v in engine.draw(5)["_events"]]
     assert kinds == [("animation_event", "land"), ("animation_event", "end"), ("motion_end", None)]
     assert not engine.draw(1)["_events"]
@@ -156,13 +158,13 @@ def test_priority_decides_whether_a_request_interrupts(rig):
     engine.draw(0.5)
     model.reset_mock()
     engine.command("restart")
-    assert engine.draw(0)["time"] == 0 and model.StartMotion.called
+    assert engine.draw(0)["time"] == 0 and model.start_motion.called
     engine.command("motion", "Tap", 0, False, 2)
     assert engine.draw(0)["motion"] == ("Tap", 0)
     # Nothing blocks a low priority once the motion has ended.
-    model.IsMotionFinished.return_value = True
+    model.motion_finished.return_value = True
     engine.draw(0.1)
-    model.IsMotionFinished.return_value = False
+    model.motion_finished.return_value = False
     engine.command("motion", "Idle", 0, False, 1)
     assert engine.draw(0)["motion"] == ("Idle", 0)
 
@@ -171,7 +173,7 @@ def test_shuffle_changes_motion_each_loop_and_survives_a_reaction(rig):
     make, model, _ = rig
     engine = make(shuffle="Idle")
     seen = [engine.draw(0)["motion"]]
-    model.IsMotionFinished.return_value = True
+    model.motion_finished.return_value = True
     engine.draw(0.1)
     for _ in range(4):
         state = engine.draw(0.1)
@@ -179,12 +181,12 @@ def test_shuffle_changes_motion_each_loop_and_survives_a_reaction(rig):
         assert state["shuffle"] == "Idle" and state["loop"]
     assert set(seen) == {("Idle", 0), ("Idle", 1)}
     assert all(a != b for a, b in zip(seen, seen[1:], strict=False))
-    model.IsMotionFinished.return_value = False
+    model.motion_finished.return_value = False
     engine.command("one_shot", "Tap", 0, None)
     assert engine.draw(0)["shuffle"] == "Idle"
-    model.IsMotionFinished.return_value = True
+    model.motion_finished.return_value = True
     engine.draw(0.1)
-    model.IsMotionFinished.return_value = False
+    model.motion_finished.return_value = False
     state = engine.draw(0.1)
     assert state["motion"][0] == "Idle" and state["shuffle"] == "Idle" and state["loop"]
     engine.command("motion", "Tap", 0, False)
@@ -202,9 +204,12 @@ def test_seek_replays_the_motion_and_skips_passed_events(rig):
     engine.draw(0)
     model.reset_mock()
     engine.command("seek", 0.5)
-    steps = [c[1] for c in calls(model, "UpdateMotion")]
+    steps = [c.args[0] for c in model.advance.call_args_list]
     assert steps[0] == 0 and sum(steps) == pytest.approx(0.5)
-    assert not any(c[1] for c in calls(model, "UpdateExpression", "UpdateDrag"))
+    # Gaze and expressions hold still meanwhile.
+    assert {c.kwargs["face"] for c in model.advance.call_args_list} == {0.0}
+    order = [c[0] for c in calls(model, "stop_motions", "reset_parameters", "start_motion")]
+    assert order == ["stop_motions", "reset_parameters", "start_motion"]
     state = engine.draw(0)
     assert state["time"] == 0.5 and not state["_events"]
     assert [v["name"] for _, v in engine.draw(0.3)["_events"]] == ["land"]
@@ -231,83 +236,49 @@ def test_held_values_precede_physics_and_offsets_are_not_applied_twice(rig):
     engine.command("offset", "Hair", 0.25)
     engine.command("offset", "Jaw", 0.1)
     engine.command("offset", "Angle", 0.1)
-    model.reset_mock()
     state = engine.draw(0.1)
-    order = calls(
-        model, "SaveParameters", "SetParamById", "AddParamById", "UpdatePhysics", "UpdatePose"
-    )
-    assert order == [
-        ("SaveParameters",),
-        ("SetParamById", "Angle", 0.5, 1.0),
-        ("AddParamById", "Jaw", 0.1),
-        ("UpdatePhysics", 0.1),
-        ("AddParamById", "Hair", 0.25),
-        ("UpdatePose", 0.1),
-        ("SetParamById", "Angle", 0.5, 1.0),
+    delta, changes = model.advance.call_args.args
+    assert delta == 0.1 and changes == [
+        (1, HOLD, 0.5),
+        (2, ADD_AFTER_PHYSICS, 0.25),
+        (0, ADD, 0.1),
     ]
     assert state["parameter_offsets"] == {"Hair": 0.25, "Jaw": 0.1, "Angle": 0.1}
     engine.command("physics", False)
-    model.reset_mock()
     assert engine.draw(0.1)["physics"] is False
-    assert not model.UpdatePhysics.called
     # Without physics, its outputs are ordinary parameters.
-    assert ("AddParamById", "Hair", 0.25) in calls(model, "AddParamById")
+    assert (2, ADD, 0.25) in model.advance.call_args.args[1]
+    assert model.advance.call_args.kwargs["physics"] is False
 
 
-def test_blink_only_runs_between_motions(rig):
+def test_automatic_effects_can_be_switched(rig):
     make, model, _ = rig
     engine = make(auto_breath=False)
-    model.UpdateMotion.return_value = True
     engine.draw(0.1)
-    assert not model.UpdateBlink.called and not model.UpdateBreath.called
-    model.UpdateMotion.return_value = False
-    engine.draw(0.1)
-    assert model.UpdateBlink.called
+    flags = model.advance.call_args.kwargs
+    assert flags["blink"] and not flags["breath"] and flags["face"] == 0.1
     engine.command("blink", False)
     engine.command("breath", True)
-    model.reset_mock()
     engine.draw(0.1)
-    assert not model.UpdateBlink.called and model.UpdateBreath.called
-
-
-def test_cubism_2_uses_the_combined_update(rig):
-    make, model, _ = rig
-    model.Version.return_value = 2
-    engine = make()
-    engine.command("offset", "Hair", 0.2)
-    engine.draw(0.1)
-    model.Update.assert_called_once_with(0.1)
-    assert not model.UpdateMotion.called
-    for command in (("physics", False), ("expression", ["Smile", "Wink"])):
-        with pytest.raises(ValueError, match="Cubism 3"):
-            engine.command(*command)
+    flags = model.advance.call_args.kwargs
+    assert flags["breath"] and not flags["blink"]
 
 
 def test_expressions_combine_and_release_individually(rig):
     make, model, _ = rig
     engine = make(expression=["Smile", "Wink"])
-    names = ("AddExpression", "RemoveExpression", "SetExpression", "ResetExpression")
-    assert calls(model, *names) == [
-        ("ResetExpression",),
-        ("AddExpression", "Smile"),
-        ("AddExpression", "Wink"),
-    ]
-    model.reset_mock()
+    # Channels 1 to 3 combine, channel 0 is for a single expression.
+    assert shown(model) == [(1, 0), (2, 1)]
+    model.show_expression.reset_mock()
     engine.command("expression", ["Wink", "Blush"])
-    assert calls(model, *names) == [
-        ("RemoveExpression", "Smile"),
-        ("ResetExpression",),
-        ("AddExpression", "Blush"),
-    ]
+    assert shown(model) == [(1, 3), (3, 2)]  # Smile fades to an empty one, number 3.
+    model.show_expression.reset_mock()
     engine.command("expression", "Smile", 0.5)
     assert engine.draw(0)["expression"] == ["Wink", "Blush"]
-    model.reset_mock()
+    assert shown(model) == [(2, 3), (3, 3), (0, 0)]
+    engine.draw(0.5)
+    assert shown(model)[3:] == [(0, 3), (2, 1), (3, 2)]
     engine.command("expression", "Smile")
-    assert calls(model, *names) == [
-        ("RemoveExpression", "Wink"),
-        ("RemoveExpression", "Blush"),
-        ("SetExpression", "Smile", -1.0),
-    ]
     with pytest.raises(ValueError, match="Unknown expression"):
         engine.command("expression", ["Smile", "Nope"])
     assert engine.draw(0)["expression"] == "Smile"
@@ -316,30 +287,50 @@ def test_expressions_combine_and_release_individually(rig):
 def test_part_and_layer_colors_compose_in_call_order(rig):
     make, model, _ = rig
     engine = make()
-    engine.command("color", "part", "Arm", [1, 0, 0])
-    assert calls(model, "SetPartMultiplyColor") == [("SetPartMultiplyColor", 1, 1, 0, 0, 1.0)]
+    engine.command("color", "layer", "hand", [0, 1, 0])
     model.reset_mock()
-    # Without a Core the parent is unknown, so every Part is enabled in white first.
-    engine.command("color", "layer", "torso", [0, 1, 0])
-    assert calls(model, "SetPartMultiplyColor", "SetDrawableMultiplyColor") == [
-        ("SetPartMultiplyColor", 1, 1.0, 1.0, 1.0, 1.0),
-        ("SetPartMultiplyColor", 0, 1.0, 1.0, 1.0, 1.0),
-        ("SetPartMultiplyColor", 1, 1, 0, 0, 1.0),
-        ("SetDrawableMultiplyColor", 1, 0, 1, 0, 1.0),
+    engine.command("color", "part", "Arm", [1, 0, 0], [0, 0, 1])
+    # A Part colors its children, so single ArtMeshes always follow.
+    assert calls(model, "color") == [
+        ("color", "part", 1, None, None),
+        ("color", "part", 1, [1, 0, 0], [0, 0, 1]),
+        ("color", "layer", 2, [0, 1, 0], None),
     ]
-    engine.command("color", "part", "Arm", None)
     model.reset_mock()
-    engine.command("color", "layer", "torso", None)
-    assert calls(model, "SetDrawableMultiplyColor") == [
-        ("SetDrawableMultiplyColor", 1, 1.0, 1.0, 1.0, 1.0)
+    engine.command("color", "layer", "hand", None)
+    assert calls(model, "color") == [
+        ("color", "layer", 2, None, None),
+        ("color", "part", 1, [1, 0, 0], [0, 0, 1]),
     ]
-    assert {c[1:] for c in calls(model, "SetPartMultiplyColor")} == {
-        (0, 1.0, 1.0, 1.0, 1.0),
-        (1, 1.0, 1.0, 1.0, 1.0),
-    }
     for kind in ("part", "layer"):
         with pytest.raises(ValueError, match="Unknown"):
             engine.command("color", kind, "Missing", [1, 1, 1])
+
+
+def test_unreadable_motions_are_reported_and_shuffle_skips_them(rig):
+    make, model, src = rig
+
+    def load(data, *fades):
+        if b"3.0" in data:
+            raise ValueError("bad curve")
+        return 0
+
+    model.add_motion.side_effect = load
+    engine = make(shuffle="Idle")
+    events = []
+    for _ in range(12):
+        model.motion_finished.return_value = True
+        state = engine.draw(0.1)
+        events += state["_events"]
+        assert state["motion"] == ("Idle", 0)
+    errors = [data for name, data in events if name == "error"]
+    assert len(errors) <= 1 and all("idle1.motion3.json: bad curve" in e for e in errors)
+    with pytest.raises(ValueError, match="idle1.motion3.json: bad curve"):
+        engine.command("motion", "Idle", 1, False)
+    assert engine.draw(0)["motion"] == ("Idle", 0)
+    (src.parent / "tap.motion3.json").unlink()
+    with pytest.raises(ValueError, match="Missing Live2D asset: tap.motion3.json"):
+        engine.command("motion", "Tap", 0, False)
 
 
 def test_extra_files_extend_the_inventory_and_are_discovered(rig):
@@ -429,15 +420,30 @@ def test_motion_sound_lip_sync_is_optional_and_ends_with_the_motion(rig):
 def test_mirror_keeps_pointer_and_queries_on_the_displayed_side(rig):
     make, model, _ = rig
     engine = make(mirrored=True)
-    engine.command("view", 2, 0.25, 0.5)
-    model.SetOffset.assert_called_with(-0.25, 0.5)
+    engine.command("view", 1, 0.25, 0.5)
+    mirrored = engine.get_mesh("face").vertices
     engine.command("drag", 10, 20)
-    model.Drag.assert_called_with(54, 20)
-    assert engine.command("hit", 10, 20)["x"] == 10
-    model.HitDrawable.assert_called_with(54, 20, False)
+    assert model.gaze.call_args.args == pytest.approx((0.6875, 0.375))
+    right = engine.command("hit", 63, 40)
+    assert right["x"] == 63 and right["drawables"] == ["hand", "torso", "face"]
+    assert not engine.command("hit", 10, 40)["drawables"]
     engine.command("mirror", False)
-    model.SetOffset.assert_called_with(0.25, 0.5)
-    model.GetParamValueByIndex.side_effect = [0.1, 0.2, 0.3]
+    plain = engine.get_mesh("face").vertices
+    # The offset still moves the displayed model by a quarter of the view.
+    assert [(80 - x, y) for x, y in mirrored] == list(plain)
+    assert engine.command("hit", 10, 40)["drawables"] == ["hand", "torso", "face"]
+    assert plain[0] == (8, 48)
+    # The remainder of a fade is as invisible as zero.
+    model.opacities, model.part_opacities = [1, 1e-4, 1], [1, 0]
+    hit = engine.command("hit", 9, 47)
+    assert hit["drawables"] == ["hand", "face"] and hit["parts"] == ["Body"]
+    pose = engine.get_pose()
+    assert [(item.order, item.visible) for item in pose.layers] == [
+        (0, True),
+        (1, False),
+        (2, True),
+    ]
+    model.parameters = [0.1, 0.2, 0.3]
     assert engine.get_parameters() == {"Jaw": 0.1, "Angle": 0.2, "Hair": 0.3}
     frame = bytearray(range(24))
     tint.mirror(frame, 3)
@@ -471,7 +477,7 @@ def test_public_commands_and_clone():
     view.seek(2)
     sent = view._take_commands()
     assert ("random", True, True, 1) in sent and ("motion", "Tap", 1, False, 2) in sent
-    assert ("color", "part", "Arm", None) in sent and ("seek", 2.0) in sent
+    assert ("color", "part", "Arm", None, None) in sent and ("seek", 2.0) in sent
     assert ("offset", "Angle", 4.0) in sent and ("physics", True) in sent
     assert next(c for c in sent if c[0] == "tint")[1] == [1, 128 / 255, 0, 1]
     view._state = {"shuffle": "Idle", "motion": ["Idle", 1], "expression": ["Smile", "Wink"]}
@@ -522,7 +528,7 @@ async def test_authorized_model_colors_seek_and_restore():
         restored = await s.frame(0, *(("color", "part", p, None) for p in s.info["parts"]))
         assert restored.pixels == plain.pixels
         timed = [a for a in s.actions if a.duration and a.duration > 1]
-        if timed and s.info["version"] == 3:
+        if timed:
             group, index = timed[0].motion
             await s.frame(0, ("motion", group, index, False))
             middle = await s.frame(0, ("seek", timed[0].duration / 2))

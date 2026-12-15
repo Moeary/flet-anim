@@ -95,14 +95,10 @@ def test_live_pairs_and_keys_without_opening_any_references(tmp_path, monkeypatc
 def test_live_legacy_and_empty_catalog(tmp_path):
     path = write(
         tmp_path / "model.json",
-        {
-            "model": "x.moc",
-            "textures": ["x.png"],
-            "motions": {"turn": [{"file": "assets/left.mtn"}, {"file": "right.mtn"}]},
-        },
+        {"model": "x.moc", "textures": ["x.png"], "motions": {"turn": [{"file": "left.mtn"}]}},
     )
-    table = anim.list_actions(path)
-    assert table[0].label == "turn[0] · left" and table[1].motion == ("turn", 1)
+    with pytest.raises(ValueError, match="Cubism 2"):
+        anim.list_actions(path)
     quiet = write(
         tmp_path / "quiet.model3.json", {"FileReferences": {"Moc": "a.moc3", "Textures": ["x.png"]}}
     )
@@ -113,7 +109,8 @@ def test_live_legacy_and_empty_catalog(tmp_path):
     with pytest.raises(ValueError):
         anim.list_actions(quiet, family="4.2")
     with pytest.raises(ValueError):
-        anim.list_actions(write(tmp_path / "bad.json", {"model": "x.moc", "motions": {"x": 4}}))
+        refs = {"Moc": "a.moc3", "Motions": {"x": 4}}
+        anim.list_actions(write(tmp_path / "bad.json", {"FileReferences": refs}))
 
 
 def test_spine_catalog_is_ordered_without_atlas_and_bound_to_native_values(tmp_path):

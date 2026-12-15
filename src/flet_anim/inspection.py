@@ -82,11 +82,11 @@ def inspect_model(
     Spine JSON and Cubism display-info JSON are read with Python alone.
     Binary Spine requires a matching inspection-capable bridge. An atlas
     is optional. Supplying one also resolves the atlas and its page mapping.
-    Live2D uses live2d-py, or a trusted, explicitly supplied Cubism Core library.
+    Live2D needs the Cubism Core library of build-live2d, or another trusted one.
     Native reads use spawn. Guard the entry point and use asyncio.to_thread
     if calling this synchronous function from a running Flet application.
     """
-    from .live2d.inspection import core_path, from_display
+    from .live2d.inspection import from_display
     from .spine.inspection import read_json
     from .spine.source import _get_skeleton
 
@@ -111,7 +111,7 @@ def inspect_model(
     if kind == "live2d":
         if atlas is not None or family is not None:
             raise ValueError("atlas and family apply to Spine only")
-        return _scan_native(timeout, kind, str(path), None, None, core_path(core))
+        return _scan_native(timeout, kind, str(path), None, None, str(core) if core else None)
     if core is not None:
         raise ValueError("core applies to Live2D only")
     if doc and isinstance(doc.get("skeleton"), str) and doc.get("atlases"):
