@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import sys
 from contextlib import suppress
 from pathlib import Path
@@ -48,7 +49,9 @@ _TEXT = {
 
 def _can_build() -> bool:
     """A packaged app has no Python command line. Its executable must not be started again."""
-    return Path(sys.executable or "").stem.lower().startswith("python")
+    name = Path(sys.executable or "").name.lower().removesuffix(".exe")
+    # An application can be called PythonPlayer.
+    return not getattr(sys, "frozen", False) and bool(re.fullmatch(r"python[\d.]*[tw]*", name))
 
 
 async def _build(sdk: str | Path | None) -> str | None:

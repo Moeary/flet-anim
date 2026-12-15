@@ -44,6 +44,15 @@ pyinstaller --windowed main.py \
 
 `$HOME/runtime` 换成上一条命令输出的目录。
 
+你同意协议的记录只在你的账户里，不会随程序发出。每位用户首次使用 Live2D 时都要自己同意，所以在播放前调用：
+
+```python
+if await anim.setup_live2d(page, language="zh"):
+    page.add(anim.Live2D(MODELS / "hero.model3.json"))
+```
+
+漏掉这一步时，程序在你的电脑上正常，在别人的电脑上会提示需要同意协议。发布前可把 `FLET_ANIM_CONFIG_DIR` 指向一个空目录再启动程序，重现首次使用的情形。
+
 ## flet build
 
 `flet build` 使用嵌入式 Python，不经过 PyInstaller。Flet 的文档说明它的桌面程序[支持 multiprocessing](https://flet.dev/docs/cookbook/multiprocessing)。FletAnim 还没有在 `flet build` 的产物中验证过，本机运行时也需要自行加入，发布前请在目标系统上实测。手机平台不能启动子进程，Spine 和 Live2D 不可用。

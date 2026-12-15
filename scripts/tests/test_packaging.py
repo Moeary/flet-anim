@@ -51,3 +51,23 @@ def test_packaged_runtimes_are_found_next_to_the_application(monkeypatch, tmp_pa
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     assert spine.runtime_home() == tmp_path / "share" / "flet-spine"
     assert live2d.runtime_home().parent == tmp_path / "share" / "flet-anim"
+
+
+@pytest.mark.parametrize(
+    ("name", "frozen", "python"),
+    [
+        ("python", False, True),
+        ("python3.14t", False, True),
+        ("pythonw.exe", False, True),
+        ("PythonPlayer.exe", False, False),
+        ("python-pet", False, False),
+        ("player", False, False),
+        ("python", True, False),
+    ],
+)
+def test_live2d_setup_never_starts_the_application(monkeypatch, name, frozen, python):
+    from flet_anim.live2d import setup
+
+    monkeypatch.setattr(sys, "executable", f"/somewhere/{name}")
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    assert setup._can_build() is python
