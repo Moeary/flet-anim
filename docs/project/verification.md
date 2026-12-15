@@ -4,10 +4,11 @@
 
 2026-12-16，Apple M5，macOS 26.6，分支 `window-visibility`。本机只做离屏和 headless 浏览器检查，真实窗口由 CI 检查。
 
-- [CI](https://github.com/Moeary/flet-anim/actions/runs/49599291350) 在 `ae743ac` 上三平台通过，macOS 复跑一次也通过。此前的 `3da8615` 上 macOS 连续五轮通过。
+- CI 在 [`ae743ac`](https://github.com/Moeary/flet-anim/actions/runs/49599291350) 和 [`147d9f5`](https://github.com/Moeary/flet-anim/actions/runs/49612262640) 上三平台通过，各复跑一次也通过。此前的 `3da8615` 上 macOS 连续五轮通过。
 - 下一节提到的桌宠窗口失败，查到两处原因并已修复：标题栏隐藏得太晚，窗口高度少 32 点；重试时发送相同的值，被客户端忽略。macOS 客户端曾在启动后自行以状态 0 退出，修改显示顺序后没有再出现，原因仍是推断。
 - pytest 在 Python 3.11 至 3.14 上各 497 项通过、19 项跳过。
 - Spine、Live2D（Haru）、GIF 和 Lottie 同时离屏连播 8 分钟，共渲染约 530 万帧。热身后各自的内存增长不超过 2 MB，没有命令报错。
+- 动态网页在 headless Chromium 中接待 30 次访问，每页同时播放 Spine、GIF 和 Lottie，访客随机刷新和突然离开。每轮结束后没有残留的渲染进程，服务器内存稳定在 108 MB，没有报错。
 - 在隔离环境中用 Flet 1.2.0.dev1 试跑：pytest 除缺少本机 Live2D 桥接的一项外全部通过，包含五个 Spine 版本，浏览器离页恢复的 8 个场景通过。没有用 1.2 的桌面客户端打开过窗口，也没有在 1.2 上运行 Live2D。
 - 官方 SDK 压缩包、Windows 睡眠唤醒，以及 Windows 和 Linux 上的 Live2D 仍未验证。
 
