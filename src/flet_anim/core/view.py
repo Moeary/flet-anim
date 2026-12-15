@@ -31,6 +31,7 @@ from .session import (
 )
 
 log = logging.getLogger(__name__)
+_BACKDROP = "#101820"
 
 # A renderer that ran for this long and then fails is replaced once per interval.
 _STABLE = 10.0
@@ -262,6 +263,8 @@ class AnimationView(ft.Container):
             ready_timeout=None,
             ack_timeout=None,
         )
+        # What a failure notice has replaced.
+        self._behind_notice: ft.Control | None = None
         # The Flet desktop client doesn't build the gesture child if there
         # are no listeners. A passive player needs only the RawImage.
         child: ft.Control = self._image
@@ -276,7 +279,7 @@ class AnimationView(ft.Container):
                 drag_interval=15,
             )
         if not transparent:
-            layout.setdefault("bgcolor", "#101820")
+            layout.setdefault("bgcolor", _BACKDROP)
         super().__init__(content=child, width=width, height=height, **layout)
 
     @property
@@ -614,6 +617,8 @@ class AnimationView(ft.Container):
             self._tracking = tracking
         if taps is not None:
             self._tap_rules = taps
+        if self._behind_notice is not None:
+            return  # Applied when the picture returns.
         watch_tap = self._tap_rules or self._on_hit is not None or bool(self._listeners.get("hit"))
         active = watch_tap or self._tracking
         if not active and not self._mounted:
@@ -737,7 +742,26 @@ class AnimationView(ft.Container):
         self._release_view()
         super().will_unmount()
 
+    def _show_notice(self) -> None:
+        """Say why the player stays empty when the application does not handle errors."""
+        if not self._mounted or self._behind_notice is not None or self._handles_errors:
+            return
+        # Messages may contain paths of the server. Its log has the details.
+        text = "This animation is unavailable." if self._remote else str(self._error)
+        self._behind_notice = self.content
+        color = ft.Colors.RED_200 if self.bgcolor == _BACKDROP else ft.Colors.ERROR
+        self.content = ft.Text(text, size=12, color=color)
+        self.update()
+
+    def _hide_notice(self) -> bool:
+        if self._behind_notice is None:
+            return False
+        self.content, self._behind_notice = self._behind_notice, None
+        self._pointers()
+        return True
+
     def _release_view(self) -> None:
+        self._hide_notice()
         self._web_connection = None
         self._stop()
         for command in self._take_commands():
@@ -796,6 +820,10 @@ class AnimationView(ft.Container):
         self._suspended = self._remote and self.page.session.connection is None
         if self._suspended:
             return
+        if self._hide_notice():
+            # The client discarded the picture along with its channel.
+            self._renew_image()
+            self.update()
         self._generation += 1
         self._reset_clock = True
         self._count = 0
@@ -839,9 +867,13 @@ class AnimationView(ft.Container):
         elif kind == "hit":
             await _emit(self._on_hit, self, data, "hit")
 
+    @property
+    def _handles_errors(self) -> bool:
+        return self._on_error is not None or bool(self._listeners.get("error"))
+
     async def _report(self, message):
         self._error = message
-        if self._on_error is None and not self._listeners.get("error"):
+        if not self._handles_errors:
             log.error("%s: %s", type(self).__name__, message)
         else:
             await _emit(self._on_error, self, message, "error")
@@ -1061,6 +1093,8 @@ class AnimationView(ft.Container):
                     except (OSError, RuntimeError, TimeoutError):
                         pass
                 await self._report(str(exc) or type(exc).__name__)
+                if generation == self._generation:
+                    self._show_notice()
             elif not self.mounted:
                 # A session's __aexit__ can fail after _stop changed generation.
                 # A replacement must never inherit its predecessor's error.

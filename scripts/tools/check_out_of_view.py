@@ -17,7 +17,7 @@ from playwright.async_api import async_playwright
 import flet_anim as anim
 
 AWAY = 12
-SCENES = ("scroll", "late", "parent", "player", "view", "tabs", "return", "reconnect")
+SCENES = ("scroll", "late", "parent", "player", "view", "tabs", "return", "failed", "reconnect")
 results: dict[str, str] = {}
 disconnected, released = asyncio.Event(), asyncio.Event()
 
@@ -52,6 +52,19 @@ async def changed(page, name):
         await ready.wait()
         await player.flush()
     assert player.snapshot().tobytes() == partial_view, "The changes were lost"
+
+
+async def failed(page, name):
+    """The notice of a failed player gives way to the picture after a reload."""
+    sample = anim.sample("gif")
+    player = anim.Gif(sample.with_name("missing.gif"), width=200, height=200)
+    page.add(player)
+    async with asyncio.timeout(25):
+        while not isinstance(player.content, ft.Text):
+            await asyncio.sleep(0.05)
+    await asyncio.sleep(1)
+    player.reload(sample)
+    await frames(player, 10)
 
 
 async def frames(player, count):
@@ -126,7 +139,8 @@ async def main(page: ft.Page):
     if name not in SCENES:
         return
     try:
-        await (changed if name in ("return", "reconnect") else scene)(page, name)
+        checks = {"return": changed, "reconnect": changed, "failed": failed}
+        await checks.get(name, scene)(page, name)
         results[name] = ""
     except Exception as exc:
         results[name] = f"{type(exc).__name__}: {exc}"

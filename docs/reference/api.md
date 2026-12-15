@@ -67,7 +67,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | `loop` | True，Live2D 默认 False | 显式动作或帧序列循环。单次播放的 Spine 和帧序列到末尾自动暂停 |
 | `on_ready` | None | 首帧经客户端确认后触发，数据是模型信息 |
 | `on_hit` | None | 点击结果，坐标为物理像素，左上角是原点 |
-| `on_error` | None | 加载或控制指令错误说明。指令出错不会中断播放 |
+| `on_error` | None | 加载或控制指令错误说明。指令出错不会中断播放。未设置时错误写入日志，加载失败或播放终止的原因还会显示在播放器的位置上，网页访客只看到一句通用说明 |
 | `on_loop` | None | 有限时间轴一次更新跨过循环时调用一次。状态中的 `loops_crossed` 是本帧跨过的次数。Live2D 只统计 SDK 报告结束并由本库重播的动作 |
 | `on_complete` | None | 非循环的有限时间轴播放结束，返回当帧状态。Live2D 使用动作回调 |
 
