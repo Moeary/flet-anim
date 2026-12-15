@@ -50,7 +50,7 @@ if __name__ == "__main__":
     anim.run_desktop(main)
 ```
 
-`anim.Player` 会按文件内容选择播放器。请保留 `if __name__ == "__main__":`，Live2D 和 Spine 的渲染进程依赖它。
+`anim.Player` 会按文件内容选择播放器。Live2D 和 Spine 在独立进程里渲染，这些进程不会重新执行你的脚本，所以直接写 `ft.run(main)` 也可以。
 
 ## 3. 加载 Live2D 或 Spine 模型
 

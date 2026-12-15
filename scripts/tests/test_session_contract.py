@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 import flet_anim as anim
-from flet_anim.core.session import describe_load
+from flet_anim.core.session import describe_load, wait_awake
 
 
 @pytest.mark.parametrize("kind", ["gif", "spine", "lottie"])
@@ -183,3 +183,28 @@ async def test_renderer_exit_names_the_model_and_the_next_step():
         os.kill(session.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         with pytest.raises(anim.RenderError, match=r"while playing lumi.json \(.*reload\(\)"):
             await session.frame(0.1)
+
+
+async def test_system_sleep_does_not_expire_a_pending_answer(monkeypatch):
+    """The Windows clock includes suspended time. The answer follows the wakeup."""
+    loop = asyncio.get_running_loop()
+    clock, asleep = loop.time, 0.0
+    monkeypatch.setattr(loop, "time", lambda: clock() + asleep)
+    answer = loop.create_future()
+    waiting = asyncio.create_task(wait_awake(answer, 30))
+    await asyncio.sleep(0.05)
+    asleep = 8 * 3600
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    answer.set_result("ready")
+    assert await waiting == "ready"
+
+    with pytest.raises(TimeoutError):
+        await wait_awake(loop.create_future(), 0.05)
+    abandoned = loop.create_future()
+    waiting = asyncio.create_task(wait_awake(abandoned, 30))
+    await asyncio.sleep(0)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert abandoned.cancelled()

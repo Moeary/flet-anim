@@ -13,7 +13,7 @@ from typing import Any
 
 import flet as ft
 
-from ..core.session import Frame, finish_cleanup
+from ..core.session import Frame, finish_cleanup, wait_awake
 from ..core.view import _FrameImage
 from ._window import Notify, PetMode, PetSettings, Point
 
@@ -60,7 +60,7 @@ class FletWindow:
         self._presentation = asyncio.Lock()
         self._wait: asyncio.Task | None = None
         self._ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._image = _FrameImage(fit=ft.BoxFit.CONTAIN, ready_timeout=20)
+        self._image = _FrameImage(fit=ft.BoxFit.CONTAIN, ready_timeout=20, ack_timeout=None)
         self._container = ft.Container(self._image)
         self._options = PetSettings()
         self._shown = False
@@ -317,7 +317,13 @@ class FletWindow:
         page = self._page
         if page is None:
             raise RuntimeError("Flet desktop window is not open")
-        await self._image.render_rgba(frame.width, frame.height, frame.pixels, premultiplied=True)
+        upload = self._image.render_rgba(
+            frame.width, frame.height, frame.pixels, premultiplied=True
+        )
+        try:
+            await wait_awake(asyncio.ensure_future(upload), 30)
+        except TimeoutError:
+            raise TimeoutError("The companion window did not display a frame in time") from None
         if self._x11:
             self._last = frame
             await self._mask()

@@ -9,7 +9,7 @@ import signal
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias
+from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, TypeVar
 
 from PIL import Image
 
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         from multiprocessing.connection import Connection as _Connection
 
 Command: TypeAlias = tuple[Any, ...] | list[Any]
+Result = TypeVar("Result")
 
 
 class RenderError(RuntimeError):
@@ -120,6 +121,26 @@ class Session(Protocol):
     async def close(self) -> None: ...
 
 
+async def wait_awake(future: asyncio.Future[Result], timeout: float) -> Result:
+    """Wait for a result without counting the time that the computer sleeps.
+
+    The clock of Windows continues through a suspend. One long timer would expire on
+    wakeup, before the pending answer can arrive. A short step loses a second at most.
+    """
+    remaining = timeout
+    try:
+        while True:
+            step = min(1.0, remaining)
+            done, _ = await asyncio.wait({future}, timeout=step)
+            if done:
+                return future.result()
+            remaining -= step
+            if remaining <= 0:
+                raise TimeoutError
+    finally:
+        future.cancel()
+
+
 async def finish_cleanup(future: asyncio.Future[None]) -> None:
     """Do not let cancellation release the view lifecycle lock before cleanup."""
     cancellation = None
@@ -169,6 +190,7 @@ class RenderSession:
         import multiprocessing as mp
         from multiprocessing.shared_memory import SharedMemory
 
+        from ._spawn import start
         from ._worker import serve
 
         if extra == "live2d":
@@ -195,7 +217,7 @@ class RenderSession:
                     ),
                     daemon=True,
                 )
-                proc.start()
+                start(proc)
                 self._process = proc
             self.info = (await self._request(None))["info"]
             return self
@@ -211,13 +233,16 @@ class RenderSession:
         def exchange():
             if request is not None:
                 conn.send_bytes(request)
-            if not conn.poll(self.timeout):
-                raise RenderError(f"Renderer timed out after {self.timeout:g}s")
+            remaining = self.timeout
+            while not conn.poll(min(1.0, remaining)):
+                remaining -= 1
+                if remaining <= 0:
+                    raise RenderError(f"Renderer timed out after {self.timeout:g}s")
             return json.loads(conn.recv_bytes())
 
         try:
-            async with asyncio.timeout(self.timeout + 1):
-                reply = await asyncio.to_thread(exchange)
+            call = asyncio.get_running_loop().run_in_executor(None, exchange)
+            reply = await wait_awake(call, self.timeout + 1)
         except TimeoutError as exc:
             raise RenderError(f"Renderer timed out after {self.timeout:g}s") from exc
         except (OSError, EOFError, json.JSONDecodeError) as exc:

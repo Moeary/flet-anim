@@ -19,6 +19,7 @@ from .session import (
     finish_cleanup,
     frame_size,
     validate_frame,
+    wait_awake,
 )
 from .view import AnimationView
 
@@ -164,8 +165,8 @@ class RasterSession:
                 return fn(*args)
             if self._executor is None:
                 raise RenderError("No open renderer")
-            async with asyncio.timeout(self.timeout):
-                return await asyncio.get_running_loop().run_in_executor(self._executor, fn, *args)
+            call = asyncio.get_running_loop().run_in_executor(self._executor, fn, *args)
+            return await wait_awake(call, self.timeout)
         except TimeoutError as exc:
             raise RenderError("Software renderer timed out") from exc
         except Exception as exc:
