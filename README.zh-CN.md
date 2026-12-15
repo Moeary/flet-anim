@@ -141,7 +141,7 @@ if __name__ == "__main__":
 
 ## Live2D、Lottie 和 Rive
 
-- `[live2d]` 支持动作、表情、视线跟随、口型、命名区域及参数覆盖，适用于 Cubism 3 至 5 的模型，不支持 Cubism 2 的 `.moc`。渲染由本库自己的桥接库完成，底层是官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)。这是需要单独启用的扩展，运行 `python -m flet_anim build-live2d`，由你本人阅读并接受 Live2D 的协议后才会下载和编译。桌面应用可用 `await anim.setup_live2d(page, language="zh")` 在弹窗中完成。用 `python -m flet_anim doctor --backend live2d --strict` 检查，加载授权模型用 `python -m flet_anim inspect "/路径/角色.model3.json"`。
+- `[live2d]` 支持动作、表情、视线跟随、口型、命名区域及参数覆盖，适用于 Cubism 3 至 5 的模型，不支持 Cubism 2 的 `.moc`。渲染由本库自己的桥接库完成，底层是官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)。这是需要单独启用的扩展，先用浏览器下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/)，再运行 `python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"`，由你本人阅读并接受 Live2D 的协议后才会编译。桌面应用可用 `await anim.setup_live2d(page, language="zh")` 在弹窗中完成。用 `python -m flet_anim doctor --backend live2d --strict` 检查，加载授权模型用 `python -m flet_anim inspect "/路径/角色.model3.json"`。
 - `[lottie]` 支持 Lottie JSON、TGS 和 dotLottie。
 - `[rive]` 安装官方 `flet-rive==1.1.4`，其依赖固定为 `flet==1.1.4`。Linux 的 Rive 需要 Ubuntu 24.04 x86-64 完整客户端。Rive 画面由 Flutter 渲染。
 - `[all]` 包含上述 Python 可选依赖。Spine 和 Live2D 的桥接库另行准备。0.3.0 的既有用户请先看[迁移与修复](docs/guide/installation.md)。

@@ -230,7 +230,14 @@ def main(argv=None):
             raise SystemExit("Live2D was not installed. The agreements were not accepted.")
     sdk = args.sdk
     if sdk is None:
-        sdk = fetch(SDK_URL, args.cache / SDK_URL.rsplit("/", 1)[1], args.offline)
+        try:
+            sdk = fetch(SDK_URL, args.cache / SDK_URL.rsplit("/", 1)[1], args.offline)
+        except OSError as exc:
+            # Live2D's server can refuse automated downloads. Leave that to a browser.
+            raise SystemExit(
+                f"Could not get the Cubism SDK automatically: {exc}\n"
+                f"Download it in a browser from {SDK_PAGE} and pass the ZIP with --sdk"
+            ) from exc
     print("Live2D runtime installed at", build(Path(sdk), args.cache, args.offline, args.jobs))
 
 

@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from urllib.error import HTTPError
 
 import flet as ft
 import pytest
@@ -110,6 +111,15 @@ def test_terminal_consent_is_explicit_and_asked_once(home, monkeypatch, capsys, 
     assert all(url in shown for url in license.AGREEMENTS.values())
     build.main(["--sdk", "own.zip"])
     assert prompt.call_count == 1 and steps[2:] == [Path("own.zip")]
+
+
+def test_refused_download_explains_the_manual_way(home, monkeypatch):
+    license.accept()
+    refusal = HTTPError(build.SDK_URL, 403, "Forbidden", None, None)
+    monkeypatch.setattr("urllib.request.urlopen", Mock(side_effect=refusal))
+    with pytest.raises(SystemExit, match=r"403.*\n.*browser.*--sdk"):
+        build.main([])
+    assert not list(home.rglob("*.zip"))
 
 
 def test_record_is_personal_and_tied_to_the_current_agreements(home, monkeypatch):

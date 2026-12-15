@@ -70,16 +70,20 @@ python -m flet_anim doctor --backend spine --backend live2d --strict
 Live2D 是需要单独启用的扩展。两份协议由 Live2D 直接与使用者订立，FletAnim 不能代为接受。在你本人同意之前，本库不会下载、编译或加载任何 Live2D 文件。三个桌面系统的步骤相同，编译需要 CMake 3.20+ 和 C++17 编译器，macOS 上是 Xcode Command Line Tools。使用其他项目的 venv 时，在那个 venv 中运行。
 
 ```bash
-python -m flet_anim build-live2d
+python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
 python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/character.model3.json"
 ```
 
-命令先显示两份协议的链接，输入 `agree` 表示接受，之后从 Live2D 官网下载 SDK 并编译。已经自行下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本时，用 `--sdk "/path/to/CubismSdkForNative-5-r.5.zip"` 指定。
+先用浏览器从官网下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本。命令会显示两份协议的链接，输入 `agree` 表示接受，之后用这份 SDK 编译。省略 `--sdk` 时会尝试从官网自动下载，但官网可能拒绝自动下载（HTTP 403），届时请按提示改用浏览器。
 
-桌面应用也可以在窗口中完成同样的步骤。弹窗列出协议，勾选并点击接受后才会继续。用户拒绝或安装失败时返回 `False`，已经就绪时直接返回 `True`。
+桌面应用也可以在窗口中完成同样的步骤，SDK 的位置用 `sdk=` 传入。弹窗列出协议，勾选并点击接受后才会继续。用户拒绝或安装失败时返回 `False`，已经就绪时直接返回 `True`。
 
 ```python
+import flet as ft
+import flet_anim as anim
+
+
 async def main(page: ft.Page):
     if await anim.setup_live2d(page, language="zh"):
         page.add(anim.Live2D("character.model3.json", width=400, height=600))

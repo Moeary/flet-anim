@@ -150,10 +150,10 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 
 ## Live2D and platform checks
 
-FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). It is an opt-in extension: Live2D licenses its software to each user directly, so nothing of it is downloaded, built or loaded before you read and accept its agreements. Build the bridge once per environment with CMake 3.20+ and a C++17 compiler. The command asks for your consent, then downloads the official SDK. Pass `--sdk PATH` to use your own [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer.
+FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). It is an opt-in extension: Live2D licenses its software to each user directly, so nothing of it is downloaded, built or loaded before you read and accept its agreements. Build the bridge once per environment with CMake 3.20+ and a C++17 compiler. Download the [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer in a browser. The command asks for your consent, then builds with that SDK.
 
 ```sh
-python -m flet_anim build-live2d
+python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
 python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/model.model3.json"
 ```

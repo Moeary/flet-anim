@@ -10,6 +10,7 @@ import flet as ft
 
 from ..capabilities import missing_dependencies
 from . import license as terms
+from .build import SDK_PAGE
 from .runtime import runtime_installed
 
 _TEXT = {
@@ -25,6 +26,7 @@ _TEXT = {
         "build": "Downloading the official SDK and compiling. This can take several minutes.",
         "local": "Compiling the bridge with your SDK. This can take several minutes.",
         "failed": "Live2D could not be installed",
+        "sdk": "Get the Cubism SDK for Native",
         "packaged": "The Live2D runtime is missing from this application. Contact its developer.",
     },
     "zh": {
@@ -38,6 +40,7 @@ _TEXT = {
         "build": "正在下载官方 SDK 并编译，可能需要几分钟。",
         "local": "正在用你的 SDK 编译桥接库，可能需要几分钟。",
         "failed": "Live2D 安装失败",
+        "sdk": "下载 Cubism SDK for Native",
         "packaged": "此应用缺少 Live2D 运行时，请联系应用开发者。",
     },
 }
@@ -109,8 +112,10 @@ class _Setup:
         self.dialog.actions = [self.decline, self.accept]
         return await self._wait()
 
-    async def fail(self, message: str) -> None:
+    async def fail(self, message: str, *, link: bool = False) -> None:
         self.body.controls = [ft.Text(message, selectable=True, size=12)]
+        if link:
+            self.body.controls.append(ft.TextButton(self.text["sdk"], url=SDK_PAGE))
         self.dialog.title = ft.Text(self.text["failed"])
         self.decline.content = self.text["close"]
         self.dialog.actions = [self.decline]
@@ -128,7 +133,7 @@ class _Setup:
         if error is None and not runtime_installed():
             error = "build-live2d finished without installing the runtime"
         if error is not None:
-            await self.fail(error)
+            await self.fail(error, link=not sdk)
             return False
         return True
 

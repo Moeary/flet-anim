@@ -4,7 +4,7 @@
 
 - License FletAnim's own code, documentation and original samples under Apache-2.0.
 - Example downloads now work without signing in to GitHub.
-- Render Live2D through FletAnim's own bridge to the official Cubism Native Framework instead of live2d-py. Run `build-live2d` once to install it. Models start faster, old parameter names such as PARAM_ANGLE_X follow gaze and breathing, and live poses report draw order and visibility.
+- Render Live2D through FletAnim's own bridge to the official Cubism Native Framework instead of live2d-py. Run `build-live2d --sdk PATH` once with a Cubism SDK for Native 5-r.5 or newer. Models start faster, old parameter names such as PARAM_ANGLE_X follow gaze and breathing, and live poses report draw order and visibility.
 - Make Live2D an opt-in extension. Each user reads and accepts the Live2D agreements in the terminal or in the `setup_live2d()` dialog. Nothing of Live2D is downloaded, built or loaded before that.
 - Remove support for Cubism 2 (`.moc`) models and the `FLET_ANIM_LIVE2D_STOCK` variable.
 - Add a screen color to `set_part_color()` and `set_layer_color()`.
@@ -17,6 +17,7 @@
 - Show a Spine model's most complete skin when its default skin is empty, and frame it by its first pose when the setup pose is far away.
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
+- Wait for a covered or slow window to paint a new player instead of failing with an empty TimeoutError.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.
 - List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
 - Keep JSON action enumeration independent of graphics drivers, textures and motion files. Inspect binary Spine skeletons through the matching native bridge.

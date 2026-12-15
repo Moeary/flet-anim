@@ -58,7 +58,7 @@ if __name__ == "__main__":
 
 ```bash
 python -m flet_anim build-spine 4.2     # Spine，版本要与模型的导出版本一致
-python -m flet_anim build-live2d   # 只用 Live2D 时需要，会先请你阅读并接受协议
+python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"   # 只用 Live2D 时需要，会先请你接受协议
 ```
 
 再检查模型。第一条列出动作，第二条验证素材、运行时和首帧。
