@@ -138,6 +138,11 @@ class _WindowServer:
             self.release(array)
 
 
+def windows(pid: int) -> list[WindowInfo]:
+    """Every window of one process, including hidden ones."""
+    return _api().windows(pid)
+
+
 def is_onscreen(window: WindowInfo) -> bool:
     """IsOnscreen is an optional key. If absent, consult the onscreen-only list."""
     if window.onscreen is not None:

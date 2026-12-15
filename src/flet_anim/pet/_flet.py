@@ -153,18 +153,20 @@ class FletWindow:
             win.frameless = True
             win.title_bar_hidden = True
             win.title_bar_buttons_hidden = True
+            win.on_event = self._event
+            if sys.platform == "darwin":
+                # The client applies the size before the title bar of the same
+                # update, and AppKit then takes the height of that bar off the
+                # window. Finish the style before the geometry. The other options
+                # must not come first: AppKit reports a window that cannot be
+                # resized as maximized, and Flet then ignores its size.
+                page.update()
+                await self._settle()
             win.resizable = win.maximizable = win.minimizable = False
             win.skip_task_bar = True
             win.shadow = False
             win.focused = False
             win.prevent_close = True
-            win.on_event = self._event
-            if sys.platform == "darwin":
-                # The client applies the size before the title bar of the same
-                # update, and AppKit then takes the height of that bar off the
-                # window. Finish the style before the geometry.
-                page.update()
-                await self._settle()
             # Give Flutter a correctly sized image from the first layout.
             self._set(page, self._options)
             page.add(
@@ -419,6 +421,24 @@ class FletWindow:
             settling=self._placing or settling,
         )
 
+    async def _describe_mac_windows(self) -> str:
+        """Both views of the window, for errors that cannot be reproduced at will."""
+        from ._macos import windows
+
+        win = self._page.window if self._page is not None else None
+        flet = {
+            key: getattr(win, key, None)
+            for key in ("left", "top", "width", "height", "visible", "maximized", "minimized")
+        }
+        try:
+            native = [
+                (w.number, w.x, w.y, w.width, w.height, w.alpha, w.onscreen)
+                for w in await asyncio.to_thread(windows, self._client_pid or 0)
+            ]
+        except Exception as exc:
+            return f"Flet reports {flet}. No native windows: {exc}"
+        return f"Flet reports {flet}. Native windows: {native}"
+
     async def mac_corner(self) -> Point:
         """Snapshot the outer edge of a pet automatically aligned by AppKit."""
         # Flet's automatic alignment animates on macOS, unlike explicit
@@ -452,7 +472,8 @@ class FletWindow:
                 self._window_number = info.number
                 return info.x + info.width, info.y + info.height
         raise RuntimeError(
-            f"WindowServer did not report a stable automatic corner. Last frame: {previous}"
+            f"WindowServer did not report a stable automatic corner. Last frame: {previous}. "
+            f"{await self._describe_mac_windows()}"
         )
 
     async def _confirm_mac_position(self, settings: PetSettings) -> PetSettings:
@@ -569,7 +590,7 @@ class FletWindow:
             raise RuntimeError(
                 f"WindowServer did not confirm move to {target} at {expected_size}. "
                 f"Observed (window, x, y, width, height): {observations[-8:]}. "
-                f"Client PID: {pid}, Flet bounds: {(win.left, win.top, win.width, win.height)}"
+                f"Client PID: {pid}. {await self._describe_mac_windows()}"
             )
         finally:
             self._placing = False

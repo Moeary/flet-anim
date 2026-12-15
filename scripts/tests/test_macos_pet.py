@@ -110,6 +110,8 @@ class MacClient:
         # Only properties that changed in Python are sent.
         now = {k: getattr(self.window, k, None) for k in ("left", "top", "width", "height")}
         now["bar"] = getattr(self.window, "title_bar_hidden", False)
+        now["fixed"] = getattr(self.window, "resizable", True) is False
+        now["maximized"] = getattr(self.window, "maximized", None)
         patch = {k: v for k, v in now.items() if self.known.get(k) != v}
         self.known.update(patch)
         self.control.update(patch)
@@ -128,6 +130,8 @@ class MacClient:
         def changed(*keys):
             new = {k: self.control.get(k) for k in keys}
             if None in new.values() or all(self.applied.get(k) == v for k, v in new.items()):
+                return None
+            if "bar" not in new and self.control.get("maximized"):
                 return None
             self.applied.update(new)
             return list(new.values())
@@ -148,7 +152,8 @@ class MacClient:
     async def report(self):
         """A new layout updates the control, but not the values applied last."""
         await asyncio.sleep(0.03)
-        values = dict(zip(("left", "top", "width", "height"), self.frame, strict=True))
+        values: dict = dict(zip(("left", "top", "width", "height"), self.frame, strict=True))
+        values["maximized"] = self.control.get("fixed", False)
         self.control.update(values)
         self.known.update(values)
         vars(self.window).update(values)
@@ -184,6 +189,29 @@ async def test_title_bar_height_is_not_taken_off_the_window(monkeypatch):
         await asyncio.gather(*mac.tasks)
         assert mac.control["height"] == 192 and mac.control["top"] == 170
     surface._notify.assert_not_called()
+
+
+async def test_automatic_corner_keeps_the_requested_size(monkeypatch):
+    """A window that cannot be resized counts as maximized, which blocks its size."""
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((192, 192), Mock())
+    surface._options = anim.PetSettings()
+    mac = MacClient(surface)
+    monkeypatch.setattr(surface, "_keep_shown", AsyncMock())
+    await asyncio.wait_for(surface._connected(SimpleNamespace(page=mac.page)), 5)
+    await surface._ready
+    await asyncio.gather(*mac.tasks)
+    assert mac.frame[2:] == [192, 192] and mac.control["fixed"]
+
+
+async def test_unconfirmed_windows_are_described(monkeypatch):
+    surface, _, _, _, _ = await client(monkeypatch)
+    api = SimpleNamespace(windows=lambda pid: [replace(native(), width=800)] * 2)
+    monkeypatch.setattr(_macos, "_api", lambda: api)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    surface._window_number = None
+    with pytest.raises(RuntimeError, match=r"corner.*'width': 192.*Native windows: \[\(1001, 64"):
+        await surface.mac_corner()
 
 
 @pytest.mark.parametrize("move", [False, True])
