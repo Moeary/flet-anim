@@ -193,8 +193,8 @@
       "b60b834baa06ef48085298a14b4fd1120f1ee74316680901bbff0f1ea14659fd"
     ],
     "static_web.py": [
-      4585,
-      "48cdc6eeb9dee84cf77baacee5666458c4264ef39c129e8a3076759a2b452ab4"
+      4591,
+      "f5232d8936a55f4298c12c75c5e73fae1ea0727e3b1aabf5324118d2e712c967"
     ],
     "studio.py": [
       28827,
@@ -205,5 +205,5 @@
       "0f95c41d50ab7cf59d025c30da912d2f95a24a340134d08eec63ed0ce784db92"
     ]
   },
-  "revision": "11cffe9ad1b62a2e45f6d1d7c4537644f3e3a444"
+  "revision": "e9450b62eaa8cec7ec11f371af7649a916ad8f4c"
 }
