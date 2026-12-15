@@ -13,6 +13,7 @@ import flet as ft
 
 from .actions import Action, ActionRef, Motion
 from .core import AnimationEvent, AnimationView, EventName
+from .core._names import unknown
 from .core._standalone import Standalone
 from .core.raster import RasterView
 from .dragonbones import DragonBones
@@ -117,7 +118,7 @@ class _Picker(Standalone, ft.Dropdown):
         for key, item in self._items.items():
             if item == value:
                 return key
-        raise ValueError(f"Unknown selection: {value!r}")
+        raise unknown("selection", value, (key for key, v in self._items.items() if v is not None))
 
     def refresh(self) -> None:
         raise NotImplementedError
@@ -179,7 +180,7 @@ class MotionPlayer(_Picker):
             try:
                 return actor.actions[motion].motion
             except KeyError as exc:
-                raise ValueError(f"Unknown motion: {motion!r}") from exc
+                raise unknown("motion", motion, actor._info.get("motions", {})) from exc
         return motion
 
     def select(self, motion: ActionRef | None, *, loop: bool = True) -> None:
