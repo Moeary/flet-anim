@@ -45,6 +45,8 @@
 - Lottie: open archives of the official dotLottie tool that contain images.
 - Lottie: draw files correctly whatever the order of their fields. Layers without the optional `ddd` field did not turn, and some files crashed the renderer.
 - Lottie: log a warning and list in `info["unsupported"]` what the renderer leaves out, such as text, expressions, effects and blend modes.
+- Sprite sheets: read sheets that a packing tool split into several pages, in the PixiJS and Phaser formats. Only the first page used to play.
+- Say what to export when a source is an editor project, such as `.spine`, `.cmo3` or `.psd`, and name the file and frame when a damaged frame is due during playback.
 - Aseprite: draw tilemap layers, including flipped tiles, and support all 18 blend modes. Soft light now has the formula of the editor.
 - Report a DragonBones mesh with incomplete weights at once. On Python 3.11 the player used to wait until its timeout.
 - Allow PyOpenGL 4.

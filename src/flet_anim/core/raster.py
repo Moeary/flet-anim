@@ -171,6 +171,8 @@ class RasterSession:
             return await wait_awake(call, self.timeout)
         except TimeoutError as exc:
             raise RenderError("Software renderer timed out") from exc
+        except RenderError:
+            raise
         except Exception as exc:
             if self._source is None:
                 raise RenderError(describe_load(exc, self.options.get("src", "the model"))) from exc
@@ -233,7 +235,13 @@ class RasterSession:
             state = {"frame": cache_key[1], "animation": cache_key[0]}
         else:
             source.loop = self.loop
-            original, state = source.pose(self._clock)
+            try:
+                original, state = source.pose(self._clock)
+            except Exception as exc:
+                # Some damage shows only when its frame is due.
+                action = f"draw frame {cache_key[1]} of" if cache_key else "draw"
+                src = self.options.get("src", "the model")
+                raise RenderError(describe_load(exc, src, action)) from exc
             result = _place(
                 original, self.width, self.height, self._view, self.filter, self.mirrored
             )

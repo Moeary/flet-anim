@@ -148,3 +148,76 @@ async def test_a_damaged_frame_does_not_enlarge_the_canvas(grid):
 def test_pet_layouts_reject_numbers_without_a_limit(grid):
     with pytest.raises(ValueError, match="Invalid sheet option: speed"):
         _load_options(grid.parent, "sheet", {"speed": 10**400})
+
+
+def split_sheet(folder, style):
+    """Frames walk_1 to walk_3 on two pages, in an order only their names tell."""
+    records = []
+    for page, colors_of_page in enumerate((("blue", "red"), ("lime",))):
+        texture = Image.new("RGB", (16, 8))
+        found = {}
+        for place, color in enumerate(colors_of_page):
+            texture.paste(Image.new("RGB", (8, 8), color), (place * 8, 0))
+            name = f"walk_{COLORS.index(color) + 9}.png"
+            found[name] = {"frame": {"x": place * 8, "y": 0, "w": 8, "h": 8}}
+        texture.save(folder / f"page-{page}.png")
+        records.append(found)
+    if style == "phaser":
+        pages = [
+            {"image": f"page-{n}.png", "frames": [{"filename": k, **v} for k, v in found.items()]}
+            for n, found in enumerate(records)
+        ]
+        (folder / "page-0.json").write_text(json.dumps({"textures": pages}))
+    else:
+        for n, found in enumerate(records):
+            meta = {"image": f"page-{n}.png", "related_multi_packs": [f"page-{1 - n}.json"]}
+            names = {"back": ["walk_11.png", "walk_10.png"]}
+            document = {"frames": found, "meta": meta, "animations": names if n == 0 else {}}
+            (folder / f"page-{n}.json").write_text(json.dumps(document))
+    return folder / "page-0.json"
+
+
+@pytest.mark.parametrize("style", ["phaser", "pixi"])
+async def test_sheets_with_several_pages(tmp_path, style):
+    path = split_sheet(tmp_path, style)
+    assert anim.detect(path) == "sheet"
+    view = anim.SpriteSheet(path, frame_rate=12, width=8, height=8)
+    assert await colors(view, 3) == list(COLORS)
+    # Every page belongs to the player, so an export must not replace it.
+    with pytest.raises(FileExistsError, match="source file"):
+        await view.export(tmp_path / "page-1.png", duration=0.1, overwrite=True)
+    with pytest.raises(anim.RenderError, match="has several pages"):
+        await colors(anim.SpriteSheet(tmp_path / "page-0.png", metadata=path), 1)
+
+
+async def test_pages_share_animations_and_must_exist(tmp_path):
+    path = split_sheet(tmp_path, "pixi")
+    view = anim.SpriteSheet(path, tag="back", frame_rate=12, width=8, height=8)
+    assert await colors(view, 2) == ["blue", "lime"]
+    (tmp_path / "page-1.json").unlink()
+    with pytest.raises(anim.RenderError, match=r"Missing page of the sprite sheet: page-1\.json"):
+        await colors(anim.SpriteSheet(path), 1)
+
+
+async def test_exports_end_when_pages_name_each_other(tmp_path):
+    folder = tmp_path / "art"
+    folder.mkdir()
+    path = split_sheet(folder, "pixi")
+    for n in (0, 1):
+        page = folder / f"page-{n}.json"
+        page.write_text(page.read_text().replace(f"page-{1 - n}.json", f"../art/page-{1 - n}.json"))
+    target = tmp_path / "out.webp"
+    target.write_bytes(b"old")
+    await anim.SpriteSheet(path, width=8, height=8).export(target, duration=0.1, overwrite=True)
+    assert target.read_bytes() != b"old"
+
+
+async def test_a_damaged_frame_is_named(grid):
+    good = {"frame": {"x": 0, "y": 0, "w": 8, "h": 8}}
+    bad = {"frame": {"x": None, "y": 0, "w": 8, "h": 8}}
+    path = grid.with_suffix(".json")
+    path.write_text(json.dumps({"frames": [good, bad], "meta": {"image": "grid.png"}}))
+    async with anim.SpriteSheet(path).session() as session:
+        await session.frame()
+        with pytest.raises(anim.RenderError, match=r"Could not draw frame 1 of grid\.json\. .*dam"):
+            await session.frame(0.1)

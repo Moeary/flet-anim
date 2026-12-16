@@ -13,9 +13,9 @@ from .core.raster import RasterView, Timeline, rate, tag_frames
 IMAGE_TYPES = {".png", ".apng", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tga", ".tiff", ".tif"}
 
 
-def _natural(path):
+def _natural(name):
     return tuple(
-        (1, int(p)) if p.isdigit() else (0, p.casefold()) for p in re.split(r"([0-9]+)", path.name)
+        (1, int(p)) if p.isdigit() else (0, p.casefold()) for p in re.split(r"([0-9]+)", name)
     )
 
 
@@ -100,7 +100,7 @@ class DirectorySource(Timeline):
                     for p in folder.glob(pattern)
                     if p.is_file() and p.suffix.lower() in IMAGE_TYPES
                 ),
-                key=_natural,
+                key=lambda p: _natural(p.name),
             )
         else:
             self.paths = [Path(p) for p in files]
@@ -136,6 +136,47 @@ def _sequences(named):
     return result
 
 
+def _read_sheet(path):
+    doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(doc, dict):
+        raise ValueError(f"Expected a sprite sheet description: {path.name}")
+    return doc
+
+
+def _frames(doc):
+    """Names and records of one page, from an object by name or a list."""
+    records = doc.get("frames", [])
+    if isinstance(records, dict):
+        return list(records.items())
+    return [(record.get("filename"), record) for record in records]
+
+
+def _pages(path, doc, image):
+    """The textures of a sheet with their frames. Packing tools split large sheets."""
+    if textures := doc.get("textures"):  # Phaser keeps all pages in one file.
+        pages = [(path, page.get("image"), _frames(page)) for page in textures]
+    else:
+        pages = [(path, doc.get("meta", {}).get("image"), _frames(doc))]
+        # PixiJS writes one file per page, and each file names the others.
+        for name in doc.get("meta", {}).get("related_multi_packs") or []:
+            other = path.parent / name
+            if not other.is_file():
+                raise ValueError(f"Missing page of the sprite sheet: {name}")
+            page = _read_sheet(other)
+            pages.append((other, page.get("meta", {}).get("image"), _frames(page)))
+    if image is not None:
+        if len(pages) > 1:
+            raise ValueError("Open the JSON file itself when a sprite sheet has several pages")
+        return [image], [(0, *frame) for frame in pages[0][2]]
+    if not all(name and isinstance(name, str) for _, name, _ in pages):
+        raise ValueError("The sprite sheet does not name its image")
+    frames = [(n, *frame) for n, (_, _, page) in enumerate(pages) for frame in page]
+    if len(pages) > 1 and all(isinstance(name, str) for _, name, _ in frames):
+        # The tools fill pages by size, so only the names tell the order.
+        frames.sort(key=lambda frame: _natural(frame[1]))
+    return [file.parent / name for file, name, _ in pages], frames
+
+
 class SheetSource(Timeline):
     def __init__(
         self, src, frame_size, frame_rate, tag, metadata, frame_count=None, animations=None
@@ -145,19 +186,14 @@ class SheetSource(Timeline):
             Path(metadata) if metadata else file if file.suffix.lower() == ".json" else None
         )
         tags = {}
+        files = [file]
         if description:
-            doc = json.loads(description.read_text(encoding="utf-8-sig"))
+            doc = _read_sheet(description)
             meta = doc.get("meta", {})
-            if file == description:
-                if not meta.get("image"):
-                    raise ValueError("The sprite sheet does not name one image. Export one page")
-                file = description.parent / meta["image"]
-            records = doc.get("frames", [])
-            if isinstance(records, dict):
-                names, self.records = list(records), list(records.values())
-            else:
-                names, self.records = [r.get("filename") for r in records], records
-            numbers = {name: index for index, name in enumerate(names)}
+            files, frames = _pages(description, doc, None if file == description else file)
+            self.records = [record for _, _, record in frames]
+            self.pages = [page for page, _, _ in frames]
+            numbers = {name: index for index, (_, name, _) in enumerate(frames)}
             for name, frames in doc.get("animations", {}).items():
                 if missing := [frame for frame in frames if frame not in numbers]:
                     raise ValueError(f"Animation {name!r} needs the missing frame {missing[0]!r}")
@@ -170,9 +206,12 @@ class SheetSource(Timeline):
                 else float(r.get("duration", 100)) / 1000
                 for r in self.records
             ]
-        with Image.open(file) as raw:
-            self.bitmap = raw.convert("RGBA")
+        self.bitmaps = []
+        for path in files:
+            with Image.open(path) as raw:
+                self.bitmaps.append(raw.convert("RGBA"))
         if not description:
+            bitmap = self.bitmaps[0]
             if (
                 not frame_size
                 or len(frame_size) != 2
@@ -180,9 +219,9 @@ class SheetSource(Timeline):
             ):
                 raise ValueError("A grid requires frame_size=(width, height)")
             w, h = frame_size
-            if self.bitmap.width % w or self.bitmap.height % h:
+            if bitmap.width % w or bitmap.height % h:
                 raise ValueError("Grid size must divide the sprite sheet exactly")
-            cells = self.bitmap.width // w * (self.bitmap.height // h)
+            cells = bitmap.width // w * (bitmap.height // h)
             if cells > 100000:
                 raise ValueError("Sprite sheet exceeds 100000 grid frames")
             count = cells if frame_count is None else frame_count
@@ -190,15 +229,16 @@ class SheetSource(Timeline):
                 raise ValueError(f"The sprite sheet has {cells} cells, not {count}")
             self.records = [
                 {"frame": {"x": x, "y": y, "w": w, "h": h}}
-                for y in range(0, self.bitmap.height, h)
-                for x in range(0, self.bitmap.width, w)
+                for y in range(0, bitmap.height, h)
+                for x in range(0, bitmap.width, w)
             ][:count]
+            self.pages = [0] * count
             durations = [1 / rate(12 if frame_rate is None else frame_rate)] * count
         elif frame_count is not None:
             raise ValueError("frame_count is for grids. The JSON file lists its own frames")
         super().__init__(durations, tags | (animations or {}), tag)
         # image() reports a frame outside the texture. Do not make room for it here.
-        limit = max(8192, *self.bitmap.size)
+        limit = max(8192, *(side for bitmap in self.bitmaps for side in bitmap.size))
         sizes = [self._size(record) for record in self.records]
         sizes = [size for size in sizes if max(size) <= limit] or [(1, 1)]
         self.size = max(w for w, _ in sizes), max(h for _, h in sizes)
@@ -212,21 +252,14 @@ class SheetSource(Timeline):
         return size
 
     def image(self, index):
-        record = self.records[index]
+        record, bitmap = self.records[index], self.bitmaps[self.pages[index]]
         x, y, w, h = _rect(record["frame"])
         if record.get("rotated"):
             # TexturePacker records unrotated w/h for clockwise-packed sprites.
             w, h = h, w
-        if (
-            x < 0
-            or y < 0
-            or w < 1
-            or h < 1
-            or x + w > self.bitmap.width
-            or y + h > self.bitmap.height
-        ):
+        if x < 0 or y < 0 or w < 1 or h < 1 or x + w > bitmap.width or y + h > bitmap.height:
             raise ValueError(f"Sprite {index} is outside its source texture")
-        part = self.bitmap.crop((x, y, x + w, y + h))
+        part = bitmap.crop((x, y, x + w, y + h))
         if record.get("rotated"):
             part = part.transpose(Image.Transpose.ROTATE_90)
         if record.get("trimmed") and "sourceSize" in record:
@@ -235,7 +268,8 @@ class SheetSource(Timeline):
         return _on(self.size, part)
 
     def close(self):
-        self.bitmap.close()
+        for bitmap in self.bitmaps:
+            bitmap.close()
 
 
 class AnimatedImage(RasterView):

@@ -46,16 +46,16 @@ def describe(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def describe_load(exc: Exception, src: str | Path) -> str:
+def describe_load(exc: Exception, src: str | Path, action: str = "load") -> str:
     """Parsers stumble over damaged files in many ways. Say which model it was."""
     name = Path(src).name
     if str(exc) and (
         type(exc) in (ValueError, RuntimeError, RenderError)
         or isinstance(exc, (OSError, ImportError))
     ):
-        return f"Could not load {name}: {exc}"
+        return f"Could not {action} {name}: {exc}"
     return (
-        f"Could not load {name}. The model or one of its files is damaged "
+        f"Could not {action} {name}. The model or one of its files is damaged "
         f"or has an unexpected structure ({type(exc).__name__}: {exc})"
     )
 

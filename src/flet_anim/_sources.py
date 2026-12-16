@@ -55,12 +55,20 @@ def is_source(file: Path, source: Path, options: dict[str, Any]) -> bool:
         with suppress(*_READ_ERRORS, NotImplementedError):
             return any(same(path) for path in source.glob(options.get("pattern") or "*"))
         return False
-    for path in dict.fromkeys(_documents(source, named)):
+    waiting = list(dict.fromkeys(path.resolve() for path in _documents(source, named)))
+    for path in waiting:
         with suppress(*_READ_ERRORS):
             if path.name.lower().endswith(_ATLAS):
                 names: Any = path.read_text(encoding="utf-8-sig").splitlines()
             elif path.suffix.lower() == ".json":
-                names = _strings(json.loads(path.read_text(encoding="utf-8-sig")))
+                names = list(_strings(json.loads(path.read_text(encoding="utf-8-sig"))))
+                # Other pages of a sprite sheet name their own images.
+                for name in names:
+                    if name.lower().endswith(".json"):
+                        with suppress(*_READ_ERRORS):
+                            page = (path.parent / name).resolve()
+                            if page not in waiting and page.is_file():
+                                waiting.append(page)
             else:
                 continue
             for name in names:

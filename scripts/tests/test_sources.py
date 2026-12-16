@@ -101,3 +101,19 @@ def test_unknown_names_come_with_suggestions(name, known, hint):
 
     message = str(unknown("animation", name, known))
     assert message.startswith(f"Unknown animation: {name}. ") and message.endswith(hint)
+
+
+@pytest.mark.parametrize(
+    ("name", "export"),
+    [
+        ("hero.spine", "JSON or binary with an atlas"),
+        ("hero.cmo3", r"\.model3\.json"),
+        ("hero_ske.dbbin", "DragonBones JSON"),
+        ("walk.plist", "JSON sprite sheet"),
+        ("Hero.PSD", "PNG frames"),
+    ],
+)
+def test_projects_of_editors_need_an_export(tmp_path, name, export):
+    (tmp_path / name).write_bytes(b"\x01\x02 project data")
+    with pytest.raises(ValueError, match=f"Export .*{export}"):
+        anim.detect(tmp_path / name)

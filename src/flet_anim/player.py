@@ -83,6 +83,13 @@ def detect(src: str | Path | list | tuple) -> str:
                 return "dragonbones"
             if doc.get("frames") and "meta" in doc:
                 return "sheet"
+            pages = doc.get("textures")
+            if (
+                isinstance(pages, list)
+                and pages
+                and all(isinstance(page, dict) and page.get("frames") for page in pages)
+            ):
+                return "sheet"
             if all(k in doc for k in ("layers", "fr", "op")):
                 return "lottie"
     elif suffix in (".skel", ".bytes") or not suffix:
@@ -97,6 +104,23 @@ def detect(src: str | Path | list | tuple) -> str:
 _MODELS = ("*.model3.json", "*_ske.json", "*.skel", "*.atlas", "*.atlas.txt")
 
 
+# Files that editors save or export, and what they can export for this library.
+_PROJECTS = {
+    ".spine": "JSON or binary with an atlas",
+    ".cmo3": "a .moc3 file with its .model3.json",
+    ".can3": "a .moc3 file with its .model3.json",
+    ".dbproj": "DragonBones JSON",
+    ".dbbin": "DragonBones JSON",
+    ".plist": "a JSON sprite sheet",
+    ".psd": "PNG frames or a GIF",
+    ".kra": "PNG frames or a GIF",
+    ".fla": "PNG frames or a JSON sprite sheet",
+    ".swf": "PNG frames or a JSON sprite sheet",
+    ".aep": "Lottie JSON",
+    ".svg": "PNG frames or Lottie JSON",
+}
+
+
 def _advice(name: str) -> str:
     if name.endswith(".moc3"):
         return "Open the .model3.json file next to it"
@@ -106,6 +130,9 @@ def _advice(name: str) -> str:
         return "Open the skeleton next to it, a .json or .skel file"
     if re.search(r"[._]tex(_\d+)?\.json$", name):
         return "Open the skeleton next to it, a _ske.json file"
+    for suffix, export in _PROJECTS.items():
+        if name.endswith(suffix):
+            return f"This is a project or export for another program. Export {export} instead"
     if name.endswith((".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v")):
         return "Videos need a video control, such as flet-video"
     return f"If it is one of these, pass kind: {', '.join(CONTROLS)}"
