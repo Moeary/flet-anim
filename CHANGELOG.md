@@ -47,6 +47,7 @@
 - Lottie: log a warning and list in `info["unsupported"]` what the renderer leaves out, such as text, expressions, effects and blend modes.
 - Sprite sheets: read sheets that a packing tool split into several pages, in the PixiJS and Phaser formats. Only the first page used to play.
 - Say what to export when a source is an editor project, such as `.spine`, `.cmo3` or `.psd`, and name the file and frame when a damaged frame is due during playback.
+- Exports limit the frame rate to what browsers show, 50 for GIF and 90 for WebP and APNG. A GIF exported at 60 fps took almost three times as long in a browser.
 - Aseprite: draw tilemap layers, including flipped tiles, and support all 18 blend modes. Soft light now has the formula of the editor.
 - Report a DragonBones mesh with incomplete weights at once. On Python 3.11 the player used to wait until its timeout.
 - Allow PyOpenGL 4.

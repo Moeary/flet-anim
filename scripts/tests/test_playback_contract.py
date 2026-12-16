@@ -85,6 +85,21 @@ async def test_export_round_trip(tmp_path, extension, repeat):
         assert total == pytest.approx(960, abs=10 if extension == "gif" else 1)
 
 
+@pytest.mark.parametrize("extension", ["gif", "apng", "webp"])
+@pytest.mark.parametrize("fps", [60, 120])
+async def test_fast_exports_keep_their_speed_in_browsers(tmp_path, extension, fps):
+    player = anim.Player(anim.sample("dragonbones"), width=32, height=32)
+    output = await player.export(tmp_path / f"fast.{extension}", duration=0.5, fps=fps)
+    times = []
+    with Image.open(output) as image:
+        for i in range(image.n_frames):
+            image.seek(i)
+            image.load()
+            times.append(image.info["duration"])
+    # Browsers show frames of 10 ms or less for 100 ms.
+    assert min(times) > 10 and sum(times) == pytest.approx(500, abs=1)
+
+
 def test_platform_tags_and_mismatched_files(tmp_path, monkeypatch):
     monkeypatch.delenv("MACOSX_DEPLOYMENT_TARGET", raising=False)
     assert native_tag("darwin", "arm64") == "macosx_14_0_arm64"

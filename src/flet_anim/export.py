@@ -118,7 +118,10 @@ async def export_animation(
     overwrite=False,
     max_bytes=256 * 1024 * 1024,
 ) -> Path:
-    """Sample a fresh timeline. Duration is in source seconds; speed affects output time."""
+    """Sample a fresh timeline. Duration is in source seconds; speed affects output time.
+
+    Faster frame rates than players show are reduced: 50 for GIF and 90 for WebP and APNG.
+    """
     output = Path(path).expanduser().resolve()
     if output.suffix.lower() not in (".gif", ".png", ".apng", ".webp"):
         raise ValueError("Use .webp, .gif, .png or .apng")
@@ -134,8 +137,6 @@ async def export_animation(
     duration = None if duration is None else _number(duration)
     if not math.isfinite(speed) or not 0 < speed <= 16 or not 1 <= fps <= 120:
         raise ValueError("Invalid frame rate or playback speed")
-    if output.suffix.lower() == ".gif" and fps > 100:
-        raise ValueError("GIF frame delays are quantized to 10 ms")
     if current:
         changes = [c for c in player._changes() if c[0] not in ("highlight", "bones")]
         if player._view_transform:
@@ -153,7 +154,9 @@ async def export_animation(
         length = seconds / speed
         if not math.isfinite(length * fps) or length * fps >= 10000.5:
             raise ValueError("Export exceeds frame or memory limit. Reduce duration, fps or size.")
-        count = max(1, round(length * fps))
+        # Browsers show frames of 10 ms or less for 100 ms. GIF counts in steps of 10 ms.
+        shortest = 0.02 if output.suffix.lower() == ".gif" else 0.011
+        count = max(1, min(round(length * fps), int(length / shortest + 1e-9)))
         if count > 10000 or len(first.pixels) * count > max_bytes:
             raise ValueError("Export exceeds frame or memory limit. Reduce duration, fps or size.")
         step = seconds / count
