@@ -954,6 +954,12 @@ class AnimationView(Standalone, ft.Container):
         self._recovered = now
         return True
 
+    def _check_info(self) -> None:
+        """Log what will not work with the file that was just loaded."""
+        if missing := self._info.get("unsupported"):
+            name = type(self).__name__
+            log.warning("%s leaves out parts of the file: %s", name, ", ".join(missing))
+
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         """Model players can schedule interactions without a separate background task."""
 
@@ -974,9 +980,7 @@ class AnimationView(Standalone, ft.Container):
                 self._active_session = session
                 self._pid = session.pid
                 self._info = session.info
-                if missing := self._info.get("unsupported"):
-                    name = type(self).__name__
-                    log.warning("%s leaves out parts of the file: %s", name, ", ".join(missing))
+                self._check_info()
                 loaded = time.monotonic()
                 if restoring:
                     # The first pose decides the framing. Keep it as it was before

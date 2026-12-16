@@ -211,6 +211,11 @@ class ModelView(AnimationView):
             self._behavior._start()
         super()._start()
 
+    def _check_info(self) -> None:
+        super()._check_info()
+        if self._behavior is not None:
+            self._behavior._check_targets()
+
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         if self._behavior is not None and not self.paused:
             self._behavior._advance(

@@ -185,7 +185,7 @@ if len(actions) > 1:
 
 Live2D 可以写 `actor.behavior.idle("Idle")`、`actor.on_tap("Head", expression="Happy", duration=1.2)` 或 `actor.on_tap("Body", motion=("TapBody", 0))`，请换成模型实际提供的名称。单独的组名代表索引 0。`actor.follow_cursor(False)` 禁用窗口内的指针跟随并把目光移回中心，不安装全局鼠标钩子。
 
-- `on_tap` 按目标名称注册，重复注册会替换原规则。多个目标同时命中时，优先采用 `priority` 较大的规则。同优先级时，Spine 先插槽后骨骼，Live2D 先点击区、再 ArtMesh、最后部件，最后才考虑 `*`。空白区域不会命中。冷却中的目标不会退回到其他规则。
+- `on_tap` 按目标名称注册，重复注册会替换原规则。多个目标同时命中时，优先采用 `priority` 较大的规则。同优先级时，Spine 先插槽后骨骼，Live2D 先点击区、再 ArtMesh、最后部件，最后才考虑 `*`。空白区域不会命中。目标名称写错时不会有反应，载入模型后日志会警告并列出相近或可用的名称。冷却中的目标不会退回到其他规则。
 - `random_motion()` 未指定动作时从当前模型可用动作中选取，排除正在播放的动作和设定的待机动作。间隔和冷却按可见播放秒数计时。暂停、隐藏或移除时都不会积累触发次数。动作队列和正在播放的一次性动作会延后随机反应。
 - `actor.behavior.remove_tap(target)`、`stop_random()`、`clear()` 可修改规则。通过 `to_dict()` 和 `configure(data)` 保存或恢复完整规则。玩家副本和桌宠布局会复制规则，保留各自独立的时钟。可以在恢复后重新指定 `actor.on_hit`。
 
