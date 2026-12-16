@@ -6,7 +6,11 @@ import os
 import sys
 from contextlib import ExitStack, closing
 from dataclasses import asdict
+from importlib.util import find_spec
 from multiprocessing.shared_memory import SharedMemory
+from pathlib import Path
+
+from .session import describe, describe_load
 
 
 def redirect_native_logs() -> None:
@@ -36,10 +40,20 @@ def _linux_graphics() -> None:
         raise RuntimeError(
             "Linux without X11 requires EGL. Unset PYOPENGL_PLATFORM or set it to egl."
         )
+    if binding != "egl" and "PYGLFW_LIBRARY" not in os.environ:
+        # glfw otherwise starts sys.executable to ask every candidate for its version.
+        # That is slow, and in an embedded Python it can be the application.
+        spec = find_spec("glfw")
+        if spec and spec.origin:
+            library = Path(spec.origin).parent / (variant or "x11") / "libglfw.so"
+            if library.is_file():
+                os.environ["PYGLFW_LIBRARY"] = str(library)
 
 
 def serve(connection, name: str, module: str, options: dict, width: int, height: int):
     redirect_native_logs()
+    src = options.get("src", "the model")
+    loading = True
 
     # The renderer protocol uses its own connection, never stdout.
     def reply(**data):
@@ -58,6 +72,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                     try:
                         raster._open()
                         reply(info=raster.info)
+                        loading = False
                         while True:
                             message = json.loads(connection.recv_bytes())
                             frame = raster._draw(message["delta"], message["commands"])
@@ -108,6 +123,7 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                 backend = importlib.import_module(module)
                 with closing(backend.Renderer(width, height, **options)) as renderer:
                     reply(info=renderer.info)
+                    loading = False
                     while True:
                         message = json.loads(connection.recv_bytes())
                         if message is None:
@@ -126,23 +142,19 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                                     reply(value=renderer.get_parameters())
                                 else:
                                     raise ValueError("Unknown model query")
-                            except (
-                                ValueError,
-                                TypeError,
-                                KeyError,
-                                IndexError,
-                                RuntimeError,
-                            ) as exc:
-                                reply(invalid=str(exc))
+                            except Exception as exc:
+                                reply(invalid=describe(exc))
                             continue
-                        events = []
-                        for command, *args in message["commands"]:
+                        events, rejected = [], []
+                        for index, (command, *args) in enumerate(message["commands"]):
                             try:
                                 event = renderer.command(command, *args)
                                 if event is not None:
                                     events.append([command, event])
-                            except (ValueError, TypeError, KeyError, IndexError) as exc:
-                                events.append(["error", str(exc)])
+                            except Exception as exc:
+                                # One rejected command does not end playback.
+                                events.append(["error", describe(exc)])
+                                rejected.append(index)
                         target.begin()
                         state = renderer.draw(message["delta"])
                         # Windows rounds an attached mapping to a page boundary.
@@ -158,11 +170,14 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                         ):
                             renderer.paint_overlay(memory.buf[: width * height * 4])
                         events.extend(state.pop("_events", ()))
+                        if rejected:
+                            state["_rejected"] = rejected
                         reply(state=state, events=events)
         except (EOFError, BrokenPipeError):
             return
         except Exception as error:
             try:
-                reply(error=f"{type(error).__name__}: {error}")
+                text = f"{type(error).__name__}: {error}"
+                reply(error=describe_load(error, src) if loading else text)
             except OSError:
                 pass

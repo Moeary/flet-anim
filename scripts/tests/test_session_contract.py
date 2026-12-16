@@ -1,12 +1,20 @@
 """Public behavior of playback sessions, cancellation, events and reloads."""
 
 import asyncio
+import json
 import multiprocessing as mp
+import os
+import signal
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from PIL import Image
 
 import flet_anim as anim
+from flet_anim.core.session import describe_load, wait_awake
 
 
 @pytest.mark.parametrize("kind", ["gif", "spine", "lottie"])
@@ -154,3 +162,148 @@ async def test_cancellation_during_exit_waits_for_teardown(monkeypatch):
         await task
     assert finished.is_set()
     await session.close()
+
+
+def test_damaged_files_are_named_instead_of_raw_parser_errors(tmp_path):
+    for error in (KeyError("skin"), IndexError("index out of range"), AttributeError("get")):
+        text = describe_load(error, tmp_path / "actor.json")
+        assert text.startswith("Could not load actor.json") and type(error).__name__ in text
+    # Messages that already explain the problem stay as they are.
+    assert (
+        describe_load(ValueError("No animation"), "a.json") == "Could not load a.json: No animation"
+    )
+    assert "missing.png" in describe_load(FileNotFoundError(2, "Not found", "missing.png"), "a")
+
+
+async def test_damaged_animation_reports_its_name(tmp_path):
+    path = tmp_path / "broken.gif"
+    path.write_bytes(anim.sample("gif").read_bytes()[:13017])
+    with pytest.raises(anim.RenderError, match="Could not load broken.gif"):
+        async with anim.Gif(path, width=16, height=16).session():
+            pass
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_renderer_exit_names_the_model_and_the_next_step():
+    async with anim.Spine(anim.sample(), width=32, height=32).session() as session:
+        await session.frame()
+        os.kill(session.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        with pytest.raises(anim.RenderError, match=r"while playing lumi.json \(.*reload\(\)"):
+            await session.frame(0.1)
+
+
+async def test_system_sleep_does_not_expire_a_pending_answer(monkeypatch):
+    """The Windows clock includes suspended time. The answer follows the wakeup."""
+    loop = asyncio.get_running_loop()
+    clock, asleep = loop.time, 0.0
+    monkeypatch.setattr(loop, "time", lambda: clock() + asleep)
+    answer = loop.create_future()
+    waiting = asyncio.create_task(wait_awake(answer, 30))
+    await asyncio.sleep(0.05)
+    asleep = 8 * 3600
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    answer.set_result("ready")
+    assert await waiting == "ready"
+
+    with pytest.raises(TimeoutError):
+        await wait_awake(loop.create_future(), 0.05)
+    abandoned = loop.create_future()
+    waiting = asyncio.create_task(wait_awake(abandoned, 30))
+    await asyncio.sleep(0)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert abandoned.cancelled()
+
+
+@pytest.mark.parametrize(
+    "command,name,content,expected",
+    [
+        ("inspect", "bad.json", b"not a model", "not valid JSON"),
+        ("inspect", "zero.gif", b"", "Could not load zero.gif"),
+        ("models", "a.json", b"{}", "Expected a folder"),
+    ],
+)
+def test_command_line_ends_tidily_on_unusable_files(
+    tmp_path, monkeypatch, capsys, command, name, content, expected
+):
+    from flet_anim.__main__ import main
+
+    path = tmp_path / name
+    path.write_bytes(content)
+    monkeypatch.setattr("sys.argv", ["flet-anim", command, str(path)])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code and expected in capsys.readouterr().err
+
+
+def test_command_line_escapes_names_the_console_cannot_show(tmp_path):
+    path = tmp_path / "rig.json"
+    skeleton = {"skeleton": {"spine": "4.2.0"}, "bones": [{"name": "\u2665 hand"}]}
+    path.write_text(json.dumps(skeleton), encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, "-m", "flet_anim", "inspect", str(path), "--tree"],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "gbk"},
+        timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    assert b"\\u2665 hand" in run.stdout
+
+
+async def test_busy_application_threads_do_not_stop_a_renderer():
+    pytest.importorskip("rlottie_python")
+    loop = asyncio.get_running_loop()
+    release = threading.Event()
+    with ThreadPoolExecutor(1) as shared:
+        loop.set_default_executor(shared)
+        async with anim.Lottie(anim.sample("lottie"), width=32, height=32).session() as session:
+            job = asyncio.create_task(asyncio.to_thread(release.wait, 30))
+            try:
+                await asyncio.sleep(0.05)
+                async with asyncio.timeout(10):
+                    await session.frame(0.1)
+                    await session.close()
+            finally:
+                release.set()
+                await job
+
+
+@pytest.mark.parametrize("failure", [ValueError("simulated"), asyncio.CancelledError()])
+async def test_failing_handlers_do_not_end_playback(caplog, failure):
+    class Output:
+        def __init__(self):
+            self.loop = asyncio.get_running_loop()
+            self.showing = asyncio.Event()
+            self.showing.set()
+
+        async def present(self, frame):
+            pass
+
+        def playback_ended(self, error):
+            pytest.fail(f"Playback ended: {error}")
+
+    async def observe(event):
+        raise failure
+
+    view = anim.Gif(anim.sample("gif"), width=16, height=16, on_ready=observe)
+    output = Output()
+    view._attach_output(output)
+    try:
+        for _ in range(3):
+            await view.flush(timeout=10)
+    finally:
+        output.playback_ended = lambda error: None
+        view._detach_output(output)
+        await view.wait_closed()
+    assert type(failure).__name__ in view.last_error
+    # The log names the line of the application.
+    assert "in observe" in caplog.text
+
+
+async def test_an_ended_iterator_does_not_leave_the_caller_waiting():
+    from flet_anim.core._threads import in_thread
+
+    with pytest.raises(RuntimeError, match="ended unexpectedly"):
+        await asyncio.wait_for(in_thread(next, iter(())), 10)

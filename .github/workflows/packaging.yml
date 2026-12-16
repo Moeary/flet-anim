@@ -1,0 +1,81 @@
+name: Packaging
+
+# Builds a real application with `flet build`. That takes long and depends on little,
+# so it runs only when the parts that matter in a packaged application change.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/packaging.yml
+      - scripts/tools/check_flet_build.py
+      - src/flet_anim/__init__.py
+      - src/flet_anim/_python.py
+      - src/flet_anim/core/_spawn.py
+      - src/flet_anim/core/_worker.py
+      - src/flet_anim/core/session.py
+      - src/flet_anim/spine/runtime.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flet-build:
+    name: flet build · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the desktop toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends binutils clang cmake lld llvm ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev libunwind-dev libasound2-dev libmpv-dev \
+            xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libegl1 dbus-x11
+      - name: Download Mesa software OpenGL for the hosted Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP mesa.7z
+          Invoke-WebRequest -Uri https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12') { throw 'Unexpected Mesa checksum' }
+          7z x $archive "-o$env:RUNNER_TEMP" opengl32.dll -y
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
+          "SOFTWARE_OPENGL=$env:RUNNER_TEMP\opengl32.dll" >> $env:GITHUB_ENV
+      - name: Build the wheels
+        shell: bash
+        env:
+          FLET_SPINE_HOME: ${{ github.workspace }}/.native
+        run: |
+          python -m pip install -e ".[spine,lottie]" "flet-cli==1.1.4" build hatchling
+          python -m flet_anim build-spine all --jobs 3
+          python scripts/tools/archive_examples.py
+          python scripts/tools/build.py --native
+      - name: Build an application and play in its window
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            export LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none GDK_BACKEND=x11
+            xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX" python scripts/tools/check_flet_build.py
+          else
+            python scripts/tools/check_flet_build.py
+          fi

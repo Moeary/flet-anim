@@ -16,6 +16,7 @@ import flet_anim as anim
 ROOT = Path(__file__).resolve().parents[2]
 if (ROOT / "examples" / "studio.py").is_file():
     sys.path.insert(0, str(ROOT / "examples"))
+from run_example import show_window  # noqa: E402
 from studio import SAMPLE, Studio  # noqa: E402
 
 success = False
@@ -228,8 +229,7 @@ async def main(page):
         shot = ft.Screenshot(content=studio.root, expand=True)
         page.add(shot)
         await asyncio.sleep(0.25)
-        page.window.visible = True
-        page.update()
+        await show_window(page)
         await exercise(studio, shot)
         success = True
         print("Desktop pets OK", flush=True)

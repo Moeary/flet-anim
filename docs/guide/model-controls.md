@@ -1,6 +1,6 @@
 # 模型控制
 
-本页介绍 `Live2D` 与 `Spine` 在播放动作之外的控制能力：事件、换装、染色、口型、骨骼、物理和时间轴。所有方法都可以在挂载前或播放中调用，命令随下一帧生效。名称写错时不会中断播放，说明会出现在 `on_error` 和 `last_error` 中。
+本页介绍 `Live2D` 与 `Spine` 在播放动作之外的控制能力：事件、换装、染色、口型、骨骼、物理和时间轴。所有方法都可以在挂载前或播放中调用，命令随下一帧生效。名称写错时不会中断播放，说明会出现在 `on_error` 和 `last_error` 中。换装、染色、参数等持续生效的设置在播放器移出页面再加回后仍然保留，`reload()` 则回到构造参数。
 
 可用名称来自 `actor.info`，也可以用 `actor.actions`、`actor.list_layers()` 等接口查询，见[模型结构](inspection.md)。
 
@@ -80,7 +80,7 @@ actor.set_layer_color("ArtMesh12", (1, 0.5, 0.5))
 actor.set_color(None)
 ```
 
-颜色接受 `#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层默认正片叠底，用 `screen=` 另加滤色，两者都为 `None` 时恢复模型原色。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
+颜色接受 `ft.Colors.RED` 等 Flet 颜色、`#RGB`、`#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列，也接受 `ft.Colors.with_opacity()` 的结果。八位写法的透明度在最后，与 Flet 的 `#AARRGGBB` 不同。`primary` 等随主题变化的颜色需换成固定颜色。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层默认正片叠底，用 `screen=` 另加滤色，两者都为 `None` 时恢复模型原色。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
 
 `actor.user_data` 返回在 Cubism Editor 中写入 ArtMesh 的备注。
 
@@ -150,7 +150,7 @@ actor.set_physics(False)
 - `set_view(zoom, x, y)` 缩放和平移。旋转可直接使用 Flet 控件自带的 `rotate` 属性。
 - `await actor.get_parameters()` 返回 Live2D 全部参数的当前值，包含动作、物理和覆盖的结果。
 
-`clone()`、`summon()` 和桌宠布局会保留皮肤组合、表情组合、随机待机、镜像、附加文件和物理开关。染色、骨骼与约束等临时编辑不会保留，需要时在新实例上重新设置。
+`clone()`、`summon()` 和桌宠布局会保留皮肤组合、表情组合、随机待机、镜像、附加文件和物理开关。染色、骨骼、约束、部件显隐和固定的参数等持续生效的修改同样保留。口型、拖动中的骨骼、注视与物理的瞬时状态不保留。导出默认使用构造参数，`export(path, current=True)` 则带上当前外观和动作。
 
 ## 更新已安装的运行时
 

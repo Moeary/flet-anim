@@ -5,13 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import signal
 import sys
+import weakref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, TypeVar
 
 from PIL import Image
 
+from .._python import remedy
 from ..capabilities import check_backend, missing_dependencies
+from ._threads import in_thread
 
 if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
@@ -23,16 +28,52 @@ if TYPE_CHECKING:
         from multiprocessing.connection import Connection as _Connection
 
 Command: TypeAlias = tuple[Any, ...] | list[Any]
+Result = TypeVar("Result")
 
 
 class RenderError(RuntimeError):
     """A model failed to load, render, or respond."""
 
 
+class RendererLost(RenderError):
+    """A renderer that had loaded its model crashed, failed or stopped responding."""
+
+
+def describe(exc: Exception) -> str:
+    """Own messages are complete. Name the type of everything else."""
+    if type(exc) in (ValueError, RuntimeError) and str(exc):
+        return str(exc)
+    return f"{type(exc).__name__}: {exc}"
+
+
+def describe_load(exc: Exception, src: str | Path, action: str = "load") -> str:
+    """Parsers stumble over damaged files in many ways. Say which model it was."""
+    name = Path(src).name
+    if str(exc) and (
+        type(exc) in (ValueError, RuntimeError, RenderError)
+        or isinstance(exc, (OSError, ImportError))
+    ):
+        return f"Could not {action} {name}: {exc}"
+    return (
+        f"Could not {action} {name}. The model or one of its files is damaged "
+        f"or has an unexpected structure ({type(exc).__name__}: {exc})"
+    )
+
+
 def frame_size(width: int, height: int) -> tuple[int, int]:
     if not all(type(x) is int and 1 <= x <= 4096 for x in (width, height)):
         raise ValueError("Width and height must be integers in the range 1..4096")
     return width, height
+
+
+def validate_command(command: Command) -> None:
+    """Commands travel to the renderer as JSON. Reject anything else by name."""
+    try:
+        json.dumps(command, allow_nan=False)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"{command[0]} accepts only finite numbers, text, booleans, lists and None: {exc}"
+        ) from exc
 
 
 def validate_frame(delta: float, commands: tuple[Command, ...]) -> None:
@@ -56,11 +97,7 @@ def validate_frame(delta: float, commands: tuple[Command, ...]) -> None:
                 raise ValueError(f"{name} requires {count} finite numbers")
             if name == "view" and not 0 < command[1] <= 100:
                 raise ValueError("Zoom must be between 0 (exclusive) and 100")
-    if commands:
-        try:
-            json.dumps(commands, allow_nan=False)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("Commands must contain finite JSON values") from exc
+        validate_command(command)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +130,26 @@ class Session(Protocol):
     async def close(self) -> None: ...
 
 
+async def wait_awake(future: asyncio.Future[Result], timeout: float) -> Result:
+    """Wait for a result without counting the time that the computer sleeps.
+
+    The clock of Windows continues through a suspend. One long timer would expire on
+    wakeup, before the pending answer can arrive. A short step loses a second at most.
+    """
+    remaining = timeout
+    try:
+        while True:
+            step = min(1.0, remaining)
+            done, _ = await asyncio.wait({future}, timeout=step)
+            if done:
+                return future.result()
+            remaining -= step
+            if remaining <= 0:
+                raise TimeoutError
+    finally:
+        future.cancel()
+
+
 async def finish_cleanup(future: asyncio.Future[None]) -> None:
     """Do not let cancellation release the view lifecycle lock before cleanup."""
     cancellation = None
@@ -122,6 +179,7 @@ class RenderSession:
         self._process: BaseProcess | None = None
         self._connection: _Connection | None = None
         self._pixels: SharedMemory | None = None
+        self._free: weakref.finalize | None = None
         self._started = False
         self._lock = asyncio.Lock()
         self._closing: asyncio.Task[None] | None = None
@@ -142,6 +200,7 @@ class RenderSession:
         import multiprocessing as mp
         from multiprocessing.shared_memory import SharedMemory
 
+        from ._spawn import start
         from ._worker import serve
 
         if extra == "live2d":
@@ -149,10 +208,14 @@ class RenderSession:
             if not check.ready:
                 raise RenderError(f"{check.message} {check.hint}")
         elif missing := missing_dependencies(extra):
-            raise RenderError(f"Missing {', '.join(missing)}. Install flet-anim[{extra}]")
+            raise RenderError(
+                f"Missing {', '.join(missing)}. {remedy(f'Install flet-anim[{extra}]')}"
+            )
         context = mp.get_context("spawn")
         try:
             self._pixels = SharedMemory(create=True, size=self.width * self.height * 4)
+            # An application can exit, or drop the session, without closing it.
+            self._free = weakref.finalize(self, _free, self._pixels)
             self._connection, child = context.Pipe()
             with child:
                 proc = context.Process(
@@ -168,7 +231,7 @@ class RenderSession:
                     ),
                     daemon=True,
                 )
-                proc.start()
+                start(proc)
                 self._process = proc
             self.info = (await self._request(None))["info"]
             return self
@@ -180,27 +243,48 @@ class RenderSession:
         conn = self._connection
         if conn is None:
             raise RenderError("No open renderer")
+        failure = RendererLost if self.info else RenderError
 
         def exchange():
             if request is not None:
                 conn.send_bytes(request)
-            if not conn.poll(self.timeout):
-                raise RenderError(f"Renderer timed out after {self.timeout:g}s")
+            remaining = self.timeout
+            while not conn.poll(min(1.0, remaining)):
+                remaining -= 1
+                if remaining <= 0:
+                    raise failure(f"Renderer timed out after {self.timeout:g}s")
             return json.loads(conn.recv_bytes())
 
         try:
-            async with asyncio.timeout(self.timeout + 1):
-                reply = await asyncio.to_thread(exchange)
+            call = in_thread(exchange)
+            reply = await wait_awake(call, self.timeout + 1)
         except TimeoutError as exc:
-            raise RenderError(f"Renderer timed out after {self.timeout:g}s") from exc
+            raise failure(f"Renderer timed out after {self.timeout:g}s") from exc
         except (OSError, EOFError, json.JSONDecodeError) as exc:
-            code = self._process.exitcode if self._process else None
-            raise RenderError(
-                f"Renderer stopped (exit {code}). Check the model and graphics driver."
-            ) from exc
+            raise failure(await self._describe_exit()) from exc
         if "error" in reply:
-            raise RenderError(reply["error"])
+            raise failure(reply["error"])
         return reply
+
+    async def _describe_exit(self) -> str:
+        proc = self._process
+        if proc is not None:
+            # The pipe closes shortly before the exit code is available.
+            await in_thread(proc.join, 1)
+        code = proc.exitcode if proc else None
+        reason = f"exit {code}"
+        if code is not None and code < 0:
+            try:
+                reason = signal.Signals(-code).name
+            except ValueError:
+                pass
+        name = Path(self.options.get("src", "the model")).name
+        if not self.info:
+            return (
+                f"Renderer stopped while loading {name} ({reason}). The model is probably "
+                "damaged or was exported for another version. Otherwise check the graphics driver."
+            )
+        return f"Renderer stopped while playing {name} ({reason}). reload() starts it again."
 
     async def frame(self, delta: float = 0, *commands: Command) -> Frame:
         validate_frame(delta, commands)
@@ -235,21 +319,25 @@ class RenderSession:
     async def _release(self) -> None:
         proc, self._process = self._process, None
         conn, self._connection = self._connection, None
-        pixels, self._pixels = self._pixels, None
+        self._pixels = None
         try:
             if conn:
                 conn.close()
         finally:
             try:
-                if pixels:
-                    pixels.close()
-                    pixels.unlink()
+                if self._free:
+                    self._free()
             finally:
                 if proc:
-                    await asyncio.to_thread(_reap, proc)
+                    await in_thread(_reap, proc)
 
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
+
+
+def _free(pixels: SharedMemory) -> None:
+    pixels.close()
+    pixels.unlink()
 
 
 def _reap(proc: BaseProcess) -> None:

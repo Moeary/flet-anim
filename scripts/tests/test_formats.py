@@ -75,7 +75,7 @@ def test_dotlottie_selection(tmp_path):
             archive.writestr(f"a/{name}.json", json.dumps({"nm": name}))
     assert _document(path, None)["nm"] == "two"
     assert _document(path, "one")["nm"] == "one"
-    with pytest.raises(ValueError, match="Missing dotLottie"):
+    with pytest.raises(ValueError, match="Unknown dotLottie animation"):
         _document(path, "missing")
 
 
@@ -236,7 +236,7 @@ def test_dragonbones_draw_order_and_deform():
             {"duration": 6, "offset": 2, "vertices": [2, 6]},
         ]
     }
-    assert _deform(original, track, 3, True)["vertices"] == [4, 6, 9, 13]
+    assert _deform(original, track, 3, 12, True)["vertices"] == [4, 6, 9, 13]
     assert original["vertices"] == [2, 4, 8, 10]
 
 

@@ -339,16 +339,22 @@ def test_queries_and_visibility_coalesce_without_reordering_reset():
     actor.reset_visibility()
     actor.set_bone_visible("arm0", False, recursive=False)
     assert actor._take_commands() == [
-        ("reset_visibility",),
         ("bones", True, "body"),
         ("highlight", "slot-body"),
+        ("bone_visible", "root", False, True),
+        ("slot", "slot-body", False),
+        ("reset_visibility",),
         ("bone_visible", "arm0", False, False),
     ]
     live = anim.Live2D("actor.model3.json")
     live.set_part_opacity("PartFace", 0.4)
     live.set_part_visible("PartFace", False)
     live.reset_visibility()
-    assert live._take_commands() == [("reset_visibility",), ("part", "PartFace", 0.4)]
+    assert live._take_commands() == [
+        ("part", "PartFace", 0.4),
+        ("part_visible", "PartFace", False),
+        ("reset_visibility",),
+    ]
 
 
 async def test_real_part_hides_do_not_erase_opacity():

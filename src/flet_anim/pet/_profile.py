@@ -54,7 +54,15 @@ _OPTIONS = {
     "gif": {"frame_rate", "filtering"},
     "image": {"frame_rate", "filtering"},
     "sequence": {"frame_rate", "pattern", "filtering"},
-    "sheet": {"frame_size", "frame_rate", "metadata", "tag", "filtering"},
+    "sheet": {
+        "frame_size",
+        "frame_rate",
+        "metadata",
+        "tag",
+        "filtering",
+        "frame_count",
+        "animations",
+    },
 }
 
 
@@ -163,16 +171,17 @@ def snapshot(pets: Mapping[str, Any], path: Path) -> dict[str, Any]:
             raise TypeError(
                 f"Profiles do not support custom players such as {type(player).__name__}"
             )
-        entries.append(
-            {
-                "name": name,
-                "kind": kind,
-                "source": _source(player, base),
-                "options": _export_options(player, kind, base),
-                "window": asdict(pet.settings),
-                "view": player._view_transform,
-            }
-        )
+        entry = {
+            "name": name,
+            "kind": kind,
+            "source": _source(player, base),
+            "options": _export_options(player, kind, base),
+            "window": asdict(pet.settings),
+            "view": player._view_transform,
+        }
+        if changes := player._look():
+            entry["changes"] = changes
+        entries.append(entry)
     return {"format": _FORMAT, "version": _VERSION, "pets": entries}
 
 
@@ -226,7 +235,10 @@ def _string(value: Any) -> bool:
 
 
 def _number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:  # JSON has integers of any length.
+        return False
 
 
 def _file(base: Path, value: Any) -> Path:
@@ -258,7 +270,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
             valid = type(value) is bool
         elif key in ("fps", "speed", "pixel_ratio", "fit", "frame_rate"):
             valid = _number(value) and value > 0
-        elif key in ("width", "height"):
+        elif key in ("width", "height", "frame_count"):
             valid = type(value) is int and value > 0
         elif key in ("frame_size", "canvas_size"):
             valid = (
@@ -266,7 +278,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
                 and len(value) == 2
                 and all(type(v) is int and v > 0 for v in value)
             )
-        elif key == "behavior":
+        elif key in ("behavior", "animations"):  # The player checks the content.
             valid = isinstance(value, dict)
         elif key == "motion":
             valid = (
@@ -292,7 +304,7 @@ def _load_options(base: Path, kind: str, data: Any) -> dict[str, Any]:
                 value = {name: _file(base, p) for name, p in value.items()}
         elif key == "lip_sync_ids":
             valid = isinstance(value, list) and bool(value) and all(map(_string, value))
-        elif key == "atlas" and isinstance(value, list) and kind == "spine":
+        elif key == "atlas" and isinstance(value, list) and kind != "live2d":
             valid = bool(value)
             value = [_file(base, v) for v in value]
         elif key in ("atlas", "metadata"):
@@ -310,7 +322,7 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
     base = path.parent.resolve()
     plans: dict[str, tuple[AnimationView, PetSettings]] = {}
     for entry in _read(path):
-        if not isinstance(entry, dict) or set(entry) != {
+        if not isinstance(entry, dict) or set(entry) - {"changes"} != {
             "name",
             "source",
             "kind",
@@ -331,7 +343,10 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
         settings = PetSettings(**window)
         source = _load_source(base, kind, entry["source"])
         options = _load_options(base, kind, entry["options"])
-        player = Player(source, kind=kind, **options)
+        try:
+            player = Player(source, kind=kind, **options)
+        except (TypeError, LookupError, OverflowError) as exc:
+            raise ValueError(f"Invalid options of pet {name}: {exc}") from exc
         if not isinstance(player, AnimationView):
             raise ValueError("Expected a frame-based player")
         view = entry["view"]
@@ -339,5 +354,12 @@ def load_profile(path: Path) -> dict[str, tuple[AnimationView, PetSettings]]:
             if not isinstance(view, list) or len(view) != 3 or not all(map(_number, view)):
                 raise ValueError("Invalid view transform")
             player.set_view(*view)
+        changes = entry.get("changes", [])
+        try:
+            if not all(isinstance(c, list) and c and isinstance(c[0], str) for c in changes):
+                raise ValueError("Expected a list of commands")
+            player._adopt(map(tuple, changes))
+        except (TypeError, ValueError, LookupError, AttributeError) as exc:
+            raise ValueError(f"Invalid changes of pet {name}: {exc}") from exc
         plans[name] = player, settings
     return plans

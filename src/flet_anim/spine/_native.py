@@ -3,6 +3,8 @@
 import ctypes as c
 from pathlib import Path
 
+from .._python import remedy
+from ..core._names import unknown
 from ..structure import Attachment, Bone, Layer, ModelStructure
 from .runtime import ABI, LIBRARY, runtime_dir
 from .source import Source
@@ -142,7 +144,8 @@ TRACK_EVENTS = ("start", "interrupt", "end", "complete")  # Then keyed events.
 def bind(path: Path, family: str):
     if not path.is_file():
         raise FileNotFoundError(
-            f"Spine {family} runtime missing at {path}. Run python -m flet_anim build-spine {family}"
+            f"Spine {family} runtime missing at {path}. "
+            + remedy(f"Run python -m flet_anim build-spine {family}")
         )
     lib = c.CDLL(str(path))
     lib.fs_version.argtypes = []
@@ -379,12 +382,12 @@ class Skeleton:
 
     def play(self, name, loop):
         if name not in self.animations:
-            raise ValueError(f"Unknown animation: {name}")
+            raise unknown("animation", name, self.animations)
         self._check(self.lib.fs_play(self.handle, name.encode(), loop))
 
     def mix(self, name, loop, track, mix, alpha):
         if name not in self.animations:
-            raise ValueError(f"Unknown animation: {name}")
+            raise unknown("animation", name, self.animations)
         self._check(self.lib.fs_mix(self.handle, name.encode(), loop, track, mix, alpha))
 
     def clear_overlay(self, track, mix):
@@ -392,7 +395,7 @@ class Skeleton:
 
     def skin(self, name):
         if name not in self.skins:
-            raise ValueError(f"Unknown skin: {name}")
+            raise unknown("skin", name, self.skins)
         self._check(self.lib.fs_set_skin(self.handle, name.encode()))
 
     def hit(self, x, y):
@@ -400,7 +403,7 @@ class Skeleton:
 
     def slot_visible(self, name, visible):
         if name not in self.slots:
-            raise ValueError(f"Unknown slot: {name}")
+            raise unknown("slot", name, self.slots)
         self._check(self.lib.fs_slot_visible(self.handle, name.encode(), visible))
 
     def seek(self, seconds):
@@ -413,13 +416,12 @@ class Skeleton:
                 f"runtime wheel or rebuild with python -m flet_anim build-spine {self.family}."
             )
 
-    def _control(self, success):
+    def _control(self, success, name=None):
         # Invalid edits leave the skeleton untouched. Report them as command
         # errors, which do not end playback.
         if not success:
-            raise ValueError(
-                self.lib.fs_error(self.handle).decode(errors="replace") or "Invalid Spine command"
-            )
+            message = self.lib.fs_error(self.handle).decode(errors="replace")
+            raise ValueError((message or "Invalid Spine command") + (f": {name}" if name else ""))
 
     def drain_events(self):
         if not self.can_control:
@@ -459,12 +461,17 @@ class Skeleton:
         mask = sum(1 << i for i, key in enumerate(BONE_FIELDS) if key in values)
         data = (F * 7)(*(values.get(key, 0) for key in BONE_FIELDS))
         self._control(
-            self.lib.fs_bone_set(self.handle, name.encode(), mask, BONE_MODES.index(mode), data)
+            self.lib.fs_bone_set(self.handle, name.encode(), mask, BONE_MODES.index(mode), data),
+            name,
         )
 
     def attach(self, slot, name, *, clear=False):
         value = None if clear else (name or "").encode()
-        self._control(self.lib.fs_attach(self.handle, slot.encode(), value))
+        # The message tells a missing slot from a missing attachment.
+        known = slot in self.slots
+        self._control(
+            self.lib.fs_attach(self.handle, slot.encode(), value), name if known else slot
+        )
 
     def tint(self, slot, light, dark):
         values = None
@@ -473,13 +480,14 @@ class Skeleton:
         self._control(
             self.lib.fs_tint(
                 self.handle, None if slot is None else slot.encode(), values, dark is not None
-            )
+            ),
+            slot,
         )
 
     def compose_skin(self, names):
         for name in names:
             if name not in self.skins:
-                raise ValueError(f"Unknown skin: {name}")
+                raise unknown("skin", name, self.skins)
         self._control(
             self.lib.fs_compose_skin(
                 self.handle, (S * len(names))(*(n.encode() for n in names)), len(names)

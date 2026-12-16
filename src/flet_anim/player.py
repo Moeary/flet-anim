@@ -1,12 +1,15 @@
 """Conservative source detection. Never assume an arbitrary JSON file is a model."""
 
+import errno
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
 
 from .actions import ActionRef
 from .aseprite import Aseprite
 from .core import AnimationView
+from .core._paths import local_path
 from .dragonbones import DragonBones
 from .images import IMAGE_TYPES, AnimatedImage, Gif, ImageSequence, SpriteSheet
 from .live2d import Live2D
@@ -36,9 +39,22 @@ def detect(src: str | Path | list | tuple) -> str:
         if not src:
             raise ValueError("A sequence cannot be empty")
         return "sequence"
-    path = Path(src).expanduser()
+    path = local_path(src)
     if path.is_dir():
+        models = (p.name for pattern in _MODELS for p in path.glob(pattern))
+        if model := next(models, None):
+            raise ValueError(
+                f"{path.name} contains a model ({model}). Open its skeleton or .model3.json "
+                'file, or pass kind="sequence" to play the pictures in the folder'
+            )
         return "sequence"
+    if not path.exists():
+        raise FileNotFoundError(
+            errno.ENOENT,
+            f"No such file. Relative paths start at the current folder, {Path.cwd()}, "
+            "the folder of the main script or an assets folder in one of them",
+            str(path.absolute()),
+        )
     suffix = path.suffix.lower()
     with path.open("rb") as f:
         head = f.read(128)
@@ -68,6 +84,13 @@ def detect(src: str | Path | list | tuple) -> str:
                 return "dragonbones"
             if doc.get("frames") and "meta" in doc:
                 return "sheet"
+            pages = doc.get("textures")
+            if (
+                isinstance(pages, list)
+                and pages
+                and all(isinstance(page, dict) and page.get("frames") for page in pages)
+            ):
+                return "sheet"
             if all(k in doc for k in ("layers", "fr", "op")):
                 return "lottie"
     elif suffix in (".skel", ".bytes") or not suffix:
@@ -75,7 +98,45 @@ def detect(src: str | Path | list | tuple) -> str:
 
         if _binary_version(head):
             return "spine"
-    raise ValueError(f"Unknown animation format: {path.name}. Specify kind explicitly.")
+    raise ValueError(f"Unknown animation format: {path.name}. {_advice(path.name.lower())}")
+
+
+# Folders with these files hold a model. Their pictures are textures, not frames.
+_MODELS = ("*.model3.json", "*_ske.json", "*.skel", "*.atlas", "*.atlas.txt")
+
+
+# Files that editors save or export, and what they can export for this library.
+_PROJECTS = {
+    ".spine": "JSON or binary with an atlas",
+    ".cmo3": "a .moc3 file with its .model3.json",
+    ".can3": "a .moc3 file with its .model3.json",
+    ".dbproj": "DragonBones JSON",
+    ".dbbin": "DragonBones JSON",
+    ".plist": "a JSON sprite sheet",
+    ".psd": "PNG frames or a GIF",
+    ".kra": "PNG frames or a GIF",
+    ".fla": "PNG frames or a JSON sprite sheet",
+    ".swf": "PNG frames or a JSON sprite sheet",
+    ".aep": "Lottie JSON",
+    ".svg": "PNG frames or Lottie JSON",
+}
+
+
+def _advice(name: str) -> str:
+    if name.endswith(".moc3"):
+        return "Open the .model3.json file next to it"
+    if name.endswith(".moc"):
+        return "Cubism 2 models are not supported"
+    if name.endswith((".atlas", ".atlas.txt")):
+        return "Open the skeleton next to it, a .json or .skel file"
+    if re.search(r"[._]tex(_\d+)?\.json$", name):
+        return "Open the skeleton next to it, a _ske.json file"
+    for suffix, export in _PROJECTS.items():
+        if name.endswith(suffix):
+            return f"This is a project or export for another program. Export {export} instead"
+    if name.endswith((".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v")):
+        return "Videos need a video control, such as flet-video"
+    return f"If it is one of these, pass kind: {', '.join(CONTROLS)}"
 
 
 Source: TypeAlias = str | Path | list[Any] | tuple[str | Path, ...]

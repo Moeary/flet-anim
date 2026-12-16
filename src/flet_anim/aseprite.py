@@ -3,9 +3,11 @@
 import struct
 import zlib
 from pathlib import Path
+from typing import Any
 
-from PIL import Image, ImageChops
+from PIL import Image
 
+from .core.blend import MODES, composite
 from .core.raster import RasterView, Timeline, tag_frames
 
 
@@ -31,7 +33,86 @@ class Reader:
         return self.take(len(self.data) - self.pos)
 
 
-def _cel(reader, depth, previous):
+def _inflate(raw, size):
+    """Read exactly this many bytes, so that a small file cannot fill the memory."""
+    stream = zlib.decompressobj()
+    try:
+        data = stream.decompress(raw, size + 1)
+    except zlib.error as exc:
+        raise ValueError(f"Invalid compressed Aseprite data: {exc}") from exc
+    if not stream.eof or len(data) != size:
+        raise ValueError("Invalid compressed Aseprite data")
+    return data
+
+
+def _bitmap(depth, size, raw):
+    return Image.frombytes({32: "RGBA", 16: "LA", 8: "P"}[depth], size, bytes(raw))
+
+
+class Tileset:
+    def __init__(self, reader, depth, transparent):
+        self.id, flags, self.count, w, h = reader.unpack("IIIHH16x")
+        self.name = reader.string()
+        if not w or not h or w * h * self.count > 16_777_216:
+            raise ValueError("Unsupported Aseprite tileset dimensions")
+        self.size = w, h
+        self.pixels = w * h * self.count
+        self.blank = transparent if depth == 8 else 0
+        self.empty = 0 if flags & 4 else 0xFFFFFFFF
+        self.image: Any = None
+        if flags & 1:
+            reader.unpack("II")
+        if flags & 2 and self.count:
+            raw = reader.take(reader.unpack("I")[0])
+            size = self.pixels * (depth // 8)
+            self.image = _bitmap(depth, (w, h * self.count), _inflate(raw, size))
+
+    def tile(self, index, flip_x, flip_y, diagonal):
+        w, h = self.size
+        tile = self.image.crop((0, index * h, w, (index + 1) * h))
+        if diagonal:
+            # Only the square part of a tile can swap its axes.
+            side = min(w, h)
+            turned = tile.crop((0, 0, side, side)).transpose(Image.Transpose.TRANSPOSE)
+            tile = self.canvas(1, 1)
+            tile.paste(turned, (0, 0))
+        if flip_x:
+            tile = tile.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        if flip_y:
+            tile = tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        return tile
+
+    def canvas(self, columns, rows):
+        size = columns * self.size[0], rows * self.size[1]
+        mode = self.image.mode
+        return Image.new(mode, size, self.blank if mode == "P" else (0,) * len(mode))
+
+
+def _tilemap(reader, tileset):
+    columns, rows, bits, number, *flips = reader.unpack("HHHIIII10x")
+    if bits != 32 or not number:
+        raise ValueError("Unsupported Aseprite tile format")
+    if tileset is None or tileset.image is None:
+        raise ValueError("The Aseprite file does not contain the tileset of a tilemap")
+    w, h = tileset.size
+    count = columns * rows
+    if not count or count > 1_048_576 or count * w * h > 16_777_216:
+        raise ValueError("Unsupported Aseprite tilemap dimensions")
+    shift = (number & -number).bit_length() - 1
+    tiles = {}
+    canvas = tileset.canvas(columns, rows)
+    for place, (value,) in enumerate(struct.iter_unpack("<I", _inflate(reader.tail(), count * 4))):
+        index = (value & number) >> shift
+        # The editor shows nothing for a tile that its tileset does not have.
+        if value == tileset.empty or (not tileset.empty and not index) or index >= tileset.count:
+            continue
+        if value not in tiles:
+            tiles[value] = tileset.tile(index, *(mask and value & mask == mask for mask in flips))
+        canvas.paste(tiles[value], (place % columns * w, place // columns * h))
+    return canvas
+
+
+def _cel(reader, depth, previous, tilesets):
     layer, x, y, opacity, kind, z = reader.unpack("HhhBHh5x")
     if kind == 1:
         (index,) = reader.unpack("H")
@@ -45,42 +126,51 @@ def _cel(reader, depth, previous):
             raise ValueError("Unsupported Aseprite cel dimensions")
         raw = reader.tail()
         if kind == 2:
-            stream = zlib.decompressobj()
-            raw = stream.decompress(raw, size + 1)
-            if not stream.eof:
-                raise ValueError("Invalid compressed Aseprite cel")
+            raw = _inflate(raw, size)
         if len(raw) != size:
             raise ValueError("Invalid Aseprite pixel count")
-        bitmap = Image.frombytes({32: "RGBA", 16: "LA", 8: "P"}[depth], (w, h), bytes(raw))
+        bitmap = _bitmap(depth, (w, h), raw)
+    elif kind == 3:
+        bitmap = _tilemap(reader, tilesets(layer))
     else:
-        raise ValueError("Tilemap cels must be rasterized before export")
+        raise ValueError(f"Unsupported Aseprite cel type {kind}")
     return layer, (x, y, opacity, z, bitmap)
+
+
+# The numbers of the file format.
+_BLENDS = dict(
+    enumerate(
+        (
+            "multiply",
+            "screen",
+            "overlay",
+            "darken",
+            "lighten",
+            "color_dodge",
+            "color_burn",
+            "hard_light",
+            "soft_light",
+            "difference",
+            "exclusion",
+            "hue",
+            "saturation",
+            "color",
+            "luminosity",
+            "add",
+            "subtract",
+            "divide",
+        ),
+        1,
+    )
+)
 
 
 def _merge(canvas, layer, mode, opacity):
     if opacity < 255:
         layer.putalpha(layer.getchannel("A").point(lambda p: round(p * opacity / 255)))
-    if mode:
-        op = {
-            1: ImageChops.multiply,
-            2: ImageChops.screen,
-            3: ImageChops.overlay,
-            4: ImageChops.darker,
-            5: ImageChops.lighter,
-            8: ImageChops.hard_light,
-            9: ImageChops.soft_light,
-            10: ImageChops.difference,
-            16: ImageChops.add,
-            17: ImageChops.subtract,
-        }.get(mode)
-        if op is None:
-            raise ValueError(f"Unsupported Aseprite blend mode {mode}")
-        rgb = layer.convert("RGB")
-        blend = op(canvas.convert("RGB"), rgb)
-        mixed = Image.composite(blend, rgb, canvas.getchannel("A"))
-        mixed.putalpha(layer.getchannel("A"))
-        layer = mixed
-    canvas.alpha_composite(layer)
+    if mode and mode not in _BLENDS:
+        raise ValueError(f"Unsupported Aseprite blend mode {mode}")
+    composite(canvas, layer, MODES[_BLENDS[mode]] if mode else None)
 
 
 class AsepriteSource(Timeline):
@@ -97,6 +187,8 @@ class AsepriteSource(Timeline):
         self.children: dict[int, list[int]] = {-1: []}
         self.frames: list[tuple[dict, list]] = []
         parents = [-1]
+        tilesets: dict[int, Tileset] = {}
+        tilemaps: dict[int, int] = {}
         tags = {}
         holds = []
         palette = [(0, 0, 0, 255)] * 256
@@ -110,32 +202,35 @@ class AsepriteSource(Timeline):
                 raise ValueError("Invalid Aseprite frame")
             holds.append((ms or speed or 100) / 1000)
             cels = {}
+            waiting = []  # A tilemap needs its tileset, wherever that is in the frame.
             for _ in range(n or old):
                 length, kind = frame.unpack("IH")
                 r = Reader(frame.take(length - 6))
                 if kind == 0x2004:
                     bits, category, depth, blend, opacity = r.unpack("HHH4xHB3x")
                     name = r.string()
-                    if depth >= len(parents) or category not in (0, 1):
-                        raise ValueError("Unsupported Aseprite layer hierarchy or tilemap")
+                    if depth >= len(parents) or category not in (0, 1, 2):
+                        raise ValueError("Unsupported Aseprite layer hierarchy")
                     if not flags & 1 or (category == 1 and not flags & 2):
                         opacity = 255
                     if category == 1 and not flags & 2:
                         blend = 0
                     number = len(self.layers)
+                    if category == 2:
+                        (tilemaps[number],) = r.unpack("I")
                     self.layers.append((bits, category, blend, opacity, name))
                     self.children.setdefault(parents[depth], []).append(number)
                     parents = parents[: depth + 1]
                     if category == 1:
                         parents.append(number)
                 elif kind == 0x2005:
-                    number, cel = _cel(r, self.depth, self.frames)
-                    if number >= len(self.layers):
-                        raise ValueError("Aseprite cel references an unknown layer")
-                    pixels += cel[-1].width * cel[-1].height
+                    waiting.append(r)
+                elif kind == 0x2023:
+                    tileset = Tileset(r, self.depth, self.transparent)
+                    tilesets[tileset.id] = tileset
+                    pixels += tileset.pixels
                     if pixels > 134217728:
                         raise ValueError("Aseprite cel memory limit exceeded")
-                    cels[number] = cel
                 elif kind == 0x2018:
                     for _ in range(r.unpack("H8x")[0]):
                         begin, end, direction = r.unpack("HHB12x")
@@ -167,6 +262,16 @@ class AsepriteSource(Timeline):
                             if index < 256:
                                 palette[index] = (*rgb, 255)
                             index += 1
+            for r in waiting:
+                number, cel = _cel(
+                    r, self.depth, self.frames, lambda i: tilesets.get(tilemaps.get(i, -1))
+                )
+                if number >= len(self.layers):
+                    raise ValueError("Aseprite cel references an unknown layer")
+                pixels += cel[-1].width * cel[-1].height
+                if pixels > 134217728:
+                    raise ValueError("Aseprite cel memory limit exceeded")
+                cels[number] = cel
             self.frames.append((cels, palette.copy()))
         super().__init__(holds, tags, tag)
         self.info.update(
@@ -186,7 +291,7 @@ class AsepriteSource(Timeline):
                 bits, category, blend, opacity, _ = self.layers[i]
                 if not bits & 1 or bits & 64:
                     continue
-                if category:
+                if category == 1:
                     layer = compose(i)
                 elif i in cels:
                     x, y, a, _, bitmap = cels[i]

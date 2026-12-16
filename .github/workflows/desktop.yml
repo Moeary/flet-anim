@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [windows-2025, ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
@@ -47,8 +47,18 @@ jobs:
       - name: Set up Linux desktop
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth weston shared-mime-info libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11
+          packages="xvfb xauth weston shared-mime-info libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11"
+          fetch() {
+            sudo timeout 240 apt-get update -qq &&
+              sudo timeout 240 apt-get install -y --no-install-recommends --download-only $packages
+          }
+          # The mirror of the runner can drop to a few kilobytes per second.
+          # Packages that were fetched already are kept for the second try.
+          if ! fetch; then
+            sudo grep -rl azure.archive.ubuntu.com /etc/apt | xargs -r sudo sed -i s/azure.archive.ubuntu.com/archive.ubuntu.com/g
+            fetch
+          fi
+          sudo apt-get install -y --no-install-recommends $packages
           echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
           echo "GTK_A11Y=none" >> "$GITHUB_ENV"
           echo "GDK_BACKEND=x11" >> "$GITHUB_ENV"
@@ -63,6 +73,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12') { throw 'Unexpected Mesa checksum' }
           7z x $archive "-o$env:pythonLocation" opengl32.dll libEGL.dll -y
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
+          "SOFTWARE_OPENGL=$env:pythonLocation\opengl32.dll" >> $env:GITHUB_ENV
       - name: Install the extension and tools
         run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff mypy==2.4.1 twine==7.0.0
       - name: Install the locked macOS environment
@@ -128,11 +139,6 @@ jobs:
         run: |
           python scripts/tools/check_pet_move.py
           python scripts/tools/check_pet.py
-      - name: Show crash reports of the macOS client
-        if: failure() && runner.os == 'macOS'
-        run: |
-          sleep 10
-          python scripts/tools/crash_reports.py
       - name: Check the optional action browser with the installed wheel
         env:
           FLET_SPINE_HOME: ""
@@ -146,10 +152,19 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python scripts/tools/check_egl.py
+      - name: Check that players resume after leaving the screen in a headless browser
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install "flet-web==1.1.4" "playwright>=1.51,<2"
+          python scripts/tools/check_out_of_view.py
       - name: Run tests with the separately installed runtime wheel
         env:
           FLET_SPINE_HOME: ""
         run: python -m pytest -q --tb=short
+      - name: Check a packaged program
+        run: |
+          python -m pip install "pyinstaller==6.22.3"
+          python scripts/tools/check_packaging.py
       - name: Exercise real desktop controls
         env:
           FLET_SPINE_HOME: ""
@@ -171,3 +186,8 @@ jobs:
         env:
           FLET_SPINE_HOME: ""
         run: python examples/gallery_check.py
+      - name: Show crash reports of the macOS client
+        if: failure() && runner.os == 'macOS'
+        run: |
+          sleep 10
+          python scripts/tools/crash_reports.py

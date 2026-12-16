@@ -7,9 +7,11 @@ from typing import Any, Literal, Self, TypeAlias
 
 from flet_anim.actions import ActionRef
 from flet_anim.core import AnimationEvent
+from flet_anim.core._paths import local_path
 from flet_anim.core.model import ModelView
+from flet_anim.core.session import Command
 from flet_anim.core.tint import Color, parse_color
-from flet_anim.core.view import Callback, EventName, _emit, _EventKey
+from flet_anim.core.view import Callback, EventName, Held, _emit, _EventKey, hold
 from flet_anim.structure import Constraint, Shape
 
 __all__ = ["Spine", "AnimationEvent"]
@@ -70,9 +72,9 @@ class Spine(ModelView):
             src,
             action=action,
             options={
-                "atlas": [str(Path(p).expanduser().resolve()) for p in atlas]
+                "atlas": [str(local_path(p).resolve()) for p in atlas]
                 if isinstance(atlas, (tuple, list))
-                else str(Path(atlas).expanduser().resolve())
+                else str(local_path(atlas).resolve())
                 if atlas
                 else None,
                 "animation": animation,
@@ -89,8 +91,25 @@ class Spine(ModelView):
             **kwargs,
         )
 
+    _LOOK = frozenset(
+        ("attachment", "tint", "bone", "constraint", "slot", "bone_visible")
+        + ("mix", "overlay", "track")
+    )
+    _NAMES = {
+        **dict.fromkeys(
+            ("animation", "queue", "bone", "move_bone", "constraint", "slot", "bone_visible"),
+            ((0, False),),
+        ),
+        "one_shot": ((0, False), (1, True)),
+        "attachment": ((0, False), (1, True)),
+        "mix": ((0, True), (1, True)),
+        "tint": ((0, True),),
+        "overlay": ((1, True),),
+        "bones": ((1, True),),
+    }
+
     def clone(self, **overrides: Any) -> Self:
-        """New, unmounted player with the same source, current track and skin, no callbacks."""
+        """New, unmounted player with the same source and present look, no callbacks."""
         options = self._clone_options()
         state = self.state
         if state:
@@ -100,11 +119,21 @@ class Spine(ModelView):
                 loop=self.loop,
                 follow=state.get("follow"),
             )
+        else:  # Not shown yet. Its changes still wait for the first frame.
+            for name, *args in self._changes():
+                if name == "skin":
+                    options["skin"] = args[0]
+                elif name == "animation":
+                    options.update(animation=args[0], loop=args[1])
         options.pop("track_events", None)
         if "action" in overrides:
             options.pop("animation", None)
         options.update(overrides)
-        return type(self)(**options)
+        copy = type(self)(**options)
+        other = "action" in overrides or "animation" in overrides
+        # Track values belong to the animation that they were set for.
+        copy._adopt(c for c in self._look() if not (other and c[:2] == ("track", 0)))
+        return copy
 
     def subscribe(self, name: EventName | _EventKey, callback: Callback[Any]) -> Callable[[], None]:
         remove = super().subscribe(name, callback)
@@ -250,6 +279,63 @@ class Spine(ModelView):
         command = ("overlay", track, name, loop, self._mix_time(mix), alpha)
         self._send(*command, *([options] if options else []))
 
+    def _remember(self, held: Held, command: Command) -> None:
+        # The followed bone and the default mix are stored in the creation options.
+        name, *args = command
+        match name:
+            case "animation" | "one_shot":
+                if name == "one_shot":
+                    if args[1] is None:
+                        return  # Returns to the animation that is held already.
+                    args = [args[1], True]
+                # Start without a crossfade. A new animation resets its track.
+                hold(held, ("track", 0))
+                hold(held, "queued")
+                hold(held, "animation", ("animation", *args[:2], 0.0, *args[3:]))
+            case "queue" if args[1]:
+                # A repeating animation at the end of a queue is where it was heading.
+                hold(held, "queued", ("animation", args[0], True, 0.0))
+            case "clear_queue":
+                queued = held.get("queued")
+                if queued is not None and queued[1] != self._state.get("animation"):
+                    hold(held, "queued")  # The queue had not reached it yet.
+            case "skin" | "bones" | "highlight" | "refit":
+                hold(held, name, command)
+            case "physics":
+                hold(held, name, (name, args[0]))
+            case "mix":
+                if args[0] is not None:
+                    hold(held, (name, *args[:2]), command)
+            case "overlay":
+                hold(held, ("track", args[0]))
+                hold(held, (name, args[0]), command if args[1] is not None else None)
+            case "track":
+                # Separate calls may each change some of the values.
+                key = name, args[0]
+                known = held[key][2] if key in held else {}
+                hold(held, key, (name, args[0], known | args[1]))
+            case "constraint":
+                if args[1] is None:
+                    for key in [
+                        k for k in held if isinstance(k, tuple) and k[:2] == (name, args[0])
+                    ]:
+                        hold(held, key)
+                else:
+                    target = name, args[0], args[2]
+                    known = held[target][2] if target in held else {}
+                    hold(held, target, (name, args[0], known | args[1], args[2]))
+            case "attachment":
+                hold(held, (name, args[0]), command if len(args) < 3 else None)
+            case "bone" | "move_bone":
+                hold(held, ("bone", args[0]), command if args[1] is not None else None)
+            case "tint":
+                hold(held, (name, args[0]), command if args[1:] != [None, None] else None)
+            case "slot" | "bone_visible":
+                hold(held, (name, args[0]), command)
+            case "reset_visibility":
+                for key in [k for k in held if k[0] in ("slot", "bone_visible")]:
+                    hold(held, key)
+
     async def _dispatch(self, kind, data):
         if kind == "animation_change":
             await _emit(self._on_animation_change, self, data, "animation_change")
@@ -334,11 +420,18 @@ class Spine(ModelView):
 
     def follow_pointer(self, bone: str | None) -> None:
         """Keep a bone under the pointer, or release it with None."""
+        if bone is not None and (not isinstance(bone, str) or not bone):
+            raise ValueError("Provide a bone name or None")
         self._options["follow"] = bone
         with self._guard:
-            self._coalesced.pop("drag", None)
+            self._commands.pop("drag", None)
         self._pointers(tracking=bone is not None)
         self._send("follow", bone, key="follow")
+
+    def _refuse(self, command: Command, state: dict[str, Any]) -> None:
+        if command[0] == "follow":
+            # An unknown bone in the creation options would stop the next renderer.
+            self._options["follow"] = state.get("follow")
 
     def set_constraint(
         self,
@@ -396,12 +489,7 @@ class Spine(ModelView):
 
     def reset_visibility(self) -> None:
         """Clear per-slot and per-bone visibility overrides together."""
-        with self._guard:
-            for key in list(self._coalesced):
-                if isinstance(key, tuple) and key[0] in ("slot", "bone_visible"):
-                    del self._coalesced[key]
-            self._commands.append(("reset_visibility",))
-        self._wake()
+        self._send("reset_visibility")
 
     def refit(self) -> None:
         """Fit to the next pose, then keep those bounds during playback."""

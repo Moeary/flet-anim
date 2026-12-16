@@ -1,5 +1,20 @@
 # FletAnim 验证记录
 
+## 0.8.0 稳定性修复
+
+2026-12-16，Apple M5，macOS 26.6，分支 `window-visibility`。本机只做离屏和 headless 浏览器检查，真实窗口由 CI 检查。
+
+- CI 在 [`ae743ac`](https://github.com/Moeary/flet-anim/actions/runs/49599291350) 和 [`147d9f5`](https://github.com/Moeary/flet-anim/actions/runs/49612262640) 上三平台通过，各复跑一次也通过。此前的 `3da8615` 上 macOS 连续五轮通过。
+- 下一节提到的桌宠窗口失败，查到两处原因并已修复：标题栏隐藏得太晚，窗口高度少 32 点；重试时发送相同的值，被客户端忽略。macOS 客户端曾在启动后自行以状态 0 退出，修改显示顺序后没有再出现，原因仍是推断。
+- pytest 在 Python 3.11 至 3.14 上各 551 项通过、19 项跳过。Python 3.15.3 的结果相同，只在 macOS 离屏测过，尚未列入正式支持范围。
+- 在 Python 3.14 上换用最新依赖（Pillow 13.0、NumPy 2.6.0rc1、PyOpenGL 4.0）并把弃用警告当作错误，pytest 同样全部通过。
+- 用 PyInstaller 6.22 打包的无窗口程序在三平台 CI 上通过，文件夹和单文件两种形式都能渲染 GIF、Lottie、DragonBones 和 Spine，主程序只运行一次。`flet build` 的产物在三平台 [CI](https://github.com/Moeary/flet-anim/actions/runs/49637304189) 上开窗口播放 Spine 和 GIF 通过，主程序同样只运行一次。
+- 程序正常返回、抛错、收到中断、终止和强杀信号，或在打开途中取消时，渲染进程都会退出，共享内存也会释放。
+- Spine、Live2D（Haru）、GIF 和 Lottie 同时离屏连播 8 分钟，共渲染约 530 万帧。热身后各自的内存增长不超过 2 MB，没有命令报错。
+- 动态网页在 headless Chromium 中接待 30 次访问，每页同时播放 Spine、GIF 和 Lottie，访客随机刷新和突然离开。每轮结束后没有残留的渲染进程，服务器内存稳定在 108 MB，没有报错。
+- 在隔离环境中用 Flet 1.2.0.dev1 试跑：pytest 除缺少本机 Live2D 桥接的一项外全部通过，包含五个 Spine 版本，浏览器离页恢复的 8 个场景通过。没有用 1.2 的桌面客户端打开过窗口，也没有在 1.2 上运行 Live2D。
+- 官方 SDK 压缩包、Windows 睡眠唤醒，以及 Windows 和 Linux 上的 Live2D 仍未验证。
+
 ## 0.8.0 自有 Cubism 桥接库
 
 2026-12-15，Apple M5，macOS 26.6，分支 `cubism-bridge`，尚未经过远端 CI。本轮用官方 Cubism Native Framework 5-r.5 和 Cubism Core 6.0.1 替换 live2d-py。Core 取自 live2d-py 1.1.1 源码包里的同版官方文件，没有下载完整的官方 SDK 压缩包，压缩包路径用相同目录结构的自制 ZIP 验证。

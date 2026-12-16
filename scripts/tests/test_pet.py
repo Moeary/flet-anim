@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import os
+import signal
 import sys
 from dataclasses import replace
 from types import SimpleNamespace
@@ -452,13 +453,14 @@ async def test_both_cleanup_errors_do_not_mask_body_failure(monkeypatch, display
     actor = anim.Gif(anim.sample("gif"), autoplay=False)
     pet = await anim.summon(actor)
     renderer = actor._active_session
-    original = renderer.close
+    original = renderer._release
 
-    async def fail_renderer():
-        await original()
+    def fail_renderer():
+        original()
         raise OSError("renderer close failed")
 
-    monkeypatch.setattr(renderer, "close", fail_renderer)
+    # Fail inside the cleanup that a late cancellation cannot interrupt.
+    monkeypatch.setattr(renderer, "_release", fail_renderer)
     displays[0].exit_code = -6
     with pytest.raises(LookupError, match="application") as primary:
         async with pet:
@@ -812,6 +814,28 @@ async def test_pet_region_response_and_restored_rules(displays, tmp_path):
         assert new.state["queue"] == ["idle"] and not new.last_error
 
 
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_pet_survives_the_loss_of_its_renderer(displays, monkeypatch):
+    from flet_anim.core import view
+
+    monkeypatch.setattr(view, "_STABLE", 0.0)
+    async with anim.PetManager() as pets:
+        pet = await pets.summon("Lumi", anim.Spine(anim.sample(), width=96, height=96))
+        player = pet.player
+        player.set_skin("peach")
+        await player.flush()
+        pid = player.renderer_pid
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        await wait_for(
+            lambda: player.renderer_pid not in (None, pid) and player.frames_rendered > 3
+        )
+        assert not pet.closed and pet.last_error is None and player.state["skin"] == "peach"
+        # A second one in a row ends the pet with the reason.
+        os.kill(player.renderer_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        await wait_for(lambda: pet.closed)
+        assert "while playing" in str(pet.last_error)
+
+
 @pytest.mark.parametrize("compact", [False, True])
 async def test_pet_controller_does_not_own_lifetime(displays, compact):
     async with anim.PetManager() as pets:
@@ -874,7 +898,7 @@ async def test_macos_companion_can_stream_without_window_show_event(monkeypatch)
     for _ in range(3):
         await surface.draw(frame)
     assert not surface._mapped.is_set()
-    assert updates and all(update == (True, 0.4) for update in updates)
+    assert updates[:2] == [(False, 0.4)] * 2 and set(updates[2:]) == {(True, 0.4)}
     win.wait_until_ready_to_show.assert_awaited_once()
     assert stream.await_count == 3
     await surface.apply(replace(surface._options, visible=False))

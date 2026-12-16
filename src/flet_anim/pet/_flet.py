@@ -13,7 +13,8 @@ from typing import Any
 
 import flet as ft
 
-from ..core.session import Frame, finish_cleanup
+from ..core._threads import in_thread
+from ..core.session import Frame, finish_cleanup, wait_awake
 from ..core.view import _FrameImage
 from ._window import Notify, PetMode, PetSettings, Point
 
@@ -60,11 +61,12 @@ class FletWindow:
         self._presentation = asyncio.Lock()
         self._wait: asyncio.Task | None = None
         self._ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._image = _FrameImage(fit=ft.BoxFit.CONTAIN, ready_timeout=20)
+        self._image = _FrameImage(fit=ft.BoxFit.CONTAIN, ready_timeout=20, ack_timeout=None)
         self._container = ft.Container(self._image)
         self._options = PetSettings()
         self._shown = False
         self._placed = asyncio.Event()
+        self._last_event = 0.0
         self._mapped = asyncio.Event()
         self._hidden = asyncio.Event()
         self._x11 = (
@@ -84,8 +86,15 @@ class FletWindow:
             from flet.messaging.flet_socket_server import FletSocketServer
             from flet_desktop import open_flet_view_async
         except ImportError as exc:
+            from .._flet_extra import requirement
+            from .._python import has_python
+
+            needed = f'"{requirement("desktop")}"'
             raise RuntimeError(
-                'Install "flet[desktop]==1.1.4" for additional Flet windows'
+                f"Install {needed} for additional Flet windows"
+                if has_python()
+                else f"Add {needed} to the dependencies of the application. "
+                "Desktop pets open additional Flet windows."
             ) from exc
 
         self._options = settings
@@ -152,12 +161,20 @@ class FletWindow:
             win.frameless = True
             win.title_bar_hidden = True
             win.title_bar_buttons_hidden = True
+            win.on_event = self._event
+            if sys.platform == "darwin":
+                # The client applies the size before the title bar of the same
+                # update, and AppKit then takes the height of that bar off the
+                # window. Finish the style before the geometry. The other options
+                # must not come first: AppKit reports a window that cannot be
+                # resized as maximized, and Flet then ignores its size.
+                page.update()
+                await self._settle()
             win.resizable = win.maximizable = win.minimizable = False
             win.skip_task_bar = True
             win.shadow = False
             win.focused = False
             win.prevent_close = True
-            win.on_event = self._event
             # Give Flutter a correctly sized image from the first layout.
             self._set(page, self._options)
             page.add(
@@ -173,13 +190,15 @@ class FletWindow:
                 )
             )
             await win.wait_until_ready_to_show()
-            if sys.platform != "linux":
+            if sys.platform == "win32":
                 # An unchanged size on some clients produces no resize event.
                 with suppress(TimeoutError):
                     await asyncio.wait_for(self._placed.wait(), timeout=0.75)
             self._set(page, self._options)
             if sys.platform == "darwin":
                 win.opacity = self._options.opacity if self._options.visible else 0
+                page.update()
+                await self._settle()
             win.visible = True
             page.update()
             if sys.platform == "linux":
@@ -187,11 +206,38 @@ class FletWindow:
                 await win.to_front()
             if not self._ready.done():
                 self._ready.set_result(None)
+            if sys.platform == "darwin":
+                await self._keep_shown(page)
         except Exception as exc:
             if not self._ready.done():
                 self._ready.set_exception(exc)
 
+    async def _settle(self, quiet: float = 0.3, limit: float = 3) -> None:
+        """Wait until the client has reported every change of the window.
+
+        For each native event the client queries its window in several steps and
+        then applies the result to the Flet control. If the window is shown in
+        between, the result still says hidden and hides it again. Without a
+        visible window, AppKit may also quit the client with status 0.
+        """
+        loop = asyncio.get_running_loop()
+        end = loop.time() + limit
+        self._last_event = loop.time()
+        while (now := loop.time()) < end and (rest := self._last_event + quiet - now) > 0:
+            await asyncio.sleep(rest)
+
+    async def _keep_shown(self, page: ft.Page, duration: float = 1) -> None:
+        """Show the window again if a report from before did arrive late."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + duration
+        while loop.time() < end and self._page is page:
+            if not page.window.visible:
+                page.window.visible = True
+                page.update()
+            await asyncio.sleep(0.05)
+
     async def _event(self, event):
+        self._last_event = asyncio.get_running_loop().time()
         if event.type in (ft.WindowEventType.RESIZED, ft.WindowEventType.RESIZE):
             self._placed.set()
         elif event.type == ft.WindowEventType.SHOW:
@@ -290,11 +336,7 @@ class FletWindow:
     async def _mask(self):
         async with self._mask_lock:
             if self._last is not None and self._x11:
-                await finish_cleanup(
-                    asyncio.create_task(
-                        asyncio.to_thread(self._update_shape, self._last, self._options)
-                    )
-                )
+                await finish_cleanup(in_thread(self._update_shape, self._last, self._options))
 
     async def draw(self, frame: Frame) -> None:
         if sys.platform != "darwin":
@@ -317,7 +359,13 @@ class FletWindow:
         page = self._page
         if page is None:
             raise RuntimeError("Flet desktop window is not open")
-        await self._image.render_rgba(frame.width, frame.height, frame.pixels, premultiplied=True)
+        upload = self._image.render_rgba(
+            frame.width, frame.height, frame.pixels, premultiplied=True
+        )
+        try:
+            await wait_awake(asyncio.ensure_future(upload), 30)
+        except TimeoutError:
+            raise TimeoutError("The companion window did not display a frame in time") from None
         if self._x11:
             self._last = frame
             await self._mask()
@@ -369,13 +417,31 @@ class FletWindow:
 
         if self._client_pid is None:
             raise RuntimeError("Flet did not report a running desktop client")
-        return await asyncio.to_thread(
+        return await in_thread(
             window_info,
             self._client_pid,
             settings.size(self._logical),
             number=self._window_number,
             settling=self._placing or settling,
         )
+
+    async def _describe_mac_windows(self) -> str:
+        """Both views of the window, for errors that cannot be reproduced at will."""
+        from ._macos import windows
+
+        win = self._page.window if self._page is not None else None
+        flet = {
+            key: getattr(win, key, None)
+            for key in ("left", "top", "width", "height", "visible", "maximized", "minimized")
+        }
+        try:
+            native = [
+                (w.number, w.x, w.y, w.width, w.height, w.alpha, w.onscreen)
+                for w in await in_thread(windows, self._client_pid or 0)
+            ]
+        except Exception as exc:
+            return f"Flet reports {flet}. No native windows: {exc}"
+        return f"Flet reports {flet}. Native windows: {native}"
 
     async def mac_corner(self) -> Point:
         """Snapshot the outer edge of a pet automatically aligned by AppKit."""
@@ -403,14 +469,15 @@ class FletWindow:
             # without its final height, for longer than six samples. Alignment
             # ends in the lower right of the display. Accept any other place
             # only when nothing has moved for much longer.
-            settled = info.height == height and await asyncio.to_thread(_lower_right, info)
+            settled = info.height == height and await in_thread(_lower_right, info)
             if stable >= (6 if settled else 40):
                 # This is the edge to preserve, not a size acknowledgement.
                 # Both the subsequent move and resize still require exact bounds.
                 self._window_number = info.number
                 return info.x + info.width, info.y + info.height
         raise RuntimeError(
-            f"WindowServer did not report a stable automatic corner. Last frame: {previous}"
+            f"WindowServer did not report a stable automatic corner. Last frame: {previous}. "
+            f"{await self._describe_mac_windows()}"
         )
 
     async def _confirm_mac_position(self, settings: PetSettings) -> PetSettings:
@@ -460,9 +527,23 @@ class FletWindow:
                         and (info.width, info.height) == expected_size
                     ):
                         if not startup or previous_match == info.number:
-                            self._window_number = info.number
+                            reported = win.left, win.top, win.width, win.height
                             win.left, win.top = target
                             win.width, win.height = expected_size
+                            if reported != (*target, *expected_size):
+                                # The client would apply its outdated report
+                                # together with the next change of the window.
+                                page.update()
+                            if startup:
+                                await self._settle()
+                                info = await self._read_mac_window(settings)
+                                if info is None or (
+                                    (info.number, info.x, info.y, info.width, info.height)
+                                    != (previous_match, *target, *expected_size)
+                                ):
+                                    previous_match = None
+                                    continue
+                            self._window_number = info.number
                             return settings
                         previous_match = info.number
                     else:
@@ -474,10 +555,21 @@ class FletWindow:
                 # it does not wait for the native geometry patch to finish.
                 if info is not None:
                     win.maximized = win.minimized = False
-                    win.left, win.top = info.x, info.y
-                    win.width, win.height = info.width, info.height
+                    top, height = info.y, info.height
+                    # The client skips values that equal the last ones it was
+                    # sent, even if AppKit has changed the window since. If it
+                    # reported the actual bounds already, nothing would be sent
+                    # here and the target below would be skipped as well.
+                    if (info.x, top) != target and (win.left, win.top) == (info.x, top):
+                        top += 2 if top + 1 == target[1] else 1
+                    if (info.width, height) != expected_size and (
+                        (win.width, win.height) == (info.width, height)
+                    ):
+                        height += 2 if height + 1 == expected_size[1] else 1
+                    win.left, win.top = info.x, top
+                    win.width, win.height = info.width, height
                     page.update()
-                    await asyncio.sleep(0.05)
+                    await self._settle()
                 self._set(page, settings)
                 win.opacity = settings.opacity if settings.visible else 0
                 win.visible = True
@@ -486,7 +578,7 @@ class FletWindow:
                 info is not None
                 and (info.width, info.height) == expected_size
                 and info.x == target[0]
-                and await asyncio.to_thread(_below_menu_bar, info, target[1])
+                and await in_thread(_below_menu_bar, info, target[1])
             ):
                 # AppKit never lets a window cover the menu bar. Growing upward
                 # from a fixed corner can ask for that, and this is as far as
@@ -502,7 +594,7 @@ class FletWindow:
             raise RuntimeError(
                 f"WindowServer did not confirm move to {target} at {expected_size}. "
                 f"Observed (window, x, y, width, height): {observations[-8:]}. "
-                f"Client PID: {pid}, Flet bounds: {(win.left, win.top, win.width, win.height)}"
+                f"Client PID: {pid}. {await self._describe_mac_windows()}"
             )
         finally:
             self._placing = False

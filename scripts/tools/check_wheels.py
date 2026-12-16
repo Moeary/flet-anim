@@ -114,9 +114,8 @@ for k in PINS:
 print("All five bridges with inspection and controls loaded from the wheel.")""",
             )
         (work / "scripts/tools").mkdir(parents=True)
-        shutil.copy2(
-            ROOT / "scripts/tools/desktop_smoke.py", work / "scripts/tools/desktop_smoke.py"
-        )
+        for name in ("desktop_smoke.py", "run_example.py"):
+            shutil.copy2(ROOT / "scripts/tools" / name, work / "scripts/tools" / name)
         run("scripts/tools/desktop_smoke.py")
         # The gallery uses a sibling script; only this isolated temp directory
         # is added explicitly, not a checkout or editable source.

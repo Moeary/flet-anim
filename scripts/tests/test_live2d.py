@@ -64,15 +64,20 @@ def test_pose_commands_coalesce_and_validate_before_queueing():
     with pytest.raises(ValueError):
         control.set_parameters({"x": 0.2, "y": float("nan")})
     assert control._take_commands() == [
-        ("parameter", "x", 0.6),
         ("parameter", "y", None),
+        ("parameter", "x", 0.6),
         ("lip_sync", 0.7),
     ]
     control.set_lip_sync(1)
     control.set_parameter("x", 0.3)
     control.reset_parameters()
     control.set_expression("smile", duration=0.5)
-    assert control._take_commands() == [("reset_parameters",), ("expression", "smile", 0.5)]
+    assert control._take_commands() == [
+        ("lip_sync", 1.0),
+        ("parameter", "x", 0.3),
+        ("reset_parameters",),
+        ("expression", "smile", 0.5),
+    ]
     with pytest.raises(ValueError):
         Live2D("test.json", lip_sync_ids="jaw")
     with pytest.raises(ValueError):

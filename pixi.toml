@@ -51,6 +51,7 @@ playwright = ">=1.51,<2"
 [feature.web.tasks]
 web = "python examples/web.py"
 web-test = "python scripts/tools/check_web.py"
+out-of-view-test = "python scripts/tools/check_out_of_view.py"
 static-test = "python scripts/tools/check_static.py"
 
 [feature.quality.pypi-dependencies]
@@ -72,11 +73,15 @@ python = "3.13.*"
 [feature.py314.dependencies]
 python = "3.14.*"
 
+[feature.py315.dependencies]
+python = "3.15.*"
+
 [environments]
 default = ["py313", "models", "desktop"]
 py311 = ["py311", "models"]
 py312 = ["py312", "models"]
 py314 = ["py314", "models"]
+py315 = ["py315", "models"]
 lite = ["py313", "lite"]
 minimum = ["py311", "lite", "minimum"]
 quality = ["py313", "models", "quality"]
@@ -109,6 +114,7 @@ wayland-test = "python scripts/tools/check_wayland.py"
 studio-test = "python scripts/tools/check_studio.py"
 native-wheel = "python scripts/tools/build.py --native"
 wheel-test = { cmd = "python scripts/tools/check_wheels.py", depends-on = ["native-wheel"] }
+packaging-test = "python scripts/tools/check_packaging.py"
 install-test = "python scripts/tools/check_installation.py"
 gallery-test = "python examples/gallery_check.py"
 preview = "python examples/export_preview.py"

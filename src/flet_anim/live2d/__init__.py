@@ -9,8 +9,10 @@ from flet_anim.actions import ActionCatalog, ActionRef
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 
+from ..core._paths import local_path
+from ..core.session import Command
 from ..core.tint import Color, parse_color
-from ..core.view import Callback, _emit
+from ..core.view import Callback, Held, _emit, hold
 from .resources import discover as _discover
 from .resources import stem
 
@@ -39,7 +41,7 @@ def _expression(value: str | Sequence[str] | None) -> str | list[str] | None:
 def _files(paths: Sequence[str | Path]) -> list[str]:
     if isinstance(paths, (str, Path)):
         raise ValueError("extra_motions maps each group to a list of files")
-    return [str(Path(path).expanduser().resolve()) for path in paths]
+    return [str(local_path(path).resolve()) for path in paths]
 
 
 class Live2D(ModelView):
@@ -88,11 +90,11 @@ class Live2D(ModelView):
         self._on_speech_end = on_speech_end
         motions = {group: _files(paths) for group, paths in (extra_motions or {}).items()}
         expressions = {
-            name: str(Path(path).expanduser().resolve())
+            name: str(local_path(path).resolve())
             for name, path in (extra_expressions or {}).items()
         }
         if discover:
-            found, faces = _discover(Path(src).expanduser().resolve())
+            found, faces = _discover(local_path(src).resolve())
             known = {path for paths in motions.values() for path in paths}
             if rest := [str(path) for path in found if str(path) not in known]:
                 motions["Extra"] = motions.get("Extra", []) + rest
@@ -130,8 +132,14 @@ class Live2D(ModelView):
             **kwargs,
         )
 
+    _LOOK = frozenset(("parameter", "offset", "part", "part_visible", "tint", "color"))
+    _NAMES = {
+        **dict.fromkeys(("parameter", "offset", "part", "part_visible"), ((0, False),)),
+        "color": ((1, False),),
+    }
+
     def clone(self, **overrides: Any) -> Self:
-        """New, unmounted player. Keep active motion and automatic behavior, omit callbacks."""
+        """New, unmounted player with the same source and present look, no callbacks."""
         options = self._clone_options()
         state = self.state
         if state:
@@ -148,6 +156,16 @@ class Live2D(ModelView):
                 auto_blink=state["auto_blink"],
                 auto_breath=state["auto_breath"],
             )
+        else:  # Not shown yet. Its changes still wait for the first frame.
+            for name, *args in self._changes():
+                if name in ("expression", "physics"):
+                    options[name] = args[0]
+                elif name in ("blink", "breath"):
+                    options[f"auto_{name}"] = args[0]
+                elif name == "motion":
+                    options.update(motion=(args[0], args[1]), loop=args[2], shuffle=False)
+                elif name == "stop_motion":
+                    options.update(motion=None, shuffle=False)
         if "action" in overrides:
             options.pop("motion", None)
         if "action" in overrides or overrides.get("motion") is not None:
@@ -155,7 +173,9 @@ class Live2D(ModelView):
         elif overrides.get("shuffle", False) is not False:
             options.pop("motion", None)
         options.update(overrides)
-        return type(self)(**options)
+        copy = type(self)(**options)
+        copy._adopt(self._look())
+        return copy
 
     @property
     def motions(self) -> tuple[tuple[str, int], ...]:
@@ -225,6 +245,8 @@ class Live2D(ModelView):
         self, group: str, index: int = 0, *, loop: bool = False, priority: Priority = "force"
     ) -> None:
         """Start a motion. Idle and normal requests never interrupt an equal or higher one."""
+        if not isinstance(group, str) or type(index) is not int or index < 0:
+            raise ValueError("Motions use a group name and an index from zero")
         self._send("motion", group, index, loop, *_priority(priority))
 
     def play_random(
@@ -241,6 +263,43 @@ class Live2D(ModelView):
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Time must be finite and non-negative")
         self._send("seek", float(seconds))
+
+    def _remember(self, held: Held, command: Command) -> None:
+        name, *args = command
+        match name:
+            case "motion" | "random":
+                # Only a repeating motion is worth returning to. Its priority was
+                # relative to the motion that played at the time.
+                kept = 3 if name == "motion" else 2
+                if args[kept - 1]:
+                    hold(held, "motion", (name, *args[:kept]))
+            case "one_shot":
+                if args[2] is not None:
+                    hold(held, "motion", ("motion", *args[2], True))
+            case "stop_motion":
+                hold(held, "motion", command)
+            case "expression":
+                if len(args) == 1:
+                    hold(held, name, command)
+            case "physics" | "blink" | "breath" | "highlight":
+                hold(held, name, command)
+            case "parameter" | "offset" | "part":
+                hold(held, (name, args[0]), command if args[1] is not None else None)
+            case "lip_sync":
+                hold(held, (name,), command if args[0] is not None else None)
+            case "tint":
+                hold(held, name, command if args != [None, None] else None)
+            case "color":
+                key = name, *args[:2]
+                hold(held, key, command if args[2:] != [None, None] else None)
+            case "part_visible":
+                hold(held, (name, args[0]), command if not args[1] else None)
+            case "reset_visibility" | "reset_parameters":
+                names = {"part_visible"}
+                if name == "reset_parameters":
+                    names = {"parameter", "offset", "lip_sync"}
+                for key in [k for k in held if isinstance(k, tuple) and k[0] in names]:
+                    hold(held, key)
 
     async def _dispatch(self, kind, data):
         if kind == "motion_start":
@@ -266,20 +325,10 @@ class Live2D(ModelView):
 
     def reset_visibility(self) -> None:
         """Restore hidden parts while preserving explicit opacity overrides."""
-        with self._guard:
-            for key in list(self._coalesced):
-                if isinstance(key, tuple) and key[0] == "part_visible":
-                    del self._coalesced[key]
-            self._commands.append(("reset_visibility",))
-        self._wake()
+        self._send("reset_visibility")
 
     def reset_parameters(self) -> None:
         """Release all held parameters and reset the model."""
-        with self._guard:
-            self._coalesced.pop("lip_sync", None)
-            for key in list(self._coalesced):
-                if isinstance(key, tuple) and key[0] in ("parameter", "offset"):
-                    del self._coalesced[key]
         self._send("reset_parameters")
 
     def stop_motion(self) -> None:
@@ -318,6 +367,8 @@ class Live2D(ModelView):
         if not math.isfinite(gain) or not 0 < gain <= 10:
             raise ValueError("gain must be in (0, 10]")
         path = Path(audio).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise ValueError(f"Not an audio file: {path}")
         self._send("speak", str(path), float(delay), float(gain))
 
     def stop_speaking(self) -> None:
@@ -391,7 +442,8 @@ class Live2D(ModelView):
                 None if value is None else float(value),
             )
         with self._guard:
-            self._coalesced.update(pending.items())
+            for key, command in pending.items():
+                self._enqueue(command, key)
         if pending:
             self._wake()
 

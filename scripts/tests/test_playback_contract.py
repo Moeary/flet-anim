@@ -85,6 +85,21 @@ async def test_export_round_trip(tmp_path, extension, repeat):
         assert total == pytest.approx(960, abs=10 if extension == "gif" else 1)
 
 
+@pytest.mark.parametrize("extension", ["gif", "apng", "webp"])
+@pytest.mark.parametrize("fps", [60, 120])
+async def test_fast_exports_keep_their_speed_in_browsers(tmp_path, extension, fps):
+    player = anim.Player(anim.sample("dragonbones"), width=32, height=32)
+    output = await player.export(tmp_path / f"fast.{extension}", duration=0.5, fps=fps)
+    times = []
+    with Image.open(output) as image:
+        for i in range(image.n_frames):
+            image.seek(i)
+            image.load()
+            times.append(image.info["duration"])
+    # Browsers show frames of 10 ms or less for 100 ms.
+    assert min(times) > 10 and sum(times) == pytest.approx(500, abs=1)
+
+
 def test_platform_tags_and_mismatched_files(tmp_path, monkeypatch):
     monkeypatch.delenv("MACOSX_DEPLOYMENT_TARGET", raising=False)
     assert native_tag("darwin", "arm64") == "macosx_14_0_arm64"
@@ -193,3 +208,29 @@ async def test_paused_spine_scrub_completes_mix_without_advancing_queue(
         assert (await session.frame(0, ("seek", 0.93))).pixels != seek.pixels
         reference = await session.frame(0, ("animation", "wave", True), ("seek", 0.52))
         assert_same_pose(seek, reference)
+
+
+async def test_rejected_command_keeps_the_renderer_alive():
+    """One bad request is reported. It must not end playback."""
+    view = anim.Gif(anim.sample("gif"), width=32, height=32)
+    with pytest.raises(ValueError, match="animation accepts only finite"):
+        view._send("animation", float("nan"), True)
+    assert view._take_commands() == []
+    async with view.session() as session:
+        for command in (("animation", ["tag"], True), ("seek", "soon"), ("seek",), ("unknown", 1)):
+            frame = await session.frame(0.05, command)
+            assert [name for name, _ in frame.events] == ["error"]
+            assert frame.events[0][1]
+        assert not (await session.frame(0.05)).events
+
+
+def test_pose_comparison_allows_rounding_only(assert_same_pose):
+    def frame(*values):
+        return anim.Frame(8, 8, bytes(values).ljust(256, b"\x64"), {}, [])
+
+    plain = frame()
+    assert_same_pose(frame(0x65, 0x63), plain)
+    with pytest.raises(pytest.fail.Exception, match="changed 1 values"):
+        assert_same_pose(frame(0x66), plain)
+    with pytest.raises(pytest.fail.Exception, match="changed 9 values"):
+        assert_same_pose(frame(*[0x65] * 9), plain)

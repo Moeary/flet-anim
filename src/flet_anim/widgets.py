@@ -13,6 +13,8 @@ import flet as ft
 
 from .actions import Action, ActionRef, Motion
 from .core import AnimationEvent, AnimationView, EventName
+from .core._names import unknown
+from .core._standalone import Standalone
 from .core.raster import RasterView
 from .dragonbones import DragonBones
 from .live2d import Live2D
@@ -55,7 +57,7 @@ class _Binding:
         self.connect(self.player)
 
 
-class _Picker(ft.Dropdown):
+class _Picker(Standalone, ft.Dropdown):
     def __init__(
         self,
         player: AnimationView | None = None,
@@ -116,7 +118,7 @@ class _Picker(ft.Dropdown):
         for key, item in self._items.items():
             if item == value:
                 return key
-        raise ValueError(f"Unknown selection: {value!r}")
+        raise unknown("selection", value, (key for key, v in self._items.items() if v is not None))
 
     def refresh(self) -> None:
         raise NotImplementedError
@@ -142,6 +144,7 @@ class MotionPlayer(_Picker):
     """
 
     def refresh(self) -> None:
+        self._own()
         actor = self.player
         items: list[tuple[str, str, Motion | None]] = []
         selected: Motion | None = None
@@ -177,7 +180,7 @@ class MotionPlayer(_Picker):
             try:
                 return actor.actions[motion].motion
             except KeyError as exc:
-                raise ValueError(f"Unknown motion: {motion!r}") from exc
+                raise unknown("motion", motion, actor._info.get("motions", {})) from exc
         return motion
 
     def select(self, motion: ActionRef | None, *, loop: bool = True) -> None:
@@ -222,6 +225,7 @@ class SkinSelector(_Picker):
         return selection if isinstance(selection, str) else None
 
     def refresh(self) -> None:
+        self._own()
         actor = self.player
         items: list[tuple[str, str, Motion | None]] = []
         active = None
@@ -255,7 +259,7 @@ class SkinSelector(_Picker):
             self.update()
 
 
-class ParameterEditor(ft.Container):
+class ParameterEditor(Standalone, ft.Container):
     """A Live2D parameter picker with a range-aware slider and per-ID release."""
 
     def __init__(self, player: Live2D | None = None, *, language: Language = "en", **layout: Any):
@@ -330,6 +334,7 @@ class ParameterEditor(ft.Container):
         return tuple(self._limits)
 
     def refresh(self) -> None:
+        self._own()
         actor = self._binding.player
         info = actor._info if actor else {}
         self._limits = {
@@ -396,7 +401,7 @@ class ParameterEditor(ft.Container):
         self.set_value(None)
 
 
-class AnimationTimeline(ft.Container):
+class AnimationTimeline(Standalone, ft.Container):
     """Seek a bounded animation, preserving play/pause and ignoring stale drags."""
 
     def __init__(
@@ -442,6 +447,7 @@ class AnimationTimeline(ft.Container):
         self.refresh()
 
     def refresh(self) -> None:
+        self._own()
         player = self.player
         if self._drag is not None:
             return

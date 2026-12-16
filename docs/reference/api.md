@@ -41,9 +41,9 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | --- | --- | --- |
 | `live2d` | `Live2D` | Cubism 3 至 5 的模型 JSON，包含 `.moc3` 与纹理引用。支持 ViewerEX 提取后的 `model0.json`。不支持 Cubism 2 的 .moc |
 | `spine` | `Spine` | Spine 3.8、4.0、4.1、4.2、4.3 JSON / 二进制骨骼和图集，或 ViewerEX 包装 JSON。支持多页、多 Atlas、加权网格和裁剪 |
-| `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序和常用单骨与双骨 IK |
-| `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，标签和常用混合模式 |
-| `sheet` | `SpriteSheet` | 规则行列图集，或 TexturePacker / Aseprite 导出的 JSON、帧时长、标签和裁边信息 |
+| `dragonbones` | `DragonBones` | DragonBones JSON 骨骼与纹理 JSON。实现图像插槽、子骨架、骨骼层级、关键帧、换肤、网格、FFD、绘制顺序、混合模式和单骨与双骨 IK |
+| `aseprite` | `Aseprite` | .ase、.aseprite，RGBA、灰度或索引色，原始、压缩、链接图块，瓦片地图，标签和全部混合模式 |
+| `sheet` | `SpriteSheet` | 规则行列图集，或 TexturePacker / PixiJS / Aseprite 导出的 JSON、帧时长、标签和裁边信息 |
 | `sequence` | `ImageSequence` | 目录按数字自然排序，文件列表按输入顺序。支持 `pattern` 和 `frame_rate`，`reload()` 可以切换到另一份有序列表或目录 |
 | `image`、`webp`、`apng`、`gif` | `AnimatedImage`、`Gif` | 采用文件内的逐帧时长。可以显式覆盖帧率。APNG 独立默认封面不计入播放 |
 | `lottie` | `Lottie` | Lottie JSON、gzip TGS、dotLottie 的 .lottie 归档。支持命名时间标记和指定归档中的动画 ID |
@@ -51,7 +51,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 ## 播放和事件
 
-所有控件支持 `play()`、`pause()`、`resume()`、`stop()`、`restart()`、`reload(src=None)`，以及 `speed`、`paused`、`src`。换文件时 `reload` 重用原构造参数，换格式或图集应创建新控件。`await player.capture()` 返回当前画面的 Pillow RGBA 图像，需要先挂载并等到首帧显示。Rive 的 capture 从 Flutter 读取，其他播放器使用已确认的渲染帧。
+所有控件支持 `play()`、`pause()`、`resume()`、`stop()`、`restart()`、`reload(src=None)`，以及 `speed`、`paused`、`src`。换文件时 `reload` 重用原构造参数，之后所作的更改不保留，换格式或图集应创建新控件。播放器移出页面再加回，或网页断线重连时，会重新加载模型并恢复皮肤、循环动作、颜色、参数等持续生效的更改，动画从头开始。`await player.capture()` 返回当前画面的 Pillow RGBA 图像，需要先挂载并等到首帧显示。Rive 的 capture 从 Flutter 读取，其他播放器使用已确认的渲染帧。
 
 除了 Rive，控件都继承 `AnimationView`，接受以下参数。
 
@@ -67,7 +67,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | `loop` | True，Live2D 默认 False | 显式动作或帧序列循环。单次播放的 Spine 和帧序列到末尾自动暂停 |
 | `on_ready` | None | 首帧经客户端确认后触发，数据是模型信息 |
 | `on_hit` | None | 点击结果，坐标为物理像素，左上角是原点 |
-| `on_error` | None | 加载或控制指令错误说明 |
+| `on_error` | None | 加载或控制指令错误说明。指令出错不会中断播放。未设置时错误写入日志，加载失败或播放终止的原因还会显示在播放器的位置上，网页访客只看到一句通用说明 |
 | `on_loop` | None | 有限时间轴一次更新跨过循环时调用一次。状态中的 `loops_crossed` 是本帧跨过的次数。Live2D 只统计 SDK 报告结束并由本库重播的动作 |
 | `on_complete` | None | 非循环的有限时间轴播放结束，返回当帧状态。Live2D 使用动作回调 |
 
@@ -77,18 +77,19 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 - `set_view(zoom=1, x=0, y=0)` 设置缩放和平移。x 正向朝右，y 正向朝上，以半幅为一单位。无参数时回到初始构图。
 - `set_mirrored(enabled=True)` 左右翻转，指针与查询坐标随之换算。也可在构造时传入 `mirrored=True`。
-- `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。
+- `await player.flush(timeout=30)` 在控件已挂载时等待此前命令对应的帧，返回 `Frame`。暂停中也可以使用。适合在按钮事件中执行 `player.seek(t)` 后获取对应画面。请在播放器自身回调之外调用。卸载或重载会中止等待。播放器不在屏幕上时没有新画面，等待会以 `TimeoutError` 结束，播放器本身不受影响。
+- 播放器滚出列表、所在标签页未选中，或自身、父容器、主窗口被隐藏时，播放会暂停，不触发 `on_error`。重新显示后从原姿势继续。
 - 从页面移除控件并执行 `page.update()` 后，可用 `await player.wait_closed(timeout=30)` 等待该控件的资源回收。重载会先释放旧会话再启动新渲染。独立播放器之间可并行。不要在播放器自身回调中等待 `flush()` 或 `wait_closed()`。
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
-- `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载或进程失败需要显式 `reload()`。
+- `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载失败需要显式 `reload()`。渲染进程若在播放 10 秒以上后意外退出或停止响应（例如显卡驱动重置），播放器会带着当前的外观和动作自动重启一次并记录警告。十分钟内再次失败则触发 `on_error`，此后同样需要 `reload()`。
 - 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
-- `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。
+- `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。`export(current=True)` 会带上此后所作的换装、动作、染色等持续生效的更改。
 
 ### 同一个播放器的多个订阅者
 
 `unsubscribe = actor.subscribe("hit", handler)` 在原来的 `on_hit` 回调之外新增独立观察者。调用 `unsubscribe()` 取消该订阅，重复取消安全。支持字符串和 `anim.EventName` 枚举。常用事件为 `ready`、`hit`、`loop`、`complete`、`error`，两种模型共有 `animation_event`，另有 Spine 的 `animation_change`、`track_event` 和 Live2D 的 `motion_start`、`motion_end`、`speech_end`。只会收到订阅之后的事件。
 
-每个监听器都会收到独立的 `AnimationEvent` 快照。先执行构造时的回调，再按订阅顺序依次执行同步或异步函数。调度期间取消的回调会跳过，新增的回调从下一次开始。更换源时，旧模型尚未发出的事件会停止分发。请在页面的事件循环中绑定和移除 UI 监听器。需要等待下一帧时，请在回调外调用 `flush()`。
+每个监听器都会收到独立的 `AnimationEvent` 快照。先执行构造时的回调，再按订阅顺序依次执行同步或异步函数。调度期间取消的回调会跳过，新增的回调从下一次开始。更换源时，旧模型尚未发出的事件会停止分发。请在页面的事件循环中绑定和移除 UI 监听器。需要等待下一帧时，请在回调外调用 `flush()`。画面会等回调结束才继续，耗时的工作请交给 `page.run_task()`。回调抛出的错误会连同出错位置写入日志，不会停止播放。
 
 ## 可组合的 Flet 控件
 
@@ -150,13 +151,15 @@ actor.set_parameter("ParamAngleX", None)
 - Spine 的 `set_skin()` 可接受皮肤列表。`set_attachment`、`set_color`、`set_slot_color`、`set_bone`、`move_bone`、`follow_pointer`、`set_constraint`、`set_physics`、`nudge_physics` 和 `get_shapes()` 见[模型控制](../guide/model-controls.md)。
 - `set_overlay(track, name, loop=True, mix=0.0, alpha=1.0, speed=1, additive=False, reverse=False)` 控制 1 至 31 号附加轨道，传入 None 清除对应轨道。附加轨道的效果受动作所含关键帧影响。当前队列和叠加轨道见 `state["queue"]`、`state["overlays"]`。
 - Spine 可指定 `atlas` 路径或路径列表、`family`、`pma` 和数值 `fit`。`refit()` 使用下一帧重新计算固定构图。命中检测按绘制顺序和裁剪后的三角形返回顶层插槽，不排除贴图内透明像素。
-- DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x 单图集 JSON，尚未覆盖二进制格式、嵌套子骨架、所有约束和引擎事件。
+- DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x JSON，自动读取编号的多个图集，也可用 `atlas=[...]` 指定，支持嵌套子骨架、共享网格、骨骼继承选项、IK 关键帧、透明度和常用混合模式。未选中的皮肤内容取自默认皮肤。未指定 `animation` 时播放文件的默认动作，没有则播放第一个。尚未覆盖二进制格式、路径约束、曲面骨骼和引擎事件。
 
 ### 逐帧与矢量动画
 
-- `frame_rate` 设置图片、序列帧或网格的源帧率。`filtering="nearest"` 保留像素边缘。图集和 Aseprite 可用 `tag` 选择起始标签。
-- Aseprite 支持图层组和常用混合模式。Tilemap、部分高级混合模式需要先栅格化。不会写回编辑工程。
-- Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。以 rlottie 的渲染能力为限，暂不支持 dotLottie 高级状态机或主题。
+- `frame_rate` 设置图片、序列帧或网格的源帧率。`filtering="nearest"` 保留像素边缘。图集和 Aseprite 可用 `tag` 选择起始标签。图片中不超过 10 毫秒的帧时长按 100 毫秒播放，与浏览器一致，需要更快时指定 `frame_rate`。各帧尺寸不同时按最大的尺寸居中，缩放比例不变。
+- 行列图集用 `frame_count` 略去末尾的空格，用 `animations={"left": range(0, 4), "right": range(4, 8)}` 按从 0 开始的帧号命名动作，再用 `tag` 或 `set_animation()` 选择。JSON 图集读取 Aseprite 标签和 PixiJS 的 `animations`，也可用这个参数补充。打包工具拆成多页的图集（PixiJS 的 `related_multi_packs`、Phaser 的 `textures`）会合并读取，各页的帧按名称中的数字排序。
+- Aseprite 支持图层组、瓦片地图（含翻转）和编辑器的全部 18 种混合模式。引用外部文件的瓦片集需要先嵌入工程。不会写回编辑工程。
+- Lottie 的 `animation` 可选择 dotLottie 中的 ID，`set_animation(name)` 选择文档内标记。多动画归档优先使用显式 ID，然后检查初始动画、清单中的第一个动画和归档顺序。被读取的清单、动画与引用图片合计限制为 32 MiB。暂不支持 dotLottie 高级状态机或主题。
+- Lottie JSON 引用的图片从文件旁读取，单个动画合计不超过 32 MiB，缺少图片时报错。网址上的图片需要先保存到本地。渲染由 rlottie 完成，它画不出文字图层、表达式、特效、混合模式、图层样式等内容。文件中含有这些内容时会写一条警告日志，`player.info["unsupported"]` 列出名称。文字可在编辑器中先转成形状，表达式可先转成关键帧，再导出。
 - Rive 的 `artboard`、`animation`、`animations`、`state_machines` 指定画板和轨道，`set_animation(name)`、`set_state_machine(name)` 可在运行时切换。循环由文件定义。网页使用 `web_asset` 指定站点公开资源的相对路径，默认取本地文件名。Rive 使用 Flutter 原生渲染，没有 Python 离屏 session、逐帧 seek 或离屏导出。
 
 ## 独立渲染与导出
@@ -180,7 +183,7 @@ if __name__ == "__main__":
 
 `session()` 返回实现 `Session` 协议的单次使用会话，配合 `async with` 使用。需要重新打开时请创建新会话。`close()` 可重复等待。`frame(delta, *commands)` 先处理命令，再推进 0 至 60 秒。每个命令是以非空名称开头的元组或列表，只传入可序列化的有限值。结构错误会直接抛出 `ValueError`，不会关闭会话。后端拒绝动作或参数时，请检查 `Frame.events` 中的 `["error", 消息]`。取消已提交的请求、超时或渲染器退出后请重新创建会话。返回的 `Frame.pixels` 是紧密排列的预乘 RGBA8888。`Frame.image()` 转为普通 RGBA。原生模型仍需桌面 OpenGL 上下文。
 
-`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
+`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), current=False, overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。浏览器会放慢每帧不超过 10 毫秒的动画，所以帧率最高取 GIF 50、WebP 和 APNG 90，更高的 `fps` 按上限导出，总时长不变。`overwrite=True` 也不会覆盖播放器正在读取的模型、贴图、图集或序列帧。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
 
 ## 平台
 

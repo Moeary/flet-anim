@@ -10,7 +10,19 @@ from typing import Any, Self
 
 from PIL import Image
 
-from .session import Command, Frame, RenderError, finish_cleanup, frame_size, validate_frame
+from ._names import unknown
+from ._threads import settled
+from .session import (
+    Command,
+    Frame,
+    RenderError,
+    describe,
+    describe_load,
+    finish_cleanup,
+    frame_size,
+    validate_frame,
+    wait_awake,
+)
 from .view import AnimationView
 
 
@@ -35,9 +47,9 @@ class Timeline:
         self.select(tag)
 
     def select(self, tag):
-        indices = range(len(self.holds)) if tag is None else self.tags.get(tag)
-        if not indices or any(i < 0 or i >= len(self.holds) for i in indices):
-            raise ValueError(f"Unknown or invalid animation: {tag}")
+        if tag is not None and tag not in self.tags:
+            raise unknown("animation", tag, self.tags)
+        indices = range(len(self.holds)) if tag is None else self.tags[tag]
         self.tag = tag
         self.indices = indices
         self.ends = []
@@ -115,7 +127,7 @@ class RasterSession:
         self.timeout = timeout
         self.source_type = source_type
         self.options = dict(options)
-        self.loop = self.options.pop("loop")
+        self.loop = bool(self.options.pop("loop"))
         self.filter = self.options.pop("filtering")
         self.mirrored = bool(self.options.pop("mirrored", False))
         self.info = {}
@@ -155,11 +167,15 @@ class RasterSession:
                 return fn(*args)
             if self._executor is None:
                 raise RenderError("No open renderer")
-            async with asyncio.timeout(self.timeout):
-                return await asyncio.get_running_loop().run_in_executor(self._executor, fn, *args)
+            call = asyncio.get_running_loop().run_in_executor(self._executor, settled, fn, *args)
+            return await wait_awake(call, self.timeout)
         except TimeoutError as exc:
             raise RenderError("Software renderer timed out") from exc
+        except RenderError:
+            raise
         except Exception as exc:
+            if self._source is None:
+                raise RenderError(describe_load(exc, self.options.get("src", "the model"))) from exc
             raise RenderError(f"{type(exc).__name__}: {exc}") from exc
 
     def _draw(self, delta, commands):
@@ -167,8 +183,8 @@ class RasterSession:
         if source is None:
             raise RenderError("No open renderer")
         events: list[list[Any]] = []
-        hits = []
-        for name, *values in commands:
+        hits, rejected = [], []
+        for index, (name, *values) in enumerate(commands):
             try:
                 if name == "view":
                     self._view = tuple(values)
@@ -179,7 +195,7 @@ class RasterSession:
                 elif name == "animation":
                     source.select(values[0])
                     self.info = source.info
-                    self.loop = values[1]
+                    self.loop = bool(values[1])
                     self._clock = 0.0
                     self._iterations = 0
                 elif name == "restart":
@@ -194,8 +210,9 @@ class RasterSession:
                     source.command(name, *values)
                 else:
                     raise ValueError(f"Unsupported command: {name}")
-            except (ValueError, IndexError, KeyError, TypeError) as error:
-                events.append(["error", str(error)])
+            except Exception as error:
+                events.append(["error", describe(error)])
+                rejected.append(index)
         duration = source.duration
         value = self._clock + delta
         finished = not self.loop and value >= duration - 1e-10
@@ -218,7 +235,13 @@ class RasterSession:
             state = {"frame": cache_key[1], "animation": cache_key[0]}
         else:
             source.loop = self.loop
-            original, state = source.pose(self._clock)
+            try:
+                original, state = source.pose(self._clock)
+            except Exception as exc:
+                # Some damage shows only when its frame is due.
+                action = f"draw frame {cache_key[1]} of" if cache_key else "draw"
+                src = self.options.get("src", "the model")
+                raise RenderError(describe_load(exc, src, action)) from exc
             result = _place(
                 original, self.width, self.height, self._view, self.filter, self.mirrored
             )
@@ -238,6 +261,8 @@ class RasterSession:
             iterations=self._iterations,
             loops_crossed=crossed,
         )
+        if rejected:
+            state["_rejected"] = rejected
         return Frame(self.width, self.height, pixels, state, events)
 
     async def frame(self, delta: float = 0, *commands: Command) -> Frame:

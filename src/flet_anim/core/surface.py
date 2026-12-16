@@ -128,6 +128,11 @@ class Surface:
         np.frombuffer(shared, np.uint8).reshape(rows.shape)[:] = rows[::-1]
 
     def close(self):
+        # PyOpenGL raises for any earlier error of a native library. That would
+        # hide the actual reason for closing.
+        for _ in range(16):
+            if GL.glGetError() == GL.GL_NO_ERROR:
+                break
         if not self.legacy:
             GL.glDeleteRenderbuffers(1, [self.depth])
         self._delete(1, [self.fbo])

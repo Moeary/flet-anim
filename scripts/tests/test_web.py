@@ -20,6 +20,19 @@ from flet_anim.web import _FinishDisconnect
 PYODIDE = SimpleNamespace(platform="emscripten")
 
 
+def test_install_hints_keep_the_installed_flet(monkeypatch):
+    from flet_anim import _flet_extra
+
+    monkeypatch.setattr(_flet_extra, "version", lambda name: "1.2.0")
+    assert _flet_extra.requirement("web") == "flet[web]==1.2.0"
+
+    def missing(name):
+        raise _flet_extra.PackageNotFoundError(name)
+
+    monkeypatch.setattr(_flet_extra, "version", missing)
+    assert _flet_extra.requirement("desktop") == "flet[desktop]"
+
+
 def test_light_import_without_shared_memory_or_web_server():
     # Pyodide has multiprocessing stubs but no _posixshmem extension.
     roots = [str(Path(mod.__file__).resolve().parents[1]) for mod in (anim, ft, Image)]

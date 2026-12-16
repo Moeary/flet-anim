@@ -44,6 +44,25 @@ def test_explicit_conflicting_binding_fails_before_glfw(monkeypatch):
     assert os.environ["PYOPENGL_PLATFORM"] == "glx"
 
 
+@pytest.mark.parametrize("bundled", [True, False])
+def test_linux_worker_does_not_search_for_the_bundled_glfw(monkeypatch, tmp_path, bundled):
+    # The search of glfw runs sys.executable, which can be the application itself.
+    library = tmp_path / "x11" / "libglfw.so"
+    library.parent.mkdir()
+    if bundled:
+        library.touch()
+    for name in ("PYOPENGL_PLATFORM", "PYGLFW_LIBRARY_VARIANT", "PYGLFW_LIBRARY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DISPLAY", ":99")
+    spec = SimpleNamespace(origin=str(tmp_path / "__init__.py"))
+    monkeypatch.setattr(_worker, "find_spec", lambda name: spec)
+    _worker._linux_graphics()
+    assert os.environ.get("PYGLFW_LIBRARY") == (str(library) if bundled else None)
+    monkeypatch.setenv("PYGLFW_LIBRARY", "chosen")
+    _worker._linux_graphics()
+    assert os.environ["PYGLFW_LIBRARY"] == "chosen"
+
+
 def egl_driver():
     calls = []
 

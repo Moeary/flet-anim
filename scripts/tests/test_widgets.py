@@ -101,7 +101,7 @@ def test_live_editor_owns_only_selected_parameter():
     assert editor.value == 1
     editor.set_value(None)
     assert editor.value == 0.3
-    assert actor._take_commands() == [("parameter", "Jaw", None), ("parameter", "Turn", -2)]
+    assert actor._take_commands() == [("parameter", "Turn", -2), ("parameter", "Jaw", None)]
     with pytest.raises(ValueError):
         editor.set_value(float("nan"))
     with pytest.raises(KeyError):

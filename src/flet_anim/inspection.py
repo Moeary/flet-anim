@@ -47,6 +47,8 @@ def _scan_native(timeout, *args) -> ModelStructure:
         )
     import multiprocessing as mp
 
+    from .core._spawn import start
+
     ctx = mp.get_context("spawn")
     read, write = ctx.Pipe(duplex=False)
     with read:
@@ -54,7 +56,7 @@ def _scan_native(timeout, *args) -> ModelStructure:
             proc = ctx.Process(
                 target=_serve_scan, name="FletAnim-inventory", args=(write, *args), daemon=True
             )
-            proc.start()
+            start(proc)
         try:
             if not read.poll(timeout):
                 raise RenderError(f"Model inspection timed out after {timeout:g}s")
@@ -83,8 +85,8 @@ def inspect_model(
     Binary Spine requires a matching inspection-capable bridge. An atlas
     is optional. Supplying one also resolves the atlas and its page mapping.
     Live2D needs the Cubism Core library of build-live2d, or another trusted one.
-    Native reads use spawn. Guard the entry point and use asyncio.to_thread
-    if calling this synchronous function from a running Flet application.
+    Native reads use a separate process. Use asyncio.to_thread if calling this
+    synchronous function from a running Flet application.
     """
     from .live2d.inspection import from_display
     from .spine.inspection import read_json

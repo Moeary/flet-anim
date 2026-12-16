@@ -492,7 +492,7 @@ def test_public_commands_and_clone():
     for bad in (
         lambda: view.play_motion("Tap", priority="high"),
         lambda: view.seek(-1),
-        lambda: view.set_color("red"),
+        lambda: view.set_color("no-color"),
         lambda: view.offset_parameter("Angle", math.inf),
         lambda: view.set_expression([]),
         lambda: view.set_expression(["Smile", "Wink"], duration=1),

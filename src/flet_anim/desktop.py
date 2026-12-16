@@ -86,4 +86,9 @@ async def close_desktop(
             raise BaseExceptionGroup("Animation shutdown failed", failures)
     finally:
         if destroy:
-            await page.window.destroy()
+            try:
+                await page.window.destroy()
+            except RuntimeError as exc:
+                # The client has quit already, possibly before it could answer.
+                if str(exc) != "Session closed":
+                    raise

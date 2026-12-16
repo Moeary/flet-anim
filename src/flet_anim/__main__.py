@@ -1,6 +1,7 @@
 """FletAnim local diagnostics and animation preview."""
 
 import argparse
+import io
 import json
 import math
 import os
@@ -172,6 +173,9 @@ async def _pet(args):
 
 
 def main():
+    # Model names may not fit the encoding of a console. Escape them instead of stopping.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="flet-anim", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="cmd", required=True)
@@ -381,6 +385,8 @@ def main():
 
         try:
             files = find_models(args.folder, recursive=not args.shallow)
+        except NotADirectoryError:
+            parser.error(f"Expected a folder: {args.folder}")
         except OSError as exc:
             parser.error(str(exc))
         print(json.dumps([asdict(m) for m in files], default=str, indent=2))
@@ -467,6 +473,8 @@ def main():
     try:
         source = args.src or sample(args.sample or "aseprite")
         kind = detect(source) if args.kind == "auto" else args.kind
+    except json.JSONDecodeError as exc:
+        parser.exit(1, f"{source} is not valid JSON: {exc}\n")
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     options = {"atlas": args.atlas} if args.atlas else {}
@@ -480,7 +488,11 @@ def main():
             async with ctrl.session() as s:
                 return {"kind": kind, **s.info}
 
-        print(json.dumps(asyncio.run(inspect()), ensure_ascii=True, allow_nan=False, indent=2))
+        try:
+            result = asyncio.run(inspect())
+        except (ValueError, RuntimeError, OSError, TypeError) as exc:
+            parser.exit(1, f"{exc}\n")
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
         return
 
     try:

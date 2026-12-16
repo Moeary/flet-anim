@@ -18,6 +18,10 @@ from PIL import Image
 
 import flet_anim as anim
 
+# Isolated runs (python -I) leave this directory out of the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_example import show_window  # noqa: E402
+
 passed = False
 
 
@@ -57,9 +61,8 @@ async def main(page: ft.Page):
     browser = runpy.run_path(str(entry))["ActionBrowser"](page)
     shot = ft.Screenshot(content=browser.root, expand=True)
     page.add(shot)
-    page.window.visible = True
-    page.update()
     try:
+        await show_window(page)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "naked.model3.json"
             path.write_text(

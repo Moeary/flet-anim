@@ -17,6 +17,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from examples.studio import SAMPLE, Studio  # noqa: E402
 
+# Isolated runs (python -I) leave this directory out of the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_example import show_window  # noqa: E402
+
 success = False
 
 
@@ -41,8 +45,7 @@ async def main(page):
         screenshot = ft.Screenshot(content=studio.root, expand=True)
         page.add(screenshot)
         await asyncio.sleep(0.3)
-        page.window.visible = True
-        page.update()
+        await show_window(page)
         studio.load(SAMPLE)
         model = studio.current
         await wait_for(studio, lambda: model.frames_rendered >= 12)

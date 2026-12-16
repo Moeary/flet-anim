@@ -17,7 +17,52 @@
 - Show a Spine model's most complete skin when its default skin is empty, and frame it by its first pose when the setup pose is far away.
 - Add a user guide and group the documentation into guides, reference and project notes. Move tools and tests under `scripts/`.
 - Add a release workflow with Trusted Publishing for PyPI and TestPyPI.
-- Wait for a covered or slow window to paint a new player instead of failing with an empty TimeoutError.
+- Pause a player that leaves the screen, and resume it from the same pose. A list scrolled on, another tab, a hidden parent or window used to end playback for good after ten seconds.
+- Keep the skin, animation, colors, parameters and other lasting changes when a player leaves the page and returns, or when a browser reconnects. `reload()` still starts from the creation options. A finished player plays again when it returns.
+- Copies of a Spine or Live2D player, pets summoned from a preview and saved pet layouts keep colors, hidden parts, held bones and parameters. `export(current=True)` renders the present look instead of the creation options.
+- macOS: show a new pet only after the client has reported its position. The overlap could hide the new window again and quit its client. Set the window style before the size, so that AppKit no longer takes the height of the title bar off a new pet.
+- Renderers no longer run the application's script again. A script that ends with a bare `ft.run(main)` works, and large applications start their models faster.
+- Survive a system sleep on Windows. Pending frames used to time out on wakeup.
+- Report a rejected command through `on_error` without ending playback. Values that cannot reach the renderer raise `ValueError` in the calling method. Commands now keep their call order.
+- Restart a renderer once by itself, with the current look, if it fails after running for ten seconds, such as after a graphics driver reset.
+- Escape model names that a console cannot display, such as symbols on Chinese Windows, instead of stopping `inspect --tree`.
+- End `python -m flet_anim inspect` with a short message instead of a traceback when a file cannot be loaded.
+- Support PyInstaller and `flet pack` with bundled hooks. Every player in a packaged application used to open the whole application again, without end.
+- Keep players running while long jobs of the application occupy the threads of `asyncio.to_thread`. Spine, Live2D and Lottie used to stop with "Renderer timed out".
+- Continue playback when an event handler awaits a cancelled task, and log where a failing handler went wrong.
+- DragonBones: follow the official runtime where files leave out default values. Slots showed the wrong picture after a key without a value, color keys after a default one were ignored, and pivots, skews and the last key of a timeline were misread.
+- DragonBones: support nested armatures, shared meshes, chained curves, bone inheritance flags, IK keys, opacity, blend modes, scaled and multiple atlases and default actions. A skin takes what it leaves out from the default skin.
+- DragonBones: draw meshes two to four times faster.
+- Name the control in the error about an unknown argument, such as `Gif()` instead of `Container.__init__()`.
+- Show image frames that claim 10 ms or less for 100 ms, like browsers do. Many GIF files played ten times too fast.
+- Keep one scale for sequences and sprite sheets whose frames differ in size. Smaller frames used to grow to the full size.
+- Sprite sheets: read the `animations` of PixiJS files, name sequences of a grid with `animations` and leave out empty cells with `frame_count`.
+- Reject DragonBones regions outside the texture. A damaged atlas could use up all memory.
+- Explain common mistakes with a source: web addresses, missing files and the folder that was searched, texture or `.moc3` files, videos, and folders that hold a model.
+- Suggest similar or available names when an animation, skin, bone, slot, motion, expression, parameter or part is unknown.
+- End `build-spine` and `build-live2d` with advice instead of a traceback when CMake, a compiler or the SDK is missing or a download is damaged.
+- Lottie: draw images that are separate files, WebP and GIF images, and images whose size differs from the document. They used to be invisible.
+- Lottie: open archives of the official dotLottie tool that contain images.
+- Lottie: draw files correctly whatever the order of their fields. Layers without the optional `ddd` field did not turn, and some files crashed the renderer.
+- Lottie: log a warning and list in `info["unsupported"]` what the renderer leaves out, such as text, expressions, effects and blend modes.
+- Sprite sheets: read sheets that a packing tool split into several pages, in the PixiJS and Phaser formats. Only the first page used to play.
+- Say what to export when a source is an editor project, such as `.spine`, `.cmo3` or `.psd`, and name the file and frame when a damaged frame is due during playback.
+- Exports limit the frame rate to what browsers show, 50 for GIF and 90 for WebP and APNG. A GIF exported at 60 fps took almost three times as long in a browser.
+- Log a warning with similar names when `on_tap()` names a target that the loaded model does not have. Such taps used to do nothing.
+- Accept the colors of Flet, such as `ft.Colors.RED` and `ft.Colors.with_opacity()`, and `#RGB` wherever a model takes a color.
+- Find relative paths beside the main script and in its `assets` folder too, like `ft.Image` does. Applications started from another folder used to miss their files.
+- Aseprite: draw tilemap layers, including flipped tiles, and support all 18 blend modes. Soft light now has the formula of the editor.
+- Report a DragonBones mesh with incomplete weights at once. On Python 3.11 the player used to wait until its timeout.
+- Allow PyOpenGL 4.
+- Free the frame memory of players that are still open when an application exits. Python used to warn about leaked objects.
+- Prevent Linux renderers from starting an application built with `flet build` while they look for GLFW.
+- Support Flet's declarative components. Players and their controls used to fail with "Frozen controls cannot be updated", and one created by every render left its predecessor's renderer running. Use `ft.use_memo` to keep a player across renders.
+- Show why a player stays empty when it cannot load or stops and no `on_error` handler is set. Visitors of a website only see a general message.
+- Keep a player loadable after `follow_pointer()` received an unknown bone. Leaving and returning to the page used to end in an error.
+- Reject missing or non-text animation, bone, slot, part and parameter names at the call, and name the unknown bone or slot in `on_error`.
+- Refuse to export over a texture, atlas, sequence frame or other file that the player reads, even with `overwrite=True`.
+- Suggest the Flet extra that matches the installed Flet instead of always naming 1.1.4.
+- Name the model in errors about damaged files, and the signal when a native renderer crashes.
 - Verify macOS companion positions against the native window, and keep pets inside their corner while scaling and restoring.
 - List Live2D and Spine actions by index, stable key or native value with `list_actions()`, `.actions`, `.pairs()` and `.as_dict()`. Use `action=` at construction or `play_action()` after selection.
 - Keep JSON action enumeration independent of graphics drivers, textures and motion files. Inspect binary Spine skeletons through the matching native bridge.

@@ -50,7 +50,7 @@ if __name__ == "__main__":
     anim.run_desktop(main)
 ```
 
-`anim.Player` 会按文件内容选择播放器。请保留 `if __name__ == "__main__":`，Live2D 和 Spine 的渲染进程依赖它。
+`anim.Player` 会按文件内容选择播放器。Live2D 和 Spine 在独立进程里渲染，这些进程不会重新执行你的脚本，所以直接写 `ft.run(main)` 也可以。
 
 ## 3. 加载 Live2D 或 Spine 模型
 
@@ -110,6 +110,31 @@ def setup(actor: anim.Live2D | anim.Spine) -> None:
 ```
 
 模型专属信息在首帧后才齐全。请在 `on_ready` 回调或 `actor.subscribe("ready", ...)` 中调用这类设置。完整列表见 [API](../reference/api.md)。
+
+### 在声明式组件中使用
+
+在 `@ft.component` 函数里用 `ft.use_memo` 创建播放器。组件每次重新渲染都会再执行一遍函数，`use_memo` 让它一直返回同一个播放器，播放不会中断：
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+@ft.component
+def Hero():
+    count, set_count = ft.use_state(0)
+    player = ft.use_memo(lambda: anim.Gif("hero.gif", width=240, height=240), [])
+    return ft.Column(
+        [player, ft.Button(f"点击 {count}", on_click=lambda: set_count(count + 1))]
+    )
+
+
+ft.run(lambda page: page.render(Hero))
+```
+
+相对路径先从当前目录找，再从主脚本所在目录和其中的 `assets` 文件夹找，所以素材可以和 Flet 的图片一样放在 `assets` 里，直接写文件名。
+
+直接在函数里写 `anim.Gif(...)` 也能显示，但每次渲染都会换成新的播放器，从头播放并重新加载模型。需要随状态更换素材时，把它放进依赖列表，例如 `ft.use_memo(lambda: anim.Spine(path), [path])`。`MotionPlayer`、`AnimationTimeline`、`ModelInspector` 等控件同理。
 
 ## 5. 放到桌面上
 

@@ -9,8 +9,9 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import Future
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
@@ -20,9 +21,25 @@ from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 import flet as ft
 from PIL import Image
 
-from .session import Command, Frame, RenderSession, Session, frame_size
+from ._paths import local_path
+from ._standalone import Standalone, fresh_key
+from ._threads import in_thread
+from .session import (
+    Command,
+    Frame,
+    RendererLost,
+    RenderSession,
+    Session,
+    frame_size,
+    validate_command,
+)
 
 log = logging.getLogger(__name__)
+_BACKDROP = "#101820"
+
+# A renderer that ran for this long and then fails is replaced once per interval.
+_STABLE = 10.0
+_RECOVERY_INTERVAL = 600.0
 
 
 def _encode_web_frame(frame: Frame, codec: Literal["png", "webp"]) -> bytes:
@@ -101,11 +118,16 @@ async def _emit(
             result = handler(AnimationEvent(control, deepcopy(data), name))
             if inspect.isawaitable(result):
                 await result
-        except Exception as exc:
-            if name == "error":
-                log.exception("Error in %s.on_error", type(control).__name__)
-            else:
-                await control._report(f"on_{name}: {type(exc).__name__}: {exc}")
+        except (Exception, asyncio.CancelledError) as exc:
+            task = asyncio.current_task()
+            if isinstance(exc, asyncio.CancelledError) and task is not None and task.cancelling():
+                raise  # The player itself is stopping.
+            # Otherwise the handler awaited something that was cancelled. Playback goes on.
+            log.exception("Error in %s.on_%s", type(control).__name__, name)
+            if name != "error":
+                control._error = f"on_{name}: {type(exc).__name__}: {exc}"
+                if control._handles_errors:
+                    await control._report(control._error)
 
 
 class _FrameImage(ft.RawImage):
@@ -140,8 +162,23 @@ class _FrameOutput(Protocol):
     def playback_ended(self, error: str | None) -> None: ...
 
 
-class AnimationView(ft.Container):
+Held: TypeAlias = dict[Any, Command]
+
+
+def hold(held: Held, key: object, command: Command | None = None) -> None:
+    """Replace what is held for one target. Later commands come last."""
+    held.pop(key, None)
+    if command is not None:
+        held[key] = command
+
+
+class AnimationView(Standalone, ft.Container):
     """Fixed-resolution RawImage. Native resources are acquired only while mounted."""
+
+    # Lasting commands without a creation option of their own. Copies keep them too.
+    _LOOK: frozenset[str] = frozenset()
+    # Positions of names in the arguments of a command, and whether None is allowed.
+    _NAMES: dict[str, tuple[tuple[int, bool], ...]] = {"animation": ((0, True),)}
 
     def __init__(
         self,
@@ -176,7 +213,7 @@ class AnimationView(ft.Container):
         self._web_format = web_format
         self._logical = width, height
         self._module = module
-        self._options = dict(options, src=str(Path(src).expanduser().resolve()))
+        self._options = dict(options, src=str(local_path(src).resolve()))
         if mirrored:
             self._options["mirrored"] = True
         self._listeners: dict[str, dict[object, Callback[Any]]] = {}
@@ -204,8 +241,12 @@ class AnimationView(ft.Container):
         # of one control without preventing two distinct models from running.
         self._lifecycle = asyncio.Lock()
         self._active_session: Session | None = None
-        self._commands: list[Command] = []
-        self._coalesced: dict[object, Command] = {}
+        # In call order. A keyed command replaces its pending predecessor.
+        self._commands: dict[object, Command] = {}
+        # What a new renderer needs to continue when the player returns to a page.
+        self._held: Held = {}
+        self._finished = False
+        self._recovered: float | None = None
         self._waiters: list[Future[Frame]] = []
         self._render_task: asyncio.Task[Any] | None = None
         self._paused = not autoplay
@@ -219,9 +260,21 @@ class AnimationView(ft.Container):
         self._view_transform: tuple[float, float, float] | None = None
         self.fps = fps
         self.speed = speed
+        # The client opens the image channel when it builds the control and closes it
+        # when the control leaves the screen: a list scrolled on, another tab, a
+        # hidden parent or window. None of these is an error, so wait without a limit.
+        # A new channel replays the last frame and completes the pending upload.
+        # Removing or reloading the player cancels the wait.
         self._image = _FrameImage(
-            width=width, height=height, fit=ft.BoxFit.CONTAIN, ready_timeout=20
+            width=width,
+            height=height,
+            fit=ft.BoxFit.CONTAIN,
+            ready_timeout=None,
+            ack_timeout=None,
+            key=fresh_key("frame"),
         )
+        # What a failure notice has replaced.
+        self._behind_notice: ft.Control | None = None
         # The Flet desktop client doesn't build the gesture child if there
         # are no listeners. A passive player needs only the RawImage.
         child: ft.Control = self._image
@@ -236,8 +289,12 @@ class AnimationView(ft.Container):
                 drag_interval=15,
             )
         if not transparent:
-            layout.setdefault("bgcolor", "#101820")
-        super().__init__(content=child, width=width, height=height, **layout)
+            layout.setdefault("bgcolor", _BACKDROP)
+        try:
+            super().__init__(content=child, width=width, height=height, **layout)
+        except TypeError as exc:  # Name the control that the application created.
+            message = str(exc).replace("Container.__init__()", f"{type(self).__name__}()")
+            raise TypeError(message) from None
 
     @property
     def mounted(self) -> bool:
@@ -347,6 +404,11 @@ class AnimationView(ft.Container):
         self._wake()
         try:
             return await asyncio.wait_for(asyncio.wrap_future(future), timeout)
+        except TimeoutError:
+            raise TimeoutError(
+                f"No frame was shown within {timeout:g}s. A player that is hidden, "
+                "scrolled out of view or on another tab continues once it is visible."
+            ) from None
         finally:
             with self._guard:
                 if future in self._waiters:
@@ -372,10 +434,15 @@ class AnimationView(ft.Container):
         speed: float | None = None,
         loop: bool | None = None,
         commands: tuple[Command, ...] | list[Command] = (),
+        current: bool = False,
         overwrite: bool = False,
         max_bytes: int = 256 * 1024 * 1024,
     ) -> Path:
-        """Encode a new offscreen session. Never advances the mounted player's clock."""
+        """Encode a new offscreen session. Never advances the mounted player's clock.
+
+        The session uses the creation options. With current, it also takes over the
+        skin, animation, colors and other lasting changes made since.
+        """
         from ..export import export_animation
 
         return await export_animation(
@@ -386,6 +453,7 @@ class AnimationView(ft.Container):
             speed=speed,
             loop=loop,
             commands=commands,
+            current=current,
             overwrite=overwrite,
             max_bytes=max_bytes,
         )
@@ -413,7 +481,7 @@ class AnimationView(ft.Container):
 
     def resume(self) -> None:
         self._reset_clock = True
-        self._paused = False
+        self._paused = self._finished = False
         self._wake()
 
     def _wake(self):
@@ -424,21 +492,69 @@ class AnimationView(ft.Container):
                 loop.call_soon_threadsafe(wake.set)
 
     def _send(self, name, *args, key=None):
+        # A bad value must fail in the caller, not end playback on the next frame.
+        self._check((name, *args))
         with self._guard:
-            if key is not None:
-                self._coalesced[key] = (name, *args)
-            else:
-                self._commands.append((name, *args))
+            self._enqueue((name, *args), key)
         self._wake()
+
+    def _check(self, command: Command) -> None:
+        validate_command(command)
+        for index, optional in self._NAMES.get(command[0], ()):
+            value = command[index + 1] if len(command) > index + 1 else None
+            if value is None and optional:
+                continue
+            if not isinstance(value, str) or not value:
+                allowed = "a non-empty name or None" if optional else "a non-empty name"
+                raise ValueError(f"{command[0]} expects {allowed}, not {value!r}")
+
+    def _refuse(self, command: Command, state: dict[str, Any]) -> None:
+        """The renderer rejected a command. Forget what was noted about it."""
+
+    def _enqueue(self, command, key=None):
+        if key is None:
+            key = object()
+        else:
+            self._commands.pop(key, None)
+        self._commands[key] = command
+
+    def _remember(self, held: Held, command: Command) -> None:
+        """Hold a command with a lasting effect until another one replaces it."""
+        if command[0] == "animation":
+            hold(held, "animation", command)
+
+    def _changes(self) -> list[Command]:
+        """What turns a new renderer with the creation options into the present look."""
+        with self._guard:
+            held, pending = dict(self._held), list(self._commands.values())
+        for command in pending:
+            self._remember(held, command)
+        return list(held.values())
+
+    def _look(self) -> list[Command]:
+        return [command for command in self._changes() if command[0] in self._LOOK]
+
+    def _adopt(self, commands: Iterable[Command]) -> None:
+        for command in commands:
+            self._check(command)
+            if command[0] not in self._LOOK:
+                raise ValueError(f"Unsupported change: {command[0]}")
+            self._remember(self._held, command)
+
+    def _restore_held(self) -> None:
+        with self._guard:
+            later = self._commands
+            self._commands = {object(): command for command in self._held.values()}
+            for key, command in later.items():
+                self._enqueue(command, key)
 
     def _take_commands(self):
         with self._guard:
             return self._drain_commands()
 
     def _drain_commands(self):
-        commands = self._commands + list(self._coalesced.values())
+        commands = list(self._commands.values())
         self._commands.clear()
-        self._coalesced.clear()
         return commands
 
     def set_view(self, zoom: float = 1, x: float = 0, y: float = 0) -> None:
@@ -515,6 +631,9 @@ class AnimationView(ft.Container):
             self._tracking = tracking
         if taps is not None:
             self._tap_rules = taps
+        if self._behind_notice is not None:
+            return  # Applied when the picture returns.
+        self._own()
         watch_tap = self._tap_rules or self._on_hit is not None or bool(self._listeners.get("hit"))
         active = watch_tap or self._tracking
         if not active and not self._mounted:
@@ -624,9 +743,6 @@ class AnimationView(ft.Container):
             if connection is not self._web_connection:
                 self._suspended = True
                 self._release_view()
-                # A reconnect without navigation can reuse the old Flutter
-                # widget. A fresh key forces it to open a new data channel.
-                self._image.key = f"frame-{self._generation}"
                 self._listen_for_reconnect()
                 self.update()
                 return
@@ -638,10 +754,33 @@ class AnimationView(ft.Container):
         self._release_view()
         super().will_unmount()
 
+    def _show_notice(self) -> None:
+        """Say why the player stays empty when the application does not handle errors."""
+        if not self._mounted or self._behind_notice is not None or self._handles_errors:
+            return
+        # Messages may contain paths of the server. Its log has the details.
+        self._own()
+        text = "This animation is unavailable." if self._remote else str(self._error)
+        self._behind_notice = self.content
+        color = ft.Colors.RED_200 if self.bgcolor == _BACKDROP else ft.Colors.ERROR
+        self.content = ft.Text(text, size=12, color=color)
+        with suppress(RuntimeError, OSError):  # The client may be the one that failed.
+            self.update()
+
+    def _hide_notice(self) -> bool:
+        if self._behind_notice is None:
+            return False
+        self._own()
+        self.content, self._behind_notice = self._behind_notice, None
+        self._pointers()
+        return True
+
     def _release_view(self) -> None:
+        self._hide_notice()
         self._web_connection = None
         self._stop()
-        self._take_commands()
+        for command in self._take_commands():
+            self._remember(self._held, command)
         self._state = {}
         self._info = {}
         self._count = 0
@@ -650,6 +789,7 @@ class AnimationView(ft.Container):
         self._renew_image()
 
     def _renew_image(self) -> None:
+        self._own()
         previous = self._image
         previous.release_channel()
         self._image = _FrameImage(
@@ -658,6 +798,9 @@ class AnimationView(ft.Container):
             fit=previous.fit,
             ready_timeout=previous.ready_timeout,
             ack_timeout=previous.ack_timeout,
+            # The client may keep the widget of the old image. Another key makes it
+            # build a new one, which opens a new data channel.
+            key=fresh_key("frame"),
         )
         if self.content is previous:
             self.content = self._image
@@ -696,16 +839,24 @@ class AnimationView(ft.Container):
         self._suspended = self._remote and self.page.session.connection is None
         if self._suspended:
             return
+        if self._hide_notice():
+            # The client discarded the picture along with its channel.
+            self._renew_image()
+            self.update()
         self._generation += 1
         self._reset_clock = True
         self._count = 0
         self._iterations = 0
         self._loop = bool(self._options.get("loop", False))
         self._completed = False
+        if self._finished:
+            # Completion paused the player, not the application. Play it again.
+            self._finished = self._paused = False
         self._error = None
         self._close_failure = None
         self._info = {}
         self._state = {}
+        self._restore_held()
         if self._view_transform:
             self.set_view(*self._view_transform)
         if self._output is not None:
@@ -716,11 +867,16 @@ class AnimationView(ft.Container):
             self._task = self.page.run_task(self._run, self._generation)
 
     def reload(self, src: str | Path | None = None) -> None:
-        """Retry or replace the source. Creation options are reused."""
+        """Retry or replace the source with the creation options.
+
+        Later changes, such as another skin, are dropped. A player that only
+        leaves the page and returns keeps them.
+        """
         self._stop()
         self._take_commands()
+        self._held = {}
         if src is not None:
-            self._options["src"] = str(Path(src).expanduser().resolve())
+            self._options["src"] = str(local_path(src).resolve())
         if self.mounted:
             self._start()
 
@@ -730,9 +886,13 @@ class AnimationView(ft.Container):
         elif kind == "hit":
             await _emit(self._on_hit, self, data, "hit")
 
+    @property
+    def _handles_errors(self) -> bool:
+        return self._on_error is not None or bool(self._listeners.get("error"))
+
     async def _report(self, message):
         self._error = message
-        if self._on_error is None and not self._listeners.get("error"):
+        if not self._handles_errors:
             log.error("%s: %s", type(self).__name__, message)
         else:
             await _emit(self._on_error, self, message, "error")
@@ -757,49 +917,48 @@ class AnimationView(ft.Container):
         if self._output is not None:
             await self._output.present(frame)
             return
-        image = self._image
-        if self._remote:
-            # Flet sends premultiplied translucent RGBA uncompressed over
-            # WebSocket. Keep one encoded packet in flight and await its ACK.
-            packet = await asyncio.to_thread(_encode_web_frame, frame, self._web_format)
-            await image.render_encoded(packet)
-        else:
-            await self._present_local(frame)
-
-    async def _present_local(self, frame: Frame) -> None:
-        """Upload a frame, allowing for a window that has not painted its new control.
-
-        The client opens the image channel while it builds the control. macOS stops
-        painting a covered window, so that can take until the user uncovers it.
-        """
-        generation, retried = self._generation, False
-        while True:
-            image = self._image
-            try:
+        image, channel = self._image, self._image._bound
+        notice = None
+        if not self._count:
+            notice = asyncio.get_running_loop().call_later(
+                20,
+                log.info,
+                "%s has waited 20 s for the page to show it. It starts once it is visible.",
+                type(self).__name__,
+            )
+        try:
+            if self._remote:
+                # Flet sends premultiplied translucent RGBA uncompressed over
+                # WebSocket. Keep one encoded packet in flight and await its ACK.
+                packet = await in_thread(_encode_web_frame, frame, self._web_format)
+                await image.render_encoded(packet)
+            else:
                 await image.render_rgba(*self._size, frame.pixels, premultiplied=True)
-                return
-            except TimeoutError as exc:
-                # An open channel that stops answering is a lost client.
-                if image._ready.is_set() or not self._mounted:
-                    raise
-                if generation != self._generation:
-                    return
-                page = self.page
-                if not page.app_visible:
-                    await page.wait_until_visible()
-                    if generation != self._generation:
-                        return
-                elif retried:
-                    raise TimeoutError(
-                        "The Flet window did not display the player. "
-                        f"Window visible: {page.window.visible}, "
-                        f"minimized: {page.window.minimized}"
-                    ) from exc
-                else:
-                    log.warning("The Flet window did not open the image channel. Trying again.")
-                    retried = True
-                    self._renew_image()
-                    self.update()
+        finally:
+            if notice is not None:
+                notice.cancel()
+        if image._bound is not channel:
+            # Continue from this pose instead of skipping the time spent out of view.
+            self._reset_clock = True
+
+    def _can_recover(self, exc: Exception, loaded: float) -> bool:
+        """A driver reset must not end a player that has been running for hours."""
+        now = time.monotonic()
+        if (
+            not isinstance(exc, RendererLost)
+            or not self.mounted
+            or now - loaded < _STABLE
+            or (self._recovered is not None and now - self._recovered < _RECOVERY_INTERVAL)
+        ):
+            return False
+        self._recovered = now
+        return True
+
+    def _check_info(self) -> None:
+        """Log what will not work with the file that was just loaded."""
+        if missing := self._info.get("unsupported"):
+            name = type(self).__name__
+            log.warning("%s leaves out parts of the file: %s", name, ", ".join(missing))
 
     def _advance_behavior(self, delta: float, frame: Frame, commands: list) -> None:
         """Model players can schedule interactions without a separate background task."""
@@ -812,6 +971,8 @@ class AnimationView(ft.Container):
         self._signal = (loop, wake)
         self._render_task = asyncio.current_task()
         pending = []
+        restoring = bool(self._held)
+        loaded = math.inf
         try:
             async with self.session() as session:
                 if generation != self._generation:
@@ -819,6 +980,12 @@ class AnimationView(ft.Container):
                 self._active_session = session
                 self._pid = session.pid
                 self._info = session.info
+                self._check_info()
+                loaded = time.monotonic()
+                if restoring:
+                    # The first pose decides the framing. Keep it as it was before
+                    # the held changes, which follow with the first visible frame.
+                    await session.frame(0)
                 last = None
                 deadline = None
                 while generation == self._generation:
@@ -851,6 +1018,9 @@ class AnimationView(ft.Container):
                     with self._guard:
                         commands = self._drain_commands()
                         pending, self._waiters = self._waiters, []
+                    held = dict(self._held)
+                    for command in commands:
+                        self._remember(self._held, command)
                     if self._paused and self._count and not commands and not pending:
                         await wake.wait()
                         continue
@@ -877,6 +1047,14 @@ class AnimationView(ft.Container):
                     if generation != self._generation:
                         break
                     self._latest = frame
+                    if rejected := frame.state.pop("_rejected", None):
+                        # Do not repeat an unknown name for the next renderer.
+                        self._held = held
+                        for index, command in enumerate(commands):
+                            if index not in rejected:
+                                self._remember(self._held, command)
+                            else:
+                                self._refuse(command, frame.state)
                     self._state = frame.state
                     if commands and not any(name == "error" for name, _ in frame.events):
                         self._error = None
@@ -884,7 +1062,8 @@ class AnimationView(ft.Container):
                     self._iterations = self._state.get("iterations", self._iterations)
                     was_completed = self._completed
                     self._completed = bool(frame.state.get("completed"))
-                    if self._completed:
+                    if self._completed and not self._paused:
+                        self._finished = True
                         self.pause()
                     self._advance_behavior(dt, frame, commands)
                     self._count += int(changed)
@@ -922,11 +1101,17 @@ class AnimationView(ft.Container):
                         # asyncio timers may be quantized to 15.6 ms on Windows.
                         # Python 3.11+ uses a high resolution waitable timer for
                         # sleep. Never change the timer resolution system-wide.
-                        await asyncio.to_thread(time.sleep, delay)
+                        await in_thread(time.sleep, delay)
                     else:
                         await asyncio.sleep(max(0, delay))
         except Exception as exc:
-            if generation == self._generation:
+            if generation == self._generation and self._can_recover(exc, loaded):
+                log.warning("%s restarts once by itself: %s", type(self).__name__, exc)
+                with self._guard:
+                    self._waiters = pending + self._waiters
+                    pending = []
+                self._start()  # Waits until this run has released its resources.
+            elif generation == self._generation:
                 # An invalid replacement must not be mistaken for its predecessor.
                 if self._count == 0 and self._mounted:
                     try:
@@ -934,6 +1119,8 @@ class AnimationView(ft.Container):
                     except (OSError, RuntimeError, TimeoutError):
                         pass
                 await self._report(str(exc) or type(exc).__name__)
+                if generation == self._generation:
+                    self._show_notice()
             elif not self.mounted:
                 # A session's __aexit__ can fail after _stop changed generation.
                 # A replacement must never inherit its predecessor's error.

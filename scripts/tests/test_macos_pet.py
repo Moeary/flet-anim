@@ -25,7 +25,14 @@ async def client(monkeypatch, *, visible=True):
     notify = Mock()
     surface = _flet.FletWindow((192, 192), notify)
     surface._options = anim.PetSettings(x=64, y=100, opacity=0.35, visible=visible)
-    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    win = SimpleNamespace(
+        wait_until_ready_to_show=AsyncMock(),
+        left=None,
+        top=None,
+        width=None,
+        height=None,
+        ignore_mouse_events=False,
+    )
     changes = []
 
     def update():
@@ -40,6 +47,9 @@ async def client(monkeypatch, *, visible=True):
         wait_until_visible=AsyncMock(),
     )
     surface._placed.set()
+    # The next test covers the real intervals.
+    monkeypatch.setattr(surface, "_settle", AsyncMock())
+    monkeypatch.setattr(surface, "_keep_shown", AsyncMock())
     await surface._connected(SimpleNamespace(page=page))
     await surface._ready
     surface._client_pid = 7123
@@ -48,6 +58,160 @@ async def client(monkeypatch, *, visible=True):
     with patch.object(_macos, "window_info", return_value=native()):
         await surface.draw(frame())
     return surface, win, changes, render, notify
+
+
+async def test_window_is_shown_only_after_its_moves_were_reported(monkeypatch):
+    """A state collected before the window was shown would hide it again."""
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((192, 192), Mock())
+    surface._options = anim.PetSettings(x=64, y=100)
+    surface._placed.set()
+    win = SimpleNamespace(wait_until_ready_to_show=AsyncMock())
+    loop, shown = asyncio.get_running_loop(), []
+
+    def update():
+        if win.visible:
+            shown.append(loop.time())
+
+    page = SimpleNamespace(window=win, app_visible=True, add=lambda _: None, update=update)
+    opening = asyncio.create_task(surface._connected(SimpleNamespace(page=page)))
+    for _ in range(4):  # AppKit animates the window to its corner.
+        await asyncio.sleep(0.12)
+        await surface._event(SimpleNamespace(type=_flet.ft.WindowEventType.BLUR))
+        moved = loop.time()
+        assert not shown
+    await asyncio.wait_for(surface._ready, 2)
+    assert len(shown) == 1 and shown[0] - moved >= 0.28
+
+    win.visible = False
+    await asyncio.wait_for(opening, 3)
+    assert win.visible and len(shown) == 2
+
+
+class MacClient:
+    """Window geometry as Flet 1.1.4 and AppKit handle it on macOS."""
+
+    def __init__(self, surface):
+        self.surface = surface
+        self.window = SimpleNamespace(wait_until_ready_to_show=AsyncMock(), visible=True)
+        self.page = SimpleNamespace(
+            window=self.window,
+            app_visible=True,
+            add=lambda _: self.update(),
+            update=self.update,
+            wait_until_visible=AsyncMock(),
+        )
+        self.frame = [112, 84, 800, 600]
+        self.bar = False
+        self.known, self.control, self.applied = {}, {}, {}
+        self.running, self.tasks = None, set()
+
+    def update(self):
+        # Only properties that changed in Python are sent.
+        now = {k: getattr(self.window, k, None) for k in ("left", "top", "width", "height")}
+        now["bar"] = getattr(self.window, "title_bar_hidden", False)
+        now["fixed"] = getattr(self.window, "resizable", True) is False
+        now["maximized"] = getattr(self.window, "maximized", None)
+        patch = {k: v for k, v in now.items() if self.known.get(k) != v}
+        self.known.update(patch)
+        self.control.update(patch)
+        if patch and (self.running is None or self.running.done()):
+            self.running = self.spawn(self.apply())
+
+    def spawn(self, coroutine):
+        task = asyncio.ensure_future(coroutine)
+        self.tasks.add(task)
+        return task
+
+    async def apply(self):
+        await asyncio.sleep(0.01)
+        x, y, width, height = self.frame
+
+        def changed(*keys):
+            new = {k: self.control.get(k) for k in keys}
+            if None in new.values() or all(self.applied.get(k) == v for k, v in new.items()):
+                return None
+            if "bar" not in new and self.control.get("maximized"):
+                return None
+            self.applied.update(new)
+            return list(new.values())
+
+        if size := changed("width", "height"):
+            self.frame = [x, y, *size]
+            self.spawn(self.report())
+        if place := changed("left", "top"):
+            self.frame[:2] = place
+        if changed("bar") == [True]:
+            self.shrink()
+
+    def shrink(self):
+        x, y, width, height = self.frame
+        self.frame = [x, y + 32, width, height - 32]
+        self.spawn(self.report())
+
+    async def report(self):
+        """A new layout updates the control, but not the values applied last."""
+        await asyncio.sleep(0.03)
+        values: dict = dict(zip(("left", "top", "width", "height"), self.frame, strict=True))
+        values["maximized"] = self.control.get("fixed", False)
+        self.control.update(values)
+        self.known.update(values)
+        vars(self.window).update(values)
+        await self.surface._event(SimpleNamespace(type=_flet.ft.WindowEventType.RESIZED))
+
+    def info(self, *args, **kwargs):
+        x, y, width, height = self.frame
+        return _macos.WindowInfo(7123, 58, x, y, width, height, 0.35, True)
+
+
+async def test_title_bar_height_is_not_taken_off_the_window(monkeypatch):
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((192, 192), Mock())
+    surface._options = anim.PetSettings(x=212, y=170)
+    mac = MacClient(surface)
+    monkeypatch.setattr(_macos, "window_info", mac.info)
+    monkeypatch.setattr(surface, "_keep_shown", AsyncMock())
+    await asyncio.wait_for(surface._connected(SimpleNamespace(page=mac.page)), 5)
+    await surface._ready
+    assert mac.frame == [212, 170, 192, 192]
+    surface._client_pid = 7123
+    await surface._confirm_mac_position(surface._options)
+
+    # The client skips values that it has applied before. A window that AppKit
+    # changed needs another value first.
+    for number in (58, None):
+        surface._window_number = number
+        mac.shrink()
+        await asyncio.sleep(0.05)
+        assert mac.frame == [212, 202, 192, 160]
+        await asyncio.wait_for(surface._confirm_mac_position(surface._options), 10)
+        assert mac.frame == [212, 170, 192, 192]
+        await asyncio.gather(*mac.tasks)
+        assert mac.control["height"] == 192 and mac.control["top"] == 170
+    surface._notify.assert_not_called()
+
+
+async def test_automatic_corner_keeps_the_requested_size(monkeypatch):
+    """A window that cannot be resized counts as maximized, which blocks its size."""
+    monkeypatch.setattr(_flet, "sys", SimpleNamespace(platform="darwin"))
+    surface = _flet.FletWindow((192, 192), Mock())
+    surface._options = anim.PetSettings()
+    mac = MacClient(surface)
+    monkeypatch.setattr(surface, "_keep_shown", AsyncMock())
+    await asyncio.wait_for(surface._connected(SimpleNamespace(page=mac.page)), 5)
+    await surface._ready
+    await asyncio.gather(*mac.tasks)
+    assert mac.frame[2:] == [192, 192] and mac.control["fixed"]
+
+
+async def test_unconfirmed_windows_are_described(monkeypatch):
+    surface, _, _, _, _ = await client(monkeypatch)
+    api = SimpleNamespace(windows=lambda pid: [replace(native(), width=800)] * 2)
+    monkeypatch.setattr(_macos, "_api", lambda: api)
+    monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
+    surface._window_number = None
+    with pytest.raises(RuntimeError, match=r"corner.*'width': 192.*Native windows: \[\(1001, 64"):
+        await surface.mac_corner()
 
 
 @pytest.mark.parametrize("move", [False, True])
@@ -61,7 +225,9 @@ async def test_hide_does_not_order_out_and_show_reuses_client(monkeypatch, move)
     pos = (212, 170) if move else (64, 100)
     await surface.apply(replace(surface._options, visible=False))
     assert changes[-1] == (*pos, True, 0, True)
-    assert all(entry[2] for entry in changes)
+    # Only the style and the first position are sent to a hidden window.
+    assert [entry[2] for entry in changes[:3]] == [False, False, True]
+    assert all(entry[2] for entry in changes[2:])
     await surface.apply(replace(surface._options, visible=True))
     assert changes[-1] == (*pos, True, 0.35, False)
     await surface.draw(frame(3))
@@ -331,12 +497,17 @@ async def test_startup_ignores_transient_matches_until_native_frame_settles(monk
             native(number=60),
             native(number=61),
             native(number=61),
+            # Matched twice, but not once the client had reported everything.
+            replace(native(number=61), height=160),
+            native(number=61),
+            native(number=61),
+            native(number=61),
         ]
     )
     monkeypatch.setattr(_macos, "window_info", read)
     monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
     assert await surface._confirm_mac_position(surface._options) == surface._options
-    assert read.call_count == 7 and surface._window_number == 61
+    assert read.call_count == 11 and surface._window_number == 61
     assert all(call.kwargs["number"] is None for call in read.call_args_list)
 
 
@@ -394,7 +565,7 @@ async def test_visible_initial_placement_waits_for_client_paint(monkeypatch):
     read = Mock(side_effect=inspect)
     monkeypatch.setattr(_macos, "window_info", read)
     await surface.draw(frame())
-    assert read.call_count == 2
+    assert read.call_count == 3
     assert surface._window_number == 1001
 
 
@@ -415,11 +586,13 @@ async def test_hidden_replacement_reconciles_height_and_position_without_publish
     surface._options = replace(surface._options, x=212, y=170)
     old = replace(native(639, 370), height=160, alpha=0)
     ready = replace(native(212, 170), alpha=0)
-    read = Mock(side_effect=[None] * 4 + [old] * 8 + [ready, ready])
+    read = Mock(side_effect=[None] * 4 + [old] * 8 + [ready] * 3)
     monkeypatch.setattr(_macos, "window_info", read)
     monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
     assert await surface._confirm_mac_position(surface._options) == surface._options
-    assert all(entry[3:] == (0, True) for entry in changes)
+    # The first entry only styles the window, which is not shown yet.
+    assert changes[0][2:4] == (False, 0)
+    assert all(entry[3:] == (0, True) for entry in changes[1:])
     assert [u[:2] for u in changes[-2:]] == [(639, 370), (212, 170)]
     assert (win.width, win.height) == (192, 192)
     assert surface._window_number == ready.number
@@ -431,12 +604,12 @@ async def test_final_geometry_observation_is_used_for_confirmation(monkeypatch):
     surface, win, changes, render, notify = await client(monkeypatch)
     surface._window_number = None
     # The first usable observation is at the very end of the last retry.
-    read = Mock(side_effect=[None] * (12 + 24 + 36 - 1) + [native(), native()])
+    read = Mock(side_effect=[None] * (12 + 24 + 36 - 1) + [native()] * 3)
     monkeypatch.setattr(_macos, "window_info", read)
     monkeypatch.setattr(_flet.asyncio, "sleep", AsyncMock())
     assert await surface._confirm_mac_position(surface._options) == surface._options
     assert surface._window_number == 1001
-    assert read.call_count == 73
+    assert read.call_count == 74
 
 
 async def test_already_disconnected_session_never_receives_destroy(monkeypatch):

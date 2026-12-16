@@ -3,6 +3,7 @@
 import asyncio
 import runpy
 import sys
+import time
 import traceback
 from importlib.util import find_spec
 from pathlib import Path
@@ -21,8 +22,7 @@ async def exercise_controls(page, kind):
     assert isinstance(dock, anim.PetController)
     assert isinstance(timeline, anim.AnimationTimeline)
     assert isinstance(motions, anim.MotionPlayer) and isinstance(skins, anim.SkinSelector)
-    page.window.visible = True
-    page.update()
+    await show_window(page)
     async with asyncio.timeout(45):
         while button.disabled or view.frames_rendered < 2:
             if view.last_error:
@@ -65,6 +65,26 @@ async def exercise_controls(page, kind):
     print("Standalone controls OK", kind, flush=True)
 
 
+async def show_window(page, *, settle=0.75, steady=0.5, timeout=10):
+    """Show a window that started hidden and make sure that it stays shown.
+
+    For every native event the client collects its window state in several steps and
+    applies it to the control. If that overlaps with showing the window, the stale
+    state hides it again, and macOS may then quit the client with status 0. Apply
+    any new position first and let its events pass.
+    """
+    page.update()
+    await asyncio.sleep(settle)
+    async with asyncio.timeout(timeout):
+        shown = None
+        while shown is None or time.monotonic() - shown < steady:
+            if shown is None or page.window.visible is not True:
+                page.window.visible = True
+                page.update()
+                shown = time.monotonic()
+            await asyncio.sleep(0.02)
+
+
 async def main(page: ft.Page):
     global passed
     path, kind = Path(sys.argv[1]), sys.argv[2]
@@ -89,8 +109,7 @@ async def main(page: ft.Page):
             view, panel = page.controls[0].controls
         else:
             view, first, second = page.controls
-        page.window.visible = True
-        page.update()
+        await show_window(page)
         async with asyncio.timeout(45):
             while view.frames_rendered < 2:
                 if view.last_error:

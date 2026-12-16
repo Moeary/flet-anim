@@ -127,3 +127,50 @@ def test_invalid_intervals(interval):
     actor = spine()
     with pytest.raises(ValueError):
         actor.behavior.random_motion(interval=interval)
+
+
+def test_misspelled_tap_targets_are_logged(caplog):
+    actor = spine()
+    # Nothing is known before the model is loaded. Names are checked afterwards.
+    actor.on_tap("slot-haed", motion="wave").on_tap("*", motion="wave").on_tap("body", motion="bow")
+    assert not caplog.messages
+    boxes = [
+        {"name": "belly", "kind": "boundingbox", "slot": "slot-body"},
+        {"name": "shirt", "kind": "region", "slot": "slot-body"},
+    ]
+    names = {"slots": ["slot-head", "slot-body"], "bones": ["body"]}
+    actor._info |= {**names, "structure": {"attachments": boxes}}
+    actor._check_info()
+    assert len(caplog.messages) == 1
+    assert "never reacts" in caplog.text and "Did you mean slot-head" in caplog.text
+    caplog.clear()
+    actor.on_tap("belly", motion="wave")
+    assert not caplog.messages
+    actor.on_tap("shirt", motion="wave")
+    assert "Unknown tap target: shirt" in caplog.text
+
+
+def test_live2d_tap_targets_and_motion_names(caplog):
+    player = anim.Live2D("test.model3.json")
+    motions = {"Idle": 1, "TapBody": 2}
+    parts = {"hit_areas": ["Head"], "parts": ["PartArm"], "drawables": ["ArtMesh1"]}
+    player._info = {"motions": motions, "expressions": [], **parts}
+    for target in ("Head", "PartArm", "ArtMesh1"):
+        player.on_tap(target, motion="Idle")
+    assert not caplog.messages
+    player.on_tap("HitAreaHead", motion="Idle")
+    assert "HitAreaHead. Available: Head, PartArm" in caplog.text
+    with pytest.raises(ValueError, match="Did you mean TapBody"):
+        player.on_tap("Head", motion="TapBodi")
+    with pytest.raises(ValueError, match="The group has fewer motions"):
+        player.on_tap("Head", motion=("TapBody", 2))
+
+
+@pytest.mark.skipif(not anim.available("spine"), reason="Needs a Spine runtime")
+async def test_a_loaded_model_checks_its_tap_targets(caplog):
+    actor = anim.Spine(anim.sample(), width=32, height=32)
+    actor.on_tap("slot-bodi", motion="wave").on_tap("slot-body", motion="wave")
+    async with actor.session() as session:
+        actor._info = session.info
+    actor._check_info()
+    assert len(caplog.messages) == 1 and "slot-body" in caplog.text

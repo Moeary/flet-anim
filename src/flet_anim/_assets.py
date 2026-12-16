@@ -8,6 +8,7 @@ from typing import Any
 
 from .actions import _live_labels
 from .catalog import ModelFile
+from .core._paths import find
 from .live2d.inspection import from_display
 from .live2d.resources import CUBISM_2
 from .model import ModelIssue, ModelResource, ModelValidation, _stamp
@@ -332,7 +333,7 @@ def scan(
         if kind == "auto":
             kind = src.kind
         src = src.path
-    path = Path(src).expanduser().resolve()
+    path = find(Path(src).expanduser()).resolve()
     files = _Files(path, images)
     if not files.add("entry", path):
         return files

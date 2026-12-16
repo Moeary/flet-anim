@@ -12,6 +12,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .._python import has_python
+
 AGREEMENTS = {
     "Live2D Proprietary Software License Agreement (Cubism Core)": (
         "https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html"
@@ -21,7 +23,11 @@ AGREEMENTS = {
     ),
 }
 PUBLISHING = "https://www.live2d.com/en/sdk/license/"
-HINT = "Run python -m flet_anim build-live2d or call anim.setup_live2d(page)"
+
+
+def hint() -> str:
+    command = "Run python -m flet_anim build-live2d or call" if has_python() else "Call"
+    return f"{command} anim.setup_live2d(page)"
 
 
 def record_path() -> Path:
@@ -67,7 +73,7 @@ def revoke() -> None:
 
 def require() -> None:
     if not accepted():
-        raise RuntimeError(f"Live2D needs your consent to its license agreements. {HINT}")
+        raise RuntimeError(f"Live2D needs your consent to its license agreements. {hint()}")
 
 
 def ask() -> bool:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import weakref
@@ -9,7 +10,10 @@ from dataclasses import asdict, dataclass
 from typing import Any, Self
 
 from .actions import Action, ActionRef, Motion
+from .core._names import unknown
 from .core.view import AnimationView
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +106,10 @@ class ModelBehavior:
         elif not isinstance(value, str) or not value:
             raise ValueError("Use a non-empty Spine animation name")
         if self._actor._info and value not in self._motions():
-            raise ValueError(f"Unknown motion: {value!r}")
+            names = dict.fromkeys(m[0] if isinstance(m, tuple) else m for m in self._motions())
+            if isinstance(value, tuple) and value[0] in names:
+                raise ValueError(f"Unknown motion: {value!r}. The group has fewer motions")
+            raise unknown("motion", value[0] if isinstance(value, tuple) else value, names)
         return value
 
     def _motions(self) -> tuple[Motion, ...]:
@@ -135,6 +142,7 @@ class ModelBehavior:
     ) -> Self:
         """Bind a slot, bone, hit area, drawable, part or '*' fallback; replace by name."""
         self._bind_rule(target, motion, expression, duration, cooldown, priority)
+        self._check_targets(target)
         self._actor._pointers(taps=True)
         return self
 
@@ -147,7 +155,7 @@ class ModelBehavior:
             if not self._live or not isinstance(expression, str) or not expression:
                 raise ValueError("Expressions require a Live2D expression name")
             if self._actor._info and expression not in self._actor.expressions:
-                raise ValueError(f"Unknown expression: {expression}")
+                raise unknown("expression", expression, self._actor.expressions)
         if duration is not None:
             if expression is None or _seconds(duration) > 3600:
                 raise ValueError("Temporary expressions need a duration in (0, 3600]")
@@ -163,6 +171,18 @@ class ModelBehavior:
         )
         self._rules[target] = action
         self._cooldowns.pop(target, None)
+
+    def _check_targets(self, *targets: str) -> None:
+        """A misspelled target never reacts, which is hard to notice. Say so in the log."""
+        info = self._actor._info
+        keys = ("hit_areas", "parts", "drawables") if self._live else ("slots", "bones")
+        known = dict.fromkeys(name for key in keys for name in info.get(key, ()))
+        # Bounding boxes are attachments, and only these can be hit by name.
+        items = (info.get("structure") or {}).get("attachments", ())
+        known.update(dict.fromkeys(a["name"] for a in items if "box" in a["kind"]))
+        for target in targets or self._rules:
+            if known and target != "*" and target not in known:
+                log.warning("This tap never reacts. %s", unknown("tap target", target, known))
 
     def remove_tap(self, target: str) -> Self:
         self._rules.pop(target, None)

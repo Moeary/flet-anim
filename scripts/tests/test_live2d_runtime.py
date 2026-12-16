@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -82,7 +84,7 @@ def test_downloads_are_checked_and_need_consent(tmp_path, home, capsys, monkeypa
     with pytest.raises(FileNotFoundError):
         build.fetch(build.FRAMEWORK_URL, tmp_path / "a.zip", True, build.FRAMEWORK_SHA256)
     (tmp_path / "a.zip").write_bytes(b"damaged")
-    with pytest.raises(ValueError, match="SHA256"):
+    with pytest.raises(ValueError, match="a.zip is damaged. Delete it"):
         build.fetch(build.FRAMEWORK_URL, tmp_path / "a.zip", True, build.FRAMEWORK_SHA256)
     # Without a terminal nobody can agree, so nothing is fetched or recorded.
     monkeypatch.setattr(build, "fetch", Mock(side_effect=AssertionError("downloaded")))
@@ -120,6 +122,7 @@ def test_refused_download_explains_the_manual_way(home, monkeypatch):
     with pytest.raises(SystemExit, match=r"403.*\n.*browser.*--sdk"):
         build.main([])
     assert not list(home.rglob("*.zip"))
+    refusal.close()
 
 
 def test_record_is_personal_and_tied_to_the_current_agreements(home, monkeypatch):
@@ -226,7 +229,7 @@ async def test_declined_and_failed_setups_return_false(home, monkeypatch):
     license.accept()
     for packaged in (False, True):
         executable = "/Applications/Demo.app/Demo" if packaged else "/usr/bin/python3.13"
-        monkeypatch.setattr(setup, "sys", SimpleNamespace(executable=executable))
+        monkeypatch.setattr(sys, "executable", executable)
         page.updates = 0
         task = asyncio.create_task(anim.setup_live2d(page))
         await reach(lambda: page.dialogs and page.dialogs[0].actions)
@@ -295,3 +298,48 @@ def test_json_is_adapted_to_the_framework_parser():
                 motion_json(json.dumps(motion).encode())
     assert json.loads(physics_json(b'{"Meta": {}}'))["Meta"]["Fps"] == 60
     assert json.loads(physics_json(b'{"Meta": {"Fps": 30}}'))["Meta"]["Fps"] == 30
+
+
+def test_build_problems_end_with_advice(tmp_path, home, monkeypatch, capsys):
+    license.accept()
+    with pytest.raises(SystemExit, match="There is no Cubism SDK at .*nowhere"):
+        build.main(["--sdk", str(tmp_path / "nowhere")])
+
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    with pytest.raises(SystemExit, match="Live2D runtime: CMake is missing. Install it"):
+        build.main(["--sdk", str(tmp_path)])
+
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr(build, "fetch", lambda *_: tmp_path / "framework.zip")
+    with zipfile.ZipFile(tmp_path / "framework.zip", "w") as out:
+        out.writestr("x/LICENSE.md", "terms")
+    (tmp_path / "sdk").mkdir()
+    (tmp_path / "web.zip").write_text("<html>Please sign in</html>")
+    with zipfile.ZipFile(tmp_path / "other.zip", "w") as out:
+        out.writestr("readme.txt", "another download")
+    for name, message in (
+        ("sdk", "Pass the Cubism SDK for Native"),
+        ("other.zip", "Pass the Cubism SDK for Native"),
+        ("web.zip", "web.zip is damaged or not a ZIP file"),
+    ):
+        with pytest.raises(SystemExit, match=message):
+            build.main(["--sdk", str(tmp_path / name)])
+
+    make_sdk(tmp_path / "sdk")
+    failure = subprocess.CalledProcessError(1, "cmake")
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=failure))
+    with pytest.raises(SystemExit, match="Could not compile the Live2D bridge"):
+        build.main(["--sdk", str(tmp_path / "sdk")])
+
+
+def test_spine_build_problems_end_with_advice(tmp_path, monkeypatch):
+    from flet_anim.spine import build as spine_build
+
+    monkeypatch.setenv("FLET_SPINE_HOME", str(tmp_path / "home"))
+    command = ["4.2", "--offline", "--cache", str(tmp_path)]
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    with pytest.raises(SystemExit, match="Spine 4.2 runtime: CMake is missing"):
+        spine_build.main(command)
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    with pytest.raises(SystemExit, match="has not been downloaded yet"):
+        spine_build.main(command)
