@@ -7,6 +7,7 @@ from typing import Any, Literal, Self, TypeAlias
 
 from flet_anim.actions import ActionRef
 from flet_anim.core import AnimationEvent
+from flet_anim.core._paths import local_path
 from flet_anim.core.model import ModelView
 from flet_anim.core.session import Command
 from flet_anim.core.tint import Color, parse_color
@@ -71,9 +72,9 @@ class Spine(ModelView):
             src,
             action=action,
             options={
-                "atlas": [str(Path(p).expanduser().resolve()) for p in atlas]
+                "atlas": [str(local_path(p).resolve()) for p in atlas]
                 if isinstance(atlas, (tuple, list))
-                else str(Path(atlas).expanduser().resolve())
+                else str(local_path(atlas).resolve())
                 if atlas
                 else None,
                 "animation": animation,

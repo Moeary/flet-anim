@@ -80,7 +80,7 @@ actor.set_layer_color("ArtMesh12", (1, 0.5, 0.5))
 actor.set_color(None)
 ```
 
-颜色接受 `#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层默认正片叠底，用 `screen=` 另加滤色，两者都为 `None` 时恢复模型原色。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
+颜色接受 `ft.Colors.RED` 等 Flet 颜色、`#RGB`、`#RRGGBB`、`#RRGGBBAA` 或 0 至 1 的序列，也接受 `ft.Colors.with_opacity()` 的结果。八位写法的透明度在最后，与 Flet 的 `#AARRGGBB` 不同。`primary` 等随主题变化的颜色需换成固定颜色。部件颜色会作用于子部件，图层颜色覆盖所属部件。部件和图层默认正片叠底，用 `screen=` 另加滤色，两者都为 `None` 时恢复模型原色。透明度请用 `set_part_opacity()`。若模型自身用参数控制叠底颜色，对相关部件染过色后该效果会停留在白色，`reload()` 可恢复。
 
 `actor.user_data` 返回在 Cubism Editor 中写入 ArtMesh 的备注。
 

@@ -13,7 +13,7 @@ pyinstaller --windowed --add-data "models:models" main.py
 
 `flet pack` 基于 PyInstaller，使用同一组钩子。钩子会收集渲染模块、Flet 的数据文件、GLFW、rlottie，以及当前环境中已安装或已构建的 Spine 运行时。只需要部分 Spine 版本时，只保留那些版本的运行时即可减小体积。
 
-模型文件用 `--add-data` 加入，并从程序所在位置查找，不要依赖当前目录：
+模型文件用 `--add-data` 加入。播放器会在当前目录、程序所在位置和其中的 `assets` 文件夹里查找相对路径，也可以自己写明位置：
 
 ```python
 from pathlib import Path

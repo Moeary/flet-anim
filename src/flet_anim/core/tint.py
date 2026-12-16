@@ -2,22 +2,58 @@
 
 import re
 from collections.abc import Sequence
+from enum import Enum
 from typing import TypeAlias
 
+from ._colors import COLORS
+from ._names import unknown
+
 Color: TypeAlias = str | Sequence[float]
+# flet.Colors also has names without a value of their own, such as primary.
+_THEME = re.compile(
+    r"(?:on)?(?:primary|secondary|tertiary|error|surface|inverse|outline|shadow|scrim)[a-z]*"
+)
 
 
 def parse_color(value: Color, channels: int = 4) -> list[float]:
-    """Accept #RRGGBB, #RRGGBBAA or three to four floats in 0..1."""
+    """Accept #RGB, #RRGGBB, #RRGGBBAA, a name from flet.Colors or three to four floats in 0..1.
+
+    Text may end in an opacity, such as "red,0.5" from flet.Colors.with_opacity().
+    """
     if isinstance(value, str):
-        if not re.fullmatch(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", value):
-            raise ValueError("Colors use #RRGGBB, #RRGGBBAA or a sequence of floats")
-        result = [int(value[i : i + 2], 16) / 255 for i in range(1, len(value), 2)]
+        result = _parse_text(value.value if isinstance(value, Enum) else value)
     else:
         result = [float(v) for v in value]
     if len(result) not in (3, 4) or not all(0 <= v <= 1 for v in result):
         raise ValueError("Colors need three or four channels in 0..1")
     return (result + [1.0])[:channels]
+
+
+def _parse_text(value: str) -> list[float]:
+    text, comma, opacity = value.partition(",")
+    text = text.strip().lower()
+    digits = text.removeprefix("#") if text.startswith("#") else COLORS.get(text, "")
+    if re.fullmatch(r"[0-9a-f]{3}", digits):
+        digits = "".join(digit * 2 for digit in digits)
+    if not re.fullmatch(r"[0-9a-f]{6}|[0-9a-f]{8}", digits):
+        if text.startswith("#") or not text.isalnum() or re.fullmatch(r"[0-9a-f]{3,8}", text):
+            raise ValueError(
+                "Colors use #RGB, #RRGGBB, #RRGGBBAA, a name such as red "
+                f"or a sequence of floats, not {value!r}"
+            )
+        if _THEME.fullmatch(text):
+            raise ValueError(f"{text} depends on the theme of the page. Use a fixed color")
+        raise unknown("color", text, COLORS)
+    result = [int(digits[i : i + 2], 16) / 255 for i in range(0, len(digits), 2)]
+    if comma:
+        try:
+            alpha = float(opacity)
+        except ValueError:
+            alpha = -1
+        if not 0 <= alpha <= 1:
+            raise ValueError(f"The opacity after a color is a number in 0..1, not {opacity!r}")
+        result = [*result[:3], alpha]
+    return result
 
 
 def mirror(buffer, width: int) -> None:

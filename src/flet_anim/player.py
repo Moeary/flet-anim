@@ -51,7 +51,8 @@ def detect(src: str | Path | list | tuple) -> str:
     if not path.exists():
         raise FileNotFoundError(
             errno.ENOENT,
-            f"No such file. Relative paths start at the current folder, {Path.cwd()}",
+            f"No such file. Relative paths start at the current folder, {Path.cwd()}, "
+            "the folder of the main script or an assets folder in one of them",
             str(path.absolute()),
         )
     suffix = path.suffix.lower()

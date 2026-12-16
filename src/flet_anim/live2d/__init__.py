@@ -9,6 +9,7 @@ from flet_anim.actions import ActionCatalog, ActionRef
 from flet_anim.core import AnimationEvent
 from flet_anim.core.model import ModelView
 
+from ..core._paths import local_path
 from ..core.session import Command
 from ..core.tint import Color, parse_color
 from ..core.view import Callback, Held, _emit, hold
@@ -40,7 +41,7 @@ def _expression(value: str | Sequence[str] | None) -> str | list[str] | None:
 def _files(paths: Sequence[str | Path]) -> list[str]:
     if isinstance(paths, (str, Path)):
         raise ValueError("extra_motions maps each group to a list of files")
-    return [str(Path(path).expanduser().resolve()) for path in paths]
+    return [str(local_path(path).resolve()) for path in paths]
 
 
 class Live2D(ModelView):
@@ -89,11 +90,11 @@ class Live2D(ModelView):
         self._on_speech_end = on_speech_end
         motions = {group: _files(paths) for group, paths in (extra_motions or {}).items()}
         expressions = {
-            name: str(Path(path).expanduser().resolve())
+            name: str(local_path(path).resolve())
             for name, path in (extra_expressions or {}).items()
         }
         if discover:
-            found, faces = _discover(Path(src).expanduser().resolve())
+            found, faces = _discover(local_path(src).resolve())
             known = {path for paths in motions.values() for path in paths}
             if rest := [str(path) for path in found if str(path) not in known]:
                 motions["Extra"] = motions.get("Extra", []) + rest

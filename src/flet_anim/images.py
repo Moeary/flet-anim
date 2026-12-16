@@ -344,7 +344,7 @@ class SpriteSheet(RasterView):
                 "frame_size": frame_size,
                 "frame_rate": frame_rate,
                 "tag": tag,
-                "metadata": str(Path(metadata).resolve()) if metadata else None,
+                "metadata": str(local_path(metadata).resolve()) if metadata else None,
                 "frame_count": frame_count,
                 "animations": None if animations is None else _sequences(animations),
             },

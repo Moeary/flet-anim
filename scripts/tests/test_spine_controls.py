@@ -333,7 +333,7 @@ async def test_control_commands_and_validation(tmp_path):
         lambda: view.follow_pointer(object()),
         lambda: view.set_bone("left"),
         lambda: view.set_bone("left", x=float("nan")),
-        lambda: view.set_color("red"),
+        lambda: view.set_color("no-color"),
         lambda: view.set_color((2, 0, 0)),
         lambda: view.set_skin([]),
         lambda: view.set_constraint("reach", strange=1),

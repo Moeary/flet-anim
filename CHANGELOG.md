@@ -49,6 +49,8 @@
 - Say what to export when a source is an editor project, such as `.spine`, `.cmo3` or `.psd`, and name the file and frame when a damaged frame is due during playback.
 - Exports limit the frame rate to what browsers show, 50 for GIF and 90 for WebP and APNG. A GIF exported at 60 fps took almost three times as long in a browser.
 - Log a warning with similar names when `on_tap()` names a target that the loaded model does not have. Such taps used to do nothing.
+- Accept the colors of Flet, such as `ft.Colors.RED` and `ft.Colors.with_opacity()`, and `#RGB` wherever a model takes a color.
+- Find relative paths beside the main script and in its `assets` folder too, like `ft.Image` does. Applications started from another folder used to miss their files.
 - Aseprite: draw tilemap layers, including flipped tiles, and support all 18 blend modes. Soft light now has the formula of the editor.
 - Report a DragonBones mesh with incomplete weights at once. On Python 3.11 the player used to wait until its timeout.
 - Allow PyOpenGL 4.

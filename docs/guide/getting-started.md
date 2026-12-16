@@ -132,6 +132,8 @@ def Hero():
 ft.run(lambda page: page.render(Hero))
 ```
 
+相对路径先从当前目录找，再从主脚本所在目录和其中的 `assets` 文件夹找，所以素材可以和 Flet 的图片一样放在 `assets` 里，直接写文件名。
+
 直接在函数里写 `anim.Gif(...)` 也能显示，但每次渲染都会换成新的播放器，从头播放并重新加载模型。需要随状态更换素材时，把它放进依赖列表，例如 `ft.use_memo(lambda: anim.Spine(path), [path])`。`MotionPlayer`、`AnimationTimeline`、`ModelInspector` 等控件同理。
 
 ## 5. 放到桌面上

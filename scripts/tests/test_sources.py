@@ -117,3 +117,35 @@ def test_projects_of_editors_need_an_export(tmp_path, name, export):
     (tmp_path / name).write_bytes(b"\x01\x02 project data")
     with pytest.raises(ValueError, match=f"Export .*{export}"):
         anim.detect(tmp_path / name)
+
+
+def test_relative_paths_like_in_flet(tmp_path, monkeypatch):
+    app, elsewhere = tmp_path / "app", tmp_path / "elsewhere"
+    (app / "assets").mkdir(parents=True)
+    elsewhere.mkdir()
+    picture = Path(anim.sample("gif")).read_bytes()
+    (app / "assets" / "a.gif").write_bytes(picture)
+    monkeypatch.delenv("FLET_ASSETS_DIR", raising=False)
+    monkeypatch.setattr("sys.argv", [str(app / "main.py")])
+    monkeypatch.chdir(elsewhere)
+    expected = (app / "assets" / "a.gif").resolve()
+    for name in ("a.gif", "assets/a.gif"):
+        assert anim.Gif(name).src == anim.Player(name).src == str(expected)
+    # The current folder comes first.
+    (elsewhere / "a.gif").write_bytes(picture)
+    assert anim.Gif("a.gif").src == str((elsewhere / "a.gif").resolve())
+    # A missing file still counts from the current folder.
+    assert anim.Gif("b.gif").src == str((elsewhere / "b.gif").resolve())
+
+
+def test_assets_folder_of_the_environment_and_of_packaged_programs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ("chosen", "bundle/assets"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "bundle" / "assets" / "a.gif").write_bytes(b"GIF89a")
+    monkeypatch.delenv("FLET_ASSETS_DIR", raising=False)
+    monkeypatch.setattr("sys._MEIPASS", str(tmp_path / "bundle"), raising=False)
+    assert Path(anim.Gif("a.gif").src).parent.name == "assets"
+    (tmp_path / "chosen" / "a.gif").write_bytes(b"GIF89a")
+    monkeypatch.setenv("FLET_ASSETS_DIR", str(tmp_path / "chosen"))
+    assert Path(anim.Gif("a.gif").src).parent.name == "chosen"
