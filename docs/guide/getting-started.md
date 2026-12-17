@@ -4,18 +4,16 @@
 
 ## 1. 安装
 
-使用 64 位 CPython 3.11 至 3.14，建议新建虚拟环境。0.8.0 还没有发布到 PyPI，先从 GitHub 安装。
+使用 64 位 CPython 3.11 至 3.14。先运行 `python -m venv .venv`，在 macOS 或 Linux 上用 `source .venv/bin/activate` 激活环境，Windows PowerShell 用 `.\.venv\Scripts\Activate.ps1`。
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows 用 .venv\Scripts\activate
-python -m pip install "flet-anim @ git+https://github.com/Moeary/flet-anim" "flet[desktop]==1.1.4"
+python -m pip install flet-anim "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
-最后一条输出 JSON 并正常退出，就说明基础安装可用。基础包已经支持 GIF、APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。
+诊断会用临时生成的 GIF 尝试渲染。输出的 `probes.gif.status` 为 `rendered` 且退出码为 0，说明基础渲染可用。若包索引尚无所需版本，见[从 GitHub 或本地源码安装](installation.md#从-github-或本地源码安装)。
 
-其他格式按需加选项，写法为 `"flet-anim[spine] @ git+https://github.com/Moeary/flet-anim"`，多个选项用逗号隔开。
+基础包支持 GIF、APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。可在同一环境按需添加其他格式，例如 `python -m pip install "flet-anim[spine,lottie]"`。
 
 | 选项 | 格式 | 还需要什么 |
 | --- | --- | --- |
@@ -26,7 +24,14 @@ python -m flet_anim doctor --backend gif --strict
 
 ## 2. 播放第一个动画
 
-把一张 `animation.gif` 放在 `main.py` 旁边，然后运行 `python main.py`。
+如果手边没有 GIF，可以直接试用项目示例。第一条命令下载并校验素材，第二条打开带有播放、暂停和重播按钮的窗口。
+
+```bash
+python -m flet_anim examples fetch gif
+python -m flet_anim play --sample gif
+```
+
+将下列代码保存为 `main.py`，在旁边放一张 `animation.gif`，再运行 `python main.py`。已获取示例时，可把 `"animation.gif"` 替换为 `anim.sample("gif")`。
 
 ```python
 import flet as ft
@@ -54,21 +59,33 @@ if __name__ == "__main__":
 
 ## 3. 加载 Live2D 或 Spine 模型
 
-先准备后端。编译需要 CMake 和 C++ 编译器，macOS 上安装 Xcode Command Line Tools，Windows 上安装 Visual Studio 的 C++ 工具。
+按模型选择一组命令即可。本地编译需要 CMake 3.20+ 和 C++17 编译器。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio 的 C++ 工具。首次构建需要联网。
+
+**Spine** 的运行时版本要与模型的导出版本一致。以下用 Lumi 示例验证 4.2，使用自己的文件时可省略最后两条。
 
 ```bash
-python -m flet_anim build-spine 4.2     # Spine，版本要与模型的导出版本一致
-python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"   # 只用 Live2D 时需要，会先请你接受协议
+python -m pip install "flet-anim[spine]"
+python -m flet_anim build-spine 4.2
+python -m flet_anim examples fetch spine
+python -m flet_anim validate --sample spine --runtime --render
 ```
 
-再检查模型。第一条列出动作，第二条验证素材、运行时和首帧。
+**Live2D** 需要先下载官方 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本。将下面的路径换成实际文件。构建命令会请你阅读并接受协议。
+
+```bash
+python -m pip install "flet-anim[live2d]"
+python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"
+python -m flet_anim doctor --backend live2d --strict
+```
+
+检查自己的模型时，先列出动作，再验证素材、运行时和首帧。Spine 用户将下方两条命令中的路径改为骨架文件。
 
 ```bash
 python -m flet_anim actions ./character.model3.json
 python -m flet_anim validate ./character.model3.json --runtime --render
 ```
 
-Live2D 选择 `.model3.json`，Spine 选择骨架 `.json` 或 `.skel`，图集和贴图放在同一目录。下面的程序对两者都适用。
+Live2D 选择 `.model3.json`，Spine 选择骨架 `.json` 或 `.skel`，图集和贴图放在同一目录。下面的程序对两者都适用。若使用刚才下载的 Lumi，把 `anim.Model.load("character.model3.json")` 改为 `anim.Model.load(anim.sample("spine"))`。
 
 ```python
 import flet as ft
@@ -91,6 +108,8 @@ if __name__ == "__main__":
 
 ## 4. 控制与互动
 
+将下面的函数放在 `main` 之前，再在创建 `actor` 后、`page.add(...)` 之前加入 `actor.subscribe("ready", lambda e: setup(actor))`。模型就绪后，如果有第二个动作，就播放一次，并把它绑定到点击事件。
+
 ```python
 import flet_anim as anim
 
@@ -100,16 +119,13 @@ def setup(actor: anim.Live2D | anim.Spine) -> None:
     if len(actions) > 1:
         actor.play_action(1, once=True)  # 播放一次，再回到原来的循环
         actor.on_tap("*", motion=actions[1])  # 点击角色时的反应
-    actor.subscribe("error", lambda e: print("错误", e.data))
 
     if isinstance(actor, anim.Live2D):
         actor.look_at(0.2, 0.5)  # 视线，左上角为 (0, 0)
         actor.set_lip_sync(0.6)  # 口型开合，0 至 1
-    else:
-        actor.set_animation(actor.animations[0], mix=0.2)  # 0.2 秒过渡
 ```
 
-模型专属信息在首帧后才齐全。请在 `on_ready` 回调或 `actor.subscribe("ready", ...)` 中调用这类设置。完整列表见 [API](../reference/api.md)。
+模型信息要到首帧后才齐全。若想手动切换 Spine 动作，可在另一个按钮事件中先检查 `isinstance(actor, anim.Spine) and actor.animations`，再调用 `actor.set_animation(actor.animations[0], mix=0.2)`。它会立即替换当前动作，和 `play_action(..., once=True)` 连用会中断单次播放。错误订阅可在创建播放器后设置一次，例如 `actor.subscribe("error", lambda e: print(e.data))`。详见 [API](../reference/api.md)。
 
 ### 在声明式组件中使用
 
@@ -186,12 +202,12 @@ if __name__ == "__main__":
 | 现象 | 处理 |
 | --- | --- |
 | 提示缺少运行时或依赖 | 运行 `python -m flet_anim doctor --probe`，按输出中的 `hint` 处理 |
-| `Unsupported Spine version` | 目前支持 3.8 至 4.3。请用 Spine 编辑器导出受支持的版本 |
+| `Unsupported Spine version` | 目前支持 3.8、4.0、4.1、4.2 和 4.3。请用 Spine 编辑器导出受支持的版本 |
 | 提示缺少 Live2D 桥接库或 Cubism Core | 在同一个虚拟环境中运行 `python -m flet_anim build-live2d` |
 | 提示 Live2D 需要同意协议 | 运行上面的命令，或在应用中调用 `await anim.setup_live2d(page)`，由使用者本人[阅读并接受](installation.md#编译-live2d-桥接库) |
 | 提示 Cubism 2 不受支持 | 用 Cubism Editor 打开工程，重新导出为 Cubism 3 或更新的 `.model3.json` |
 | 窗口空白 | 先用 `validate PATH --runtime --render` 判断是模型问题还是界面问题 |
-| `sample()` 找不到文件 | 安装包不含素材，先运行 `python -m flet_anim examples fetch spine` |
+| `sample()` 找不到文件 | 运行 `python -m flet_anim examples fetch gif`，将 `gif` 换成缺少的示例名 |
 | Spine 边缘发黑或发白 | 图集的预乘设置不符，试试 `anim.Spine(path, pma=True)` 或 `pma=False` |
 
 ## 使用前须知

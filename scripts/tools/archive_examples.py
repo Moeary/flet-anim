@@ -8,7 +8,7 @@ from pathlib import Path
 from release_files import DIST, ROOT, VERSION
 
 from flet_anim import fetch_examples
-from flet_anim.examples import _ALL, _read
+from flet_anim.examples import _ALL, _manifest, _read
 
 
 def main():
@@ -19,6 +19,10 @@ def main():
         tmp = Path(work)
         archive = tmp / out.name
         with zipfile.ZipFile(archive, "w") as files:
+            revision = _manifest()["revision"]
+            source = f"https://github.com/Moeary/flet-anim/tree/{revision}/examples\n"
+            files.writestr(zipfile.ZipInfo(f"{name}/LICENSE"), (ROOT / "LICENSE").read_bytes())
+            files.writestr(zipfile.ZipInfo(f"{name}/SOURCE.txt"), source)
             for rel in _ALL:
                 files.writestr(
                     zipfile.ZipInfo(f"{name}/examples/{rel}"),

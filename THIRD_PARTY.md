@@ -7,7 +7,7 @@ FletAnim's own code, documentation, examples and original assets are licensed un
 | Artifact | Contents | Review before sharing |
 | --- | --- | --- |
 | `flet-anim` portable wheel and source archive | Python code, local build helpers, C++ source of both bridges, notices and a list of checksums for optional examples. No example apps, artwork, SDK binaries or copied Flutter extensions | Keep the Apache-2.0 text. Building or using the bridges also requires compliance with the Spine and Live2D terms |
-| Optional examples | Selected scripts and original sample files from the pinned source tree or separate examples ZIP | Apache-2.0 |
+| Optional examples | Selected scripts and original samples from the pinned source tree. The examples ZIP also includes the project license and source revision | Apache-2.0 |
 | `flet-anim-spine-runtime` local wheel | Five compiled bridges linked with pinned spine-cpp source, each with `LICENSE.spine-runtimes` and `source.txt` | Review the Spine terms for a component intended for other developers. Keep the notices attached |
 | Live2D local build | Installed outside both wheels. Compiles our bridge with the official Cubism Native Framework on the user's machine and copies Cubism Core from the SDK the user supplies, with both licenses and `source.txt` | Check the SDK terms and its `RedistributableFiles.txt` before moving files outside the build environment |
 | Dynamic websites | Native rendering runs on the host. The browser receives images and any metadata shown by the app. Rive fetches a public asset and its own engine | Review server-side SDK use, public asset access and permitted use of rendered content |
@@ -18,7 +18,7 @@ The repo's desktop workflow builds and tests locally on each runner. A separate 
 
 ## Spine
 
-See the [Spine Runtimes License Agreement](https://esotericsoftware.com/spine-runtimes-license) and [Spine Editor License Agreement §2](https://esotericsoftware.com/spine-editor-license). The terms distinguish evaluation and integration, development of products containing the runtime and distribution of finished products. Section 2.4 explicitly discusses SDK and library users. Confirm the applicable editor licenses, product functionality and restrictions on editor substitutes. Do not assume that a runtime-only wheel qualifies as a finished product. Retain copyright and license texts from the exact [spine-runtimes](https://github.com/EsotericSoftware/spine-runtimes) revisions in `flet_anim_spine_runtime/abi2/<family>/`. The four revisions have different historical notices.
+See the [Spine Runtimes License Agreement](https://esotericsoftware.com/spine-runtimes-license) and [Spine Editor License Agreement `2](https://esotericsoftware.com/spine-editor-license). The terms distinguish evaluation and integration, development of products containing the runtime and distribution of finished products. Section 2.4 explicitly discusses SDK and library users. Confirm the applicable editor licenses, product functionality and restrictions on editor substitutes. Do not assume that a runtime-only wheel qualifies as a finished product. Retain copyright and license texts from the exact [spine-runtimes](https://github.com/EsotericSoftware/spine-runtimes) revisions in `flet_anim_spine_runtime/abi2/<family>/`. The five versions (3.8, 4.0, 4.1, 4.2 and 4.3) carry notices from different years. Keep each notice with its own binary.
 
 ## Live2D
 

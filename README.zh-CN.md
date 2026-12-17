@@ -1,6 +1,6 @@
 # FletAnim
 
-一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。当前为 **0.8.0 测试版**，尚未发布到 PyPI，请先从 GitHub 安装。
+一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。本文对应 **0.8.0**，项目处于 Beta 阶段。
 
 [使用指南](docs/guide/getting-started.md) · [全部文档](docs/README.md) · [API](docs/reference/api.md) · [平台说明](docs/guide/platforms.md) · [更新日志](CHANGELOG.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
 
@@ -8,14 +8,16 @@
 
 ## 先跑一个轻量示例
 
-在新的 CPython 3.11 至 3.14 环境中安装。已检出源码时，可把 `flet-anim @ ...` 换成 `.`。桌面客户端以 Flet 1.1.4 为验证基线。
+使用独立的 64 位 CPython 3.11 至 3.14 环境。桌面示例使用 Flet 1.1.4。
 
 ```bash
-python -m pip install "flet-anim @ git+https://github.com/Moeary/flet-anim" "flet[desktop]==1.1.4"
+python -m pip install flet-anim "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
-将下列内容保存为 `main.py`，在同目录放一张自己的 `animation.gif`，运行 `python main.py`。想使用项目示例时，执行 `python -m flet_anim examples fetch gif`，再把文件名换成 `anim.sample("gif")`。
+如果所用的包索引还没有这个版本，可在源码根目录运行 `python -m pip install . "flet[desktop]==1.1.4"`。从 GitHub 安装、使用本地 wheel 和选择可选依赖的步骤见[安装指南](docs/guide/installation.md)。
+
+想先看看效果，依次执行 `python -m flet_anim examples fetch gif` 和 `python -m flet_anim play --sample gif`。要把播放器放进自己的应用，将下面的内容保存为 `main.py`，在同目录放一张 `animation.gif`，再运行 `python main.py`。已经下载示例时，可把文件名换成 `anim.sample("gif")`。
 
 ```python
 import flet as ft
@@ -44,8 +46,9 @@ if __name__ == "__main__":
 ```bash
 python -m flet_anim actions ./character.model3.json --format pairs
 python -m flet_anim actions ./skeleton.json --format dict
-pixi run --locked actions
 ```
+
+已检出源码并安装 Pixi 时，可在仓库根目录运行 `pixi run --locked actions` 打开动作浏览器。
 
 ![动作浏览器可按名称过滤、预览和复制调用代码](docs/images/actions.png)
 
@@ -111,13 +114,14 @@ Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结�
 
 ## 使用 Spine
 
-`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装单独的预编译运行时](docs/guide/installation.md)。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0、4.1 和 4.3。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
+`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装本地构建的运行时 wheel](docs/guide/installation.md#从本地-wheel-安装)。PyPI 主包只附带桥接源码。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0、4.1 和 4.3。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
 
 ```bash
-python -m pip install ".[spine]" "flet[desktop]==1.1.4"
+python -m pip install "flet-anim[spine]" "flet[desktop]==1.1.4"
 python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
-python -m flet_anim examples fetch spine --source .
+python -m flet_anim examples fetch spine
+python -m flet_anim validate --sample spine --runtime --render
 ```
 
 ```python
@@ -141,7 +145,16 @@ if __name__ == "__main__":
 
 ## Live2D、Lottie 和 Rive
 
-- `[live2d]` 支持动作、表情、视线跟随、口型、命名区域及参数覆盖，适用于 Cubism 3 至 5 的模型，不支持 Cubism 2 的 `.moc`。渲染由本库自己的桥接库完成，底层是官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)。这是需要单独启用的扩展，先用浏览器下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/)，再运行 `python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"`，由你本人阅读并接受 Live2D 的协议后才会编译。桌面应用可用 `await anim.setup_live2d(page, language="zh")` 在弹窗中完成。用 `python -m flet_anim doctor --backend live2d --strict` 检查，加载授权模型用 `python -m flet_anim inspect "/路径/角色.model3.json"`。
+Live2D 支持 Cubism 3 至 5 的模型，可控制动作、表情、视线、口型、命名区域和参数。旧版 Cubism 2 的 `.moc` 不受支持。先用浏览器下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本，准备 CMake 3.20+ 和 C++17 编译器，再将命令中的路径换成实际文件。
+
+```bash
+python -m pip install "flet-anim[live2d]" "flet[desktop]==1.1.4"
+python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"
+python -m flet_anim doctor --backend live2d --strict
+```
+
+使用者本人阅读并接受 Live2D 协议后才会编译。桌面应用也可通过 `await anim.setup_live2d(page, language="zh")` 引导安装，详见[桥接库配置](docs/guide/installation.md#编译-live2d-桥接库)。
+
 - `[lottie]` 支持 Lottie JSON、TGS 和 dotLottie。
 - `[rive]` 安装官方 `flet-rive==1.1.4`，其依赖固定为 `flet==1.1.4`。Linux 的 Rive 需要 Ubuntu 24.04 x86-64 完整客户端。Rive 画面由 Flutter 渲染。
 - `[all]` 包含上述 Python 可选依赖。Spine 和 Live2D 的桥接库另行准备。0.3.0 的既有用户请先看[迁移与修复](docs/guide/installation.md)。

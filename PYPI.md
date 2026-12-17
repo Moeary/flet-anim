@@ -1,21 +1,61 @@
 # FletAnim
 
-Python controls for Live2D, Spine and frame-based animations in Flet desktop and Python-hosted web apps. The base package needs only Flet and Pillow. It ships no demo artwork or platform binaries.
+Play GIFs, sprite sheets, Spine and Live2D models in Flet desktop apps and Python-hosted websites. The base package uses Flet and Pillow. You can also render frames and export animations without opening a window.
 
-## Work with your own files
+## Play a GIF
+
+Use a fresh 64-bit CPython 3.11–3.14 environment. The desktop example uses the Flet 1.1.4 client.
 
 ```shell
 python -m pip install flet-anim "flet[desktop]==1.1.4"
+python -m flet_anim doctor --backend gif --strict
+python -m flet_anim examples fetch gif
+python -m flet_anim play --sample gif
 ```
 
-Use standard CPython 3.11–3.14. Install the scope you need. `flet-anim[live2d]` and `flet-anim[spine]` add model dependencies. Desktop applications also need a matching desktop client, tested with `flet[desktop]==1.1.4`. For Spine, install the matching local runtime wheel or build the version you need with `python -m flet_anim build-spine 4.2`. For Live2D, download the official Cubism SDK for Native and run `python -m flet_anim build-live2d --sdk PATH`. It asks you to accept the Live2D agreements, then builds the bridge. List the actions in your model before opening a window.
+The check renders a small animation locally. The last two commands download the sample from GitHub and open a player with Play, Pause and Restart buttons. To use your own file instead, run `python -m flet_anim play path/to/animation.gif`.
+
+## Choose a format
+
+| Format | Install | Additional setup |
+| --- | --- | --- |
+| GIF, WebP, APNG, sequences, sprite sheets, Aseprite and a DragonBones subset | `flet-anim` | No animation SDK needed |
+| Lottie JSON, TGS, dotLottie | `flet-anim[lottie]` | Requires rlottie-python for your platform |
+| Rive | `flet-anim[rive]` | Full Flet desktop client. The official extension pins Flet to 1.1.4 |
+| Spine | `flet-anim[spine]` | Build the bridge for the model's version |
+| Live2D Cubism 3–5 | `flet-anim[live2d]` | Supply the Cubism SDK for Native and build the bridge |
+
+`flet-anim[all]` installs all optional Python dependencies. The native bridges, models and sample files are separate. For a Python-hosted website, install `flet[web]==1.1.4` and use `anim.run_web(main)`. See the [web guide](https://github.com/Moeary/flet-anim/blob/main/docs/guide/web.md).
+
+## Set up a model
+
+Choose one of the following backends. Local builds need CMake 3.20 or newer, a C++17 compiler and network access for the first build.
+
+### Spine
+
+The Lumi example uses 4.2. For your own model, match the export version (3.8, 4.0, 4.1, 4.2 or 4.3).
 
 ```shell
-python -m flet_anim actions character.model3.json --format pairs
-python -m flet_anim actions skeleton.json --format dict
+python -m pip install "flet-anim[spine]"
+python -m flet_anim build-spine 4.2
+python -m flet_anim examples fetch spine
+python -m flet_anim validate --sample spine --runtime --render
+python -m flet_anim play --sample spine
 ```
 
-The example below builds a selector from the model. Change the input path to point to your files.
+### Live2D
+
+Download the official [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer. Replace the ZIP path with yours. The build command asks you to review and accept the Live2D agreements before compiling.
+
+```shell
+python -m pip install "flet-anim[live2d]"
+python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
+python -m flet_anim doctor --backend live2d --strict
+```
+
+## Add an action selector to a Flet page
+
+Set up the desktop client and the matching model backend first. Save the code as `main.py`, replace the model path and run `python main.py`. To try Lumi after the Spine steps above, pass `anim.sample("spine")` to `anim.Model.load`.
 
 ```python
 import flet as ft
@@ -34,19 +74,17 @@ if __name__ == "__main__":
     anim.run_desktop(main)
 ```
 
-The same interface works for Spine JSON and binary skeletons. Use `anim.list_actions(path)` to get the table without constructing a player. Use `actor.play_action(index)` or `actor.play_action(actions[index], once=True)` to play a selection. JSON action lists require no renderer. Binary Spine inspection needs its native bridge. Only open trusted local files. Renderer worker processes are not a file-access sandbox.
+Use `anim.list_actions(path)` to read action names without creating a player. You can also run `python -m flet_anim actions character.model3.json --format pairs`. JSON declarations need only the base package. Binary Spine skeletons need a matching bridge. Only open trusted files. Renderer workers do not restrict file access.
 
-## Optional examples
+## Examples and documentation
 
-`python -m flet_anim examples list` shows the available components. Only an explicit `examples fetch` request downloads example files from the [project repository](https://github.com/Moeary/flet-anim), pinned to a commit with SHA-256 checks. You can also import from a matching local checkout with `--source`. Run a fetched example separately with `python -m flet_anim examples run actions`. No sign-in is needed. The example below works offline with a matching ZIP.
+Run `python -m flet_anim examples list` to see the available samples. An explicit `examples fetch` downloads files from a pinned commit and checks their SHA-256 hashes. For offline use, supply a matching checkout or the examples ZIP from [GitHub Releases](https://github.com/Moeary/flet-anim/releases).
 
 ```shell
 python -m flet_anim examples fetch actions --source ./FletAnim-Examples-0.8.0.zip
 python -m flet_anim examples run actions
 ```
 
-The base package also supports GIF, WebP, APNG, image sequences, sprite sheets, Aseprite and a DragonBones subset. Lottie and Rive are optional. The Rive build extra uses the official Flet 1.1.4 extension. Native SDKs, third-party runtimes and model files have separate distribution requirements. See the notices shipped with this package before redistributing an app.
+[English README](https://github.com/Moeary/flet-anim#readme) · [简体中文](https://github.com/Moeary/flet-anim/blob/main/README.zh-CN.md) · [Getting started (Chinese)](https://github.com/Moeary/flet-anim/blob/main/docs/guide/getting-started.md) · [API reference (Chinese)](https://github.com/Moeary/flet-anim/blob/main/docs/reference/api.md)
 
-## Documentation and license
-
-Read the [user guide](https://github.com/Moeary/flet-anim/blob/main/docs/guide/getting-started.md) and [API reference](https://github.com/Moeary/flet-anim/blob/main/docs/reference/api.md), both in Chinese, or the [English README](https://github.com/Moeary/flet-anim#readme). FletAnim is licensed under Apache-2.0. The Spine Runtimes and Live2D Cubism have their own terms.
+FletAnim's own code, documentation and original examples use Apache-2.0. Spine Runtimes, Live2D Cubism and third-party assets have separate terms. Read the [distribution notes](https://github.com/Moeary/flet-anim/blob/main/THIRD_PARTY.md) before shipping an application.

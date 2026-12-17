@@ -4,7 +4,7 @@
 
 ![Linux 虚拟桌面实拍。左侧是 Flet 控制面板，右侧是具有独立轮廓的两个窗口](../images/pets.png)
 
-独立窗口、互动规则和管理器随基础库提供。角色和示例应用按需获取。从 wheel 安装后，传入自己的模型即可使用。下面依赖示例的代码可先在仓库根目录运行 `python -m flet_anim examples fetch studio --source .`，也可以[从 ZIP 选择部分组件](examples.md)。要按下标选择模型动作，请参阅[动作表](actions.md)。
+独立窗口、互动规则和管理器随基础库提供。角色和示例应用按需获取。从 wheel 安装后，传入自己的模型即可使用。要运行下文的示例，请先执行 `python -m flet_anim examples fetch gif aseprite spine`，也可以[从 ZIP 导入组件](examples.md)。要按下标选择模型动作，请参阅[动作表](actions.md)。
 
 ## 先试 Studio
 
@@ -67,7 +67,7 @@ if __name__ == "__main__":
 
 ## 接入自己的 Flet 主界面
 
-从源码目录安装 `python -m pip install ".[spine]" "flet[desktop]==1.1.4"`，另行[安装或构建 4.2 运行时](installation.md)。将下面的程序保存成 `main.py` 并运行 `python main.py`。进入异步按钮事件时，预览已挂载，`summon` 会为桌宠创建独立的 Spine 副本。
+运行 `python -m pip install "flet-anim[spine]" "flet[desktop]==1.1.4"`，再[安装或构建 4.2 运行时](installation.md#编译-spine-运行时)。如未获取 Lumi，先运行 `python -m flet_anim examples fetch spine`。将下面的程序保存成 `main.py` 并运行 `python main.py`。进入异步按钮事件时，预览已挂载，`summon` 会为桌宠创建独立的 Spine 副本。
 
 ```python
 import flet as ft

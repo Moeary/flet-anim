@@ -2,7 +2,9 @@
 
 使用自己的文件时，直接传入路径即可。0.8 的通用 wheel 和源码发行包不包含演示应用、模型或媒体。桌宠窗口、动作选择器、模型检查和导出接口仍可直接导入。诊断会在临时目录中生成微型测试图。安装库、`import flet_anim`、`doctor`、`sample()` 和 `examples list` 均不会为示例访问网络。
 
-## 从本地预览开始
+## 从示例 ZIP 或本地源码开始
+
+在 [GitHub Releases](https://github.com/Moeary/flet-anim/releases) 选择与安装版本一致的示例 ZIP 和 `.zip.sha256` 校验文件。下文假设把这两个文件放在 `dist/` 中。使用 `python -m pip hash ./dist/FletAnim-Examples-0.8.0.zip` 计算 SHA-256 并与校验文件比对。ZIP 根目录附有 `LICENSE` 和 `SOURCE.txt`，示例程序位于 `examples/` 下。若只需一个组件，可以跳到[从 GitHub 获取指定组件](#从-github-获取指定组件)。
 
 从源码检出目录运行 `pixi run --locked actions` 可直接打开[动作浏览器](actions.md)。若只拿到 wheel，请先[安装所需后端](installation.md)，再选择以下任一来源。
 

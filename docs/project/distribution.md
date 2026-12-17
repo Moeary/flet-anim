@@ -1,12 +1,12 @@
 # 发布与授权检查
 
-项目自有代码、文档和原创样例采用 [Apache-2.0](../../LICENSE)。该许可不涵盖第三方运行时、SDK 和模型。公开发布流程只上传通用主包。以下按实际产物列出需要核对的事项，不能视作法律意见。
+项目自有代码、文档和原创样例采用 [Apache-2.0](https://github.com/Moeary/flet-anim/blob/main/LICENSE)。该许可不涵盖第三方运行时、SDK 和模型。PyPI 只接收通用主包的 wheel 和源码包。安装后，许可正文位于 `flet_anim-0.8.0.dist-info/licenses/LICENSE`。以下按实际产物列出需要核对的事项，不能视作法律意见。
 
 | 产物 | 实际包含 | 对外分发前的检查 |
 | --- | --- | --- |
 | 主包 wheel、sdist | Python 控件、Spine 与 Live2D 的桥接源码、构建辅助代码、说明与示例校验清单。不含示例应用、角色素材、Cubism Core 或其头文件、Cubism Framework、spine-cpp 或第三方 Flutter 包 | 随附 Apache-2.0 文本。编译或使用桥接代码时另须遵守 Spine 与 Live2D 的条款。依赖项由用户另行安装 |
-| 可选示例 | GitHub 固定提交或示例 ZIP 中的源文件、原创演示素材 | 按选取范围复核源码及素材授权。校验文件来源不授予使用权 |
-| Spine 运行时 wheel | 四个已链接 spine-cpp 的本地动态库，分别附上游许可和来源 | 核对开发者和集成方的许可证。面向其他开发者的运行时包与终端应用有不同用途，不直接套用成品分发结论 |
+| 可选示例 | 固定提交中的源文件和原创演示素材。示例 ZIP 还附项目许可和来源说明 | 按选取范围复核源码及素材授权。校验文件来源不授予使用权 |
+| Spine 运行时 wheel | 五个已链接 spine-cpp 的本地动态库，分别附上游许可和来源 | 核对开发者和集成方的许可证。面向其他开发者的运行时包与终端应用有不同用途，不直接套用成品分发结论 |
 | Live2D 本地构建 | 在用户机器上由官方框架与用户自备的 SDK 编译，Core 动态库原样复制。单独保存在环境或工作区缓存，附许可文本与 `source.txt` | 核对所用 SDK 的 `RedistributableFiles.txt`。主包不会把本地 SDK 打入 wheel |
 | Studio | 嵌入 Python、Flutter、Spine、Live2D、Rive、rlottie、演示素材和其他本机组件 | 复核所有打包依赖的许可、告知、源码获取或替换要求，并确认任意模型加载功能属于哪类应用 |
 | 动态网页 | Python 主机运行模型。浏览器接收画面、控件和可见的结构数据。Rive 会下载站点公开的资源 | 检查服务端 SDK 使用条件、图像和元数据展示权、访问权限和并发限制 |
@@ -21,7 +21,7 @@
 
 [运行时协议](https://esotericsoftware.com/spine-runtimes-license)和[编辑器协议第 2 条](https://esotericsoftware.com/spine-editor-license)涉及不同的使用和分发情形。第 2.4 条特别提到通过 SDK 或软件库创建、修改包含运行时的应用的开发者。应分别核对集成者、下游开发者和终端产品的条件，包括有效的编辑器许可、产品所增加的主要功能、避免替代编辑器，以及保留版权和许可文本。独立运行时 wheel 的外发方式尚未确认，发布前宜取得权利方针对该交付形态的说明。
 
-构建器按提交和 SHA-256 固定五份源码。各版本随附的协议标注不同年份（3.8 与 4.0 为 2019 年，4.1 为 2023 年，4.2 为 2025 年），不得用一份通用许可证覆盖历史文本。每个原生库旁都附有 `LICENSE.spine-runtimes` 和 `source.txt`。
+构建器按提交和 SHA-256 固定五份源码。各版本随附的协议标注不同年份（3.8 与 4.0 为 2019 年，4.1 为 2023 年，4.2 为 2025 年，4.3 为 2026 年），不得用一份通用许可证覆盖历史文本。每个原生库旁都附有 `LICENSE.spine-runtimes` 和 `source.txt`。
 
 ## Live2D
 
@@ -37,4 +37,4 @@
 
 官方 [Flet Rive](https://pypi.org/project/flet-rive/1.1.4/) 独占 Flutter 扩展文件。独立打包时保留 Flet、[Rive](https://pub.dev/packages/rive/license) 和 Flutter 原生组件的相关声明。rlottie-python 1.3.8 的 wheel 中包含 LGPL 2.1 文本，需同时核对 [Python 包](https://pypi.org/project/rlottie-python/1.3.8/)和[底层 rlottie](https://github.com/Samsung/rlottie/blob/master/COPYING)的版本、链接方式及第三方依赖。详见[第三方清单](../../THIRD_PARTY.md)。
 
-私人模型、截图、SDK 源码归档、测试虚拟机和离线安装包均不应随源代码仓库上传。Desktop 工作流只做验证。Release 工作流只上传主包、源码包和示例 ZIP。
+私人模型、截图、SDK 源码归档、测试虚拟机和离线安装包均不应随源代码仓库上传。Desktop 工作流只做验证。Release 工作流在 GitHub Release 中另附示例 ZIP 和对应的 SHA-256 校验文件。

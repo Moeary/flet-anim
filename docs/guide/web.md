@@ -34,14 +34,15 @@ pixi run --locked -e web web --live2d "models/actor.model3.json" --spine "models
 
 ## 接入自己的 Flet 应用
 
-在独立环境里从源码目录安装。可以改为安装已有的通用 wheel 和独立 Spine 运行时。此处无需 Flet 桌面客户端。
+在独立环境里安装 Web 依赖。此处无需桌面客户端。若已安装配套的本地 Spine 4.2 运行时 wheel，可以跳过编译。
 
 ```bash
-python -m pip install ".[spine]" "flet[web]==1.1.4"
+python -m pip install "flet-anim[spine]" "flet[web]==1.1.4"
 python -m flet_anim build-spine 4.2
+python -m flet_anim examples fetch spine
 ```
 
-使用 wheel 时，请先[获取 spine 示例](examples.md)，或换成自己的模型文件。将下面的代码保存成 `main.py`，用 `python main.py` 运行。每次进入 `main` 都为该页面新建播放器和面板。原生进程使用 spawn，保留主模块保护。
+若使用自己的模型，可跳过最后一条，将下方的 `anim.sample("spine")` 换成自己的文件路径。将下面的代码保存成 `main.py`，用 `python main.py` 运行。每次进入 `main` 都为该页面新建播放器和面板。原生进程使用 spawn，保留主模块保护。
 
 ```python
 import flet as ft

@@ -8,14 +8,16 @@ FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps a
 
 ## A first app with no native animation SDK
 
-Use a new CPython 3.11–3.14 environment. This is the **0.8.0 beta**. It is not on PyPI yet, so install it from GitHub. In a source checkout, use `.` in place of the `flet-anim @ ...` requirement. The Flet version shown here matches the tested desktop client.
+Use a fresh 64-bit CPython 3.11–3.14 environment. FletAnim 0.8.0 is in beta. The desktop examples use Flet 1.1.4.
 
 ```sh
-python -m pip install "flet-anim @ git+https://github.com/Moeary/flet-anim" "flet[desktop]==1.1.4"
+python -m pip install flet-anim "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
-Place your own animated GIF next to `main.py` as `animation.gif`, or explicitly import the optional GIF with `python -m flet_anim examples fetch gif` and use `anim.sample("gif")` below. Run `python main.py`.
+If the release is not yet available on your index, install from a checkout with `python -m pip install . "flet[desktop]==1.1.4"`. See the [installation guide](docs/guide/installation.md) for GitHub, local wheels and optional backends.
+
+To try the player without writing code, run `python -m flet_anim examples fetch gif` followed by `python -m flet_anim play --sample gif`. For the app below, save the code as `main.py` and place your own `animation.gif` next to it, or replace `"animation.gif"` with `anim.sample("gif")` after fetching the sample. Run `python main.py`.
 
 ```python
 import flet as ft
@@ -44,8 +46,9 @@ Use the guarded entry point on all platforms. Native players launch isolated wor
 ```sh
 python -m flet_anim actions ./character.model3.json --format pairs
 python -m flet_anim actions ./skeleton.json --format dict
-pixi run --locked actions
 ```
+
+In a source checkout with Pixi, `pixi run --locked actions` opens the action browser.
 
 ![Filter model actions and copy Python calls in the action browser](docs/images/actions.png)
 
@@ -114,20 +117,21 @@ The base wheel contains the Python API, example checksums and bridge source. `[a
 
 Run `python -m flet_anim inspect --sample spine --tree` or use `anim.inspect_model(path)`. Spine JSON and Cubism display-info files require only the base package. A matching runtime can inspect a standalone Spine binary without an atlas, textures or OpenGL. Live2D lists parts and ArtMeshes separately, and a trusted Cubism Core library can add setup order, parent links and masks.
 
-Add `anim.ModelInspector` to a Flet page or open the structure panel in Studio. The tree icon in the Studio toolbar opens a detached file without replacing the player. Select a joint or mesh to highlight it, hide a bone subtree, or use `await player.get_pose()` to locate a bone on the current frame. The [inspection guide](docs/guide/inspection.md) includes executable examples. Existing ABI 2 runtime builds still play, but the new queries need a refreshed 0.5 bridge.
+Add `anim.ModelInspector` to a Flet page or open the structure panel in Studio. The tree icon in the Studio toolbar opens a detached file without replacing the player. Select a joint or mesh to highlight it, hide a bone subtree, or use `await player.get_pose()` to locate a bone on the current frame. The [inspection guide](docs/guide/inspection.md) includes executable examples. Older ABI 2 builds can still play animations. Rebuild the bridge for your model's version to enable the latest queries and controls.
 
 ## A Spine app
 
-From the checkout, install the graphics dependencies and compile only the runtime matching your model. This sample needs 4.2. The initial build downloads hash-checked source and needs a C++17 compiler and CMake 3.20+.
+Install the graphics dependencies and compile the runtime matching your model. This sample needs 4.2. The initial build downloads hash-checked source and needs a C++17 compiler and CMake 3.20+.
 
 ```sh
-python -m pip install ".[spine]" "flet[desktop]==1.1.4"
+python -m pip install "flet-anim[spine]" "flet[desktop]==1.1.4"
 python -m flet_anim build-spine 4.2
 python -m flet_anim doctor --backend spine --strict
-python -m flet_anim examples fetch spine --source .
+python -m flet_anim examples fetch spine
+python -m flet_anim validate --sample spine --runtime --render
 ```
 
-For a machine without a compiler, place the portable wheel and matching local runtime wheel in `dist/` and use `python -m pip install --find-links dist "flet-anim[spine]==0.8.0" "flet-anim-spine-runtime==0.8.0" "flet[desktop]==1.1.4"`. Installing or removing the runtime leaves the Python package intact. The action and skin selectors below populate when the model is ready. Replace `anim.sample("spine")` with the path to your own Spine file.
+If you have a matching local runtime wheel, follow the [local wheel instructions](docs/guide/installation.md#从本地-wheel-安装) to skip compilation. The PyPI package ships bridge source only. The action and skin selectors below populate when the model is ready. Replace `anim.sample("spine")` with the path to your own Spine file.
 
 ```python
 import flet as ft
@@ -153,12 +157,13 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). It is an opt-in extension: Live2D licenses its software to each user directly, so nothing of it is downloaded, built or loaded before you read and accept its agreements. Build the bridge once per environment with CMake 3.20+ and a C++17 compiler. Download the [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer in a browser. The command asks for your consent, then builds with that SDK.
 
 ```sh
+python -m pip install "flet-anim[live2d]" "flet[desktop]==1.1.4"
 python -m flet_anim build-live2d --sdk "/path/to/CubismSdkForNative-5-r.5.zip"
 python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/model.model3.json"
 ```
 
-The second command checks SDK startup without a model, the third loads one. Desktop apps can offer the same steps in a dialog with `await anim.setup_live2d(page)`, which returns `True` once Live2D is ready. Cubism 2 models (`.moc`) are not supported.
+The `doctor` command checks SDK startup without a model. The `inspect` command loads your model. Desktop apps can offer the same steps in a dialog with `await anim.setup_live2d(page)`, which returns `True` once Live2D is ready. Cubism 2 models (`.moc`) are not supported.
 
 Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/guide/platforms.md) for client, SDK and compiler requirements.
 

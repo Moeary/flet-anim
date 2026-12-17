@@ -1,5 +1,15 @@
 # FletAnim 验证记录
 
+## 0.8.0 首发前检查
+
+2026-12-17，Apple M5，macOS 26.6 arm64。检查时本地 `4024da1` 与 [主分支 `e0432cb`](https://github.com/Moeary/flet-anim/commit/e0432cbac2da304aaf681646c9b396870c6999ac) 的源码树一致。以下结果对应这一版代码，发布用的文档和示例归档更新后还需在最终提交上检查。
+
+- [Desktop CI](https://github.com/Moeary/flet-anim/actions/runs/49692954375) 在 Windows、Ubuntu 和 macOS 上通过。三个任务都跳过了官方 Live2D SDK 构建。
+- 本机 CPython 3.11 至 3.14 各 753 项通过、21 项跳过。`lite` 和 `minimum` 各 562 项通过、117 项跳过。跳过项涉及外部模型、特定平台和可选后端。
+- 通用 wheel 和源码包通过 16 项发行文件异常测试及 `twine check --strict`。用源码包在独立环境重建的 wheel 与候选 wheel 的 SHA-256 一致。
+- 全新环境分别检查了 Python 3.11 与 Pillow 11.0.0、3.12 的本地模拟索引安装、3.13 的基础安装和 3.14 的 `[all]` 安装。基础安装能渲染七种轻量格式。用主包中的桥接源码和已缓存的上游源码编译 Spine 4.2 后，Lumi 通过了首帧验证。
+- 匿名下载示例、校验固定提交中的 51 个文件和离线缓存复用均通过。本次未通过 TestPyPI 或 PyPI 上传文件。正式演练和审批步骤见[发布流程](releasing.md)。
+
 ## 0.8.0 稳定性修复
 
 2026-12-16，Apple M5，macOS 26.6，分支 `window-visibility`。本机只做离屏和 headless 浏览器检查，真实窗口由 CI 检查。

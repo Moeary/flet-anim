@@ -18,7 +18,7 @@
 
 `anim.list_actions(path)`、`model.actions` 与 `actor.actions` 返回 `ActionCatalog`。通过 `actions.pairs()`、`actions.as_dict()` 或 `actions[index]` 读取条目，用 `actor.play_action(index)` 循环播放，或 `actor.play_action(item, once=True)` 临时切换。见[动作与下标](../guide/actions.md)。
 
-以下示例代码中的 `anim.sample(...)` 只在本地查找文件。从 wheel 安装时，请先在仓库根目录运行 `python -m flet_anim examples fetch all --source .`，或替换成自己的路径。详见[按需示例](../guide/examples.md)。
+以下示例代码中的 `anim.sample(...)` 只在本地查找文件。使用发行包时，在任意目录运行 `python -m flet_anim examples fetch all`，也可以只获取所需组件，或替换成自己的路径。已有源码时可在仓库根目录加上 `--source .` 离线导入。详见[按需示例](../guide/examples.md)。
 
 ## 选择播放器
 

@@ -26,7 +26,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [开发说明](project/development.md) | 目录结构、环境和常用命令 |
-| [发布流程](project/releasing.md) | 版本号、TestPyPI 预演和正式发布 |
+| [发布流程](project/releasing.md) | 首次注册、Trusted Publishing、TestPyPI 演练、正式审批与发布后核验 |
 | [分发与授权](project/distribution.md) | 各产物包含的内容和第三方条款 |
 | [验证记录](project/verification.md) | 各版本的实测结果 |
 | [同类库对照](project/comparison.md) | 设计取舍与后续方向 |
