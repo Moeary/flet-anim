@@ -1,23 +1,36 @@
+<div align="center">
+
 # FletAnim
 
-FletAnim plays Live2D, Spine, image and vector animations in Flet desktop apps and Python-backed websites. Static Pyodide pages can play lightweight formats and pre-rendered previews.
+**Interactive 2D animation for [Flet](https://flet.dev/) desktop and web apps**
 
-[简体中文](README.zh-CN.md) · [User guide (Chinese)](docs/guide/getting-started.md) · [All docs](docs/README.md) · [API](docs/reference/api.md) · [Platforms](docs/guide/platforms.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY.md)
+[![PyPI version](https://img.shields.io/pypi/v/flet-anim?label=PyPI&logo=pypi&logoColor=white&color=007C91)](https://pypi.org/project/flet-anim/)
+[![Supported Python versions](https://img.shields.io/pypi/pyversions/flet-anim?label=Python&logo=python&logoColor=white&color=3776AB)](docs/guide/platforms.md)
+[![Monthly PyPI downloads](https://pypistats.com/api/badges/flet-anim)](https://pypistats.com/packages/flet-anim)
+[![Desktop CI on main](https://img.shields.io/github/actions/workflow/status/Moeary/flet-anim/desktop.yml?branch=main&label=CI)](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml?query=branch%3Amain)
+[![License](https://img.shields.io/pypi/l/flet-anim?label=license&color=6554A6)](LICENSE)
 
-![FletAnim Studio inspecting the original Lumi skeleton](docs/images/inspector.png)
+[简体中文](README.zh-CN.md) · [Quickstart](#quickstart) · [Docs (中文)](docs/README.md) · [API](docs/reference/api.md) · [Examples](docs/guide/examples.md) · [Changelog](CHANGELOG.md)
 
-## A first app with no native animation SDK
+</div>
 
-Use a fresh 64-bit CPython 3.11–3.14 environment. FletAnim 0.8.0 is in beta. The desktop examples use Flet 1.1.4.
+Play GIFs and sprite sheets with Flet and Pillow. Add Lottie or Rive for vector animation, or connect Spine and Live2D characters to clicks, pointer movement and other Flet events.
+
+## Quickstart
+
+Use a fresh 64-bit CPython 3.11–3.14 environment. Install FletAnim and the Flet desktop client, then download and play a sample GIF from GitHub.
 
 ```sh
 python -m pip install flet-anim "flet[desktop]==1.1.4"
-python -m flet_anim doctor --backend gif --strict
+python -m flet_anim examples fetch gif
+python -m flet_anim play --sample gif
 ```
 
-If the release is not yet available on your index, install from a checkout with `python -m pip install . "flet[desktop]==1.1.4"`. See the [installation guide](docs/guide/installation.md) for GitHub, local wheels and optional backends.
+For offscreen GIF rendering, install the base package with `python -m pip install flet-anim`. Run `python -m flet_anim doctor --backend gif --strict` to check rendering without opening a window. See the [installation guide](docs/guide/installation.md) for optional backends and local wheels.
 
-To try the player without writing code, run `python -m flet_anim examples fetch gif` followed by `python -m flet_anim play --sample gif`. For the app below, save the code as `main.py` and place your own `animation.gif` next to it, or replace `"animation.gif"` with `anim.sample("gif")` after fetching the sample. Run `python main.py`.
+### Add playback controls
+
+Save this as `main.py` and run `python main.py`. It uses the GIF you just downloaded. To play your own file, replace `anim.sample("gif")` with `"animation.gif"` and put the file next to `main.py`.
 
 ```python
 import flet as ft
@@ -25,7 +38,7 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    player = anim.Gif("animation.gif", width=240, height=240)
+    player = anim.Gif(anim.sample("gif"), width=240, height=240)
     page.add(
         player,
         ft.Button("Pause", on_click=lambda e: player.pause()),
@@ -37,7 +50,9 @@ if __name__ == "__main__":
     anim.run_desktop(main)
 ```
 
-Use the guarded entry point on all platforms. Native players launch isolated worker processes and transfer premultiplied RGBA frames through shared memory to Flet's RawImage. Only load trusted local files. Worker processes do not sandbox file access.
+Keep the `if __name__ == "__main__"` guard on every platform. Native players send premultiplied RGBA frames to Flet's `RawImage` through shared memory. Their worker processes can access local files, so only open trusted assets.
+
+FletAnim is in beta. See the [getting started guide](docs/guide/getting-started.md) for more examples and [platform notes](docs/guide/platforms.md) for system requirements.
 
 ## Browse and play model actions
 
@@ -114,6 +129,8 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/guide/installation.md) before upgrading an existing environment.
 
 ## Explore a rig
+
+![FletAnim Studio highlighting a bone in the Lumi Spine model](docs/images/inspector.png)
 
 Run `python -m flet_anim inspect --sample spine --tree` or use `anim.inspect_model(path)`. Spine JSON and Cubism display-info files require only the base package. A matching runtime can inspect a standalone Spine binary without an atlas, textures or OpenGL. Live2D lists parts and ArtMeshes separately, and a trusted Cubism Core library can add setup order, parent links and masks.
 

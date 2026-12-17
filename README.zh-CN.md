@@ -1,23 +1,36 @@
+<div align="center">
+
 # FletAnim
 
-一个 Python 包，在 Flet 桌面和动态网页中播放 Live2D、Spine 和常用二维动画。静态网页支持轻量动画和预渲染模型预览。统一使用 `import flet_anim as anim`。本文对应 **0.8.0**，项目处于 Beta 阶段。
+**为 [Flet](https://flet.dev/) 桌面和网页应用添加交互式二维动画**
 
-[使用指南](docs/guide/getting-started.md) · [全部文档](docs/README.md) · [API](docs/reference/api.md) · [平台说明](docs/guide/platforms.md) · [更新日志](CHANGELOG.md) · [第三方说明](THIRD_PARTY.md) · [English](README.md)
+[![PyPI 最新版本](https://img.shields.io/pypi/v/flet-anim?label=PyPI&logo=pypi&logoColor=white&color=007C91)](https://pypi.org/project/flet-anim/)
+[![支持的 Python 版本](https://img.shields.io/pypi/pyversions/flet-anim?label=Python&logo=python&logoColor=white&color=3776AB)](docs/guide/platforms.md)
+[![PyPI 月下载量](https://pypistats.com/api/badges/flet-anim)](https://pypistats.com/packages/flet-anim)
+[![主分支桌面端 CI 状态](https://img.shields.io/github/actions/workflow/status/Moeary/flet-anim/desktop.yml?branch=main&label=CI)](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml?query=branch%3Amain)
+[![许可证](https://img.shields.io/pypi/l/flet-anim?label=license&color=6554A6)](LICENSE)
 
-![在 Studio 中选中 Lumi 的骨骼](docs/images/inspector.png)
+[English](README.md) · [快速开始](#快速开始) · [文档](docs/README.md) · [API](docs/reference/api.md) · [示例](docs/guide/examples.md) · [更新日志](CHANGELOG.md)
 
-## 先跑一个轻量示例
+</div>
 
-使用独立的 64 位 CPython 3.11 至 3.14 环境。桌面示例使用 Flet 1.1.4。
+只需 Flet 和 Pillow 就能播放 GIF 和精灵图动画。安装可选依赖后，还可以播放 Lottie 和 Rive 矢量动画，或让 Spine 和 Live2D 角色响应点击、指针移动等 Flet 事件。
+
+## 快速开始
+
+在独立的 64 位 CPython 3.11 至 3.14 环境中安装 FletAnim 和 Flet 桌面客户端，然后从 GitHub 下载并播放示例 GIF。
 
 ```bash
 python -m pip install flet-anim "flet[desktop]==1.1.4"
-python -m flet_anim doctor --backend gif --strict
+python -m flet_anim examples fetch gif
+python -m flet_anim play --sample gif
 ```
 
-如果所用的包索引还没有这个版本，可在源码根目录运行 `python -m pip install . "flet[desktop]==1.1.4"`。从 GitHub 安装、使用本地 wheel 和选择可选依赖的步骤见[安装指南](docs/guide/installation.md)。
+离屏渲染 GIF 时，用 `python -m pip install flet-anim` 安装基础包即可。运行 `python -m flet_anim doctor --backend gif --strict` 可以在不打开窗口的情况下检查渲染效果。可选依赖和本地 wheel 的安装方式见[安装指南](docs/guide/installation.md)。
 
-想先看看效果，依次执行 `python -m flet_anim examples fetch gif` 和 `python -m flet_anim play --sample gif`。要把播放器放进自己的应用，将下面的内容保存为 `main.py`，在同目录放一张 `animation.gif`，再运行 `python main.py`。已经下载示例时，可把文件名换成 `anim.sample("gif")`。
+### 添加播放控件
+
+将下方代码保存为 `main.py`，运行 `python main.py` 即可播放刚下载的 GIF。要换成自己的文件，将 `anim.sample("gif")` 替换为 `"animation.gif"`，并把文件放在 `main.py` 旁边。
 
 ```python
 import flet as ft
@@ -25,7 +38,7 @@ import flet_anim as anim
 
 
 def main(page: ft.Page) -> None:
-    player = anim.Gif("animation.gif", width=240, height=240)
+    player = anim.Gif(anim.sample("gif"), width=240, height=240)
     page.add(
         player,
         ft.Button("暂停", on_click=lambda e: player.pause()),
@@ -37,7 +50,9 @@ if __name__ == "__main__":
     anim.run_desktop(main)
 ```
 
-基础包同时提供 APNG、WebP、序列帧、图集、Aseprite 和 DragonBones。轻量控件无需安装 NumPy、OpenGL 或模型 SDK。所有平台都请保留主模块保护，原生播放器使用独立进程。只打开可信的本地素材。
+所有平台都请保留 `if __name__ == "__main__"` 入口保护。原生播放器会启动独立进程，这些进程可以访问本地文件。请只打开可信素材。
+
+FletAnim 目前处于 Beta 阶段。更多示例见[使用指南](docs/guide/getting-started.md)，系统要求见[平台说明](docs/guide/platforms.md)。
 
 ## 直接从模型选择动作
 
@@ -101,7 +116,19 @@ pixi run --locked -e web web
 
 网页默认使用无损 PNG。带宽有限时可附加 `--web-format webp`。已准备好 Flutter 的机器可以运行 `pixi run --locked web-build`，再用 `pixi run --locked web-preview` 预览静态站点。静态版使用 Pyodide 播放预渲染画面并展示只读结构树。详见[动态和静态网页适配](docs/guide/web.md)。
 
+## 选择动画后端
+
+| 安装选项 | 控件与格式 | 可下载的示例 |
+| --- | --- | --- |
+| 基础包 | AnimatedImage、Gif、ImageSequence、SpriteSheet、Aseprite、DragonBones | gif、apng、webp、sequence、sheet、aseprite、dragonbones |
+| `[lottie]` | 通过 rlottie-python 播放 Lottie | lottie、dotlottie、tgs |
+| `[rive]` | 通过官方 Flutter 扩展和完整桌面客户端播放 Rive | rive |
+| `[spine]` 和对应版本的桥接库 | Spine 3.8、4.0、4.1、4.2、4.3 | spine |
+| `[live2d]` 和本地 Cubism 桥接库 | Live2D Cubism 3 至 5 | 请自备已获使用许可的模型 |
+
 ## 列出图层和骨骼
+
+![在 FletAnim Studio 中选中 Lumi 的 Spine 骨骼](docs/images/inspector.png)
 
 ```bash
 python -m flet_anim inspect --sample spine --tree
