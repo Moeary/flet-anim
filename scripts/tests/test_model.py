@@ -321,3 +321,24 @@ async def test_preview_is_owned_and_independent_and_cli_render_is_json():
     report = json.loads(proc.stdout)
     assert report["ok"] and report["render"]["bounds"] and report["runtime"]["family"] == "4.2"
     assert {p.pid for p in mp.active_children()} <= before
+
+
+def test_spine_shared_atlas_and_exact_match(tmp_path):
+    from flet_anim.spine.source import _infer_atlas
+
+    path = generate(tmp_path).rename(tmp_path / "lumi-pro.json")
+    (tmp_path / "lumi-pma.atlas").touch()
+    (tmp_path / "unrelated.atlas").touch()
+    assert anim.validate_model(path).valid
+    plain = (tmp_path / "lumi.atlas").rename(tmp_path / "lumi.atlas.txt")
+    assert _infer_atlas(tmp_path / "Lumi_ESS.skel.bytes") == plain
+    exact = tmp_path / "lumi-pro.atlas.bytes"
+    exact.touch()
+    assert _infer_atlas(path) == exact
+    exact.unlink()
+    (tmp_path / "lumi.atlas.bytes").touch()
+    with pytest.raises(ValueError, match="unique"):
+        _infer_atlas(path)
+    plain.unlink()
+    (tmp_path / "lumi.atlas.bytes").unlink()
+    assert _infer_atlas(path).name == "lumi-pma.atlas"

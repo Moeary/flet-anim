@@ -1,4 +1,4 @@
-# FletAnim 0.8 API
+# FletAnim 0.9 API
 
 [桌宠与模型目录](../guide/pets.md) · [模型控制](../guide/model-controls.md) · [模型结构、图层与骨骼](../guide/inspection.md) · [安装与迁移](../guide/installation.md) · [网页适配](../guide/web.md)
 
@@ -9,6 +9,12 @@
 本地桌面应用可用 `await anim.summon(path)` 直接召唤，或把已挂载的 `Spine`、`Live2D` 复制为独立桌宠。`anim.find_models(folder)` 只扫描模型入口。两个模型控件和它们的会话都支持 `await hit_test(x, y)`，以渲染帧左上角为原点查询上一次绘制的位置，不推进时钟，也不触发点击事件。详见[桌宠与互动](../guide/pets.md)。
 
 ## 桌面入口
+
+`anim.play_wallpaper(source, *others, seconds=None, **options)` 在普通应用下方播放一个或多个本地动画。额外角色自动排列，`seconds` 从全部首帧就绪后开始计时。任一窗口关闭时回收整组。独立控制可用 `await anim.summon(path, mode=anim.PetMode.WALLPAPER)`。已有句柄可调用 `await pet.set_mode("wallpaper")`，再用 `await pet.set_mode("desktop")` 切回普通层。切换不重启渲染器。见[壁纸模式](../guide/wallpaper.md)。
+
+`anim.play_desktop(source, *, seconds=None, tap_action=None, **options)` 用于独立脚本。它直接在右下角的透明窗口播放，默认允许其他应用覆盖。右键关闭或按 `Ctrl+C` 退出。`seconds` 为正数时从首帧就绪后开始计时，`tap_action` 为 Live2D 或 Spine 的点按动作，不能与 `click_through=True` 同用。可传 `topmost=True`、`x=100, y=300`、`scale=1.2` 等 `summon` 选项。传路径或 `Model` 时还可指定 `width` 和 `height`，默认均为 320。传入已有控件时沿用控件的播放设置。
+
+已有事件循环时，请用 `pet = await anim.summon(path, mode="desktop")`，退出时调用 `await pet.close()`。从路径或 `Model` 创建的 Live2D 桌面角色在没有指定动作或行为时自动选择待机动作。参见[直接在桌面播放](../guide/pets.md#直接在桌面播放)。
 
 `anim.run_desktop(main)` 可直接用作普通 Flet 主入口，其他关键字参数传给 `ft.run`。在没有 X11 的 Wayland 环境中它会兼容 Flet 1.1.4 的显示检测。已有 Flet 页面可以直接加入播放器。没有图形桌面的 Linux 主机可用 `run_web`、`session` 或 `model.preview()`。
 
@@ -35,7 +41,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 
 `detect(src)` 返回类型名，`sample(name)` 返回已准备好的本地示例路径，缺失时抛出 `FileNotFoundError`。`Player(src, kind="spine")` 等字面量类型可由 mypy 推断成具体控件。未指定类型时，建议用 `isinstance` 缩小返回类型，或直接使用对应类。详情见[安装和诊断](../guide/installation.md)。
 
-`available(kind, family=None)` 只做快速静态判断，检查依赖和两种桥接库的二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。使用者尚未接受 Live2D 协议时，`code` 为 `live2d_license_required`。桌面应用可用 `await anim.setup_live2d(page, sdk=None, language="en")` 显示协议并安装运行时，返回是否可以播放，详见[安装指南](../guide/installation.md#编译-live2d-桥接库)。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
+`available(kind, family=None)` 只做快速静态判断，检查依赖和两种桥接库的二进制架构。`check_backend(...)` 返回 `BackendCheck`，包括 `ready`、`status`、`code`、`message`、`hint`。Spine 不指定版本时接受任一有效版本。Rive 检查构建扩展及其安装清单。Live2D 诊断会检查桥接库和 Core，缺失时 `code` 为 `live2d_runtime_missing`。无需本地同意记录。桌面应用可用 `await anim.setup_live2d(page, sdk=None, language="en")` 安装缺少的运行时，已安装时直接返回 `True`，详见[安装指南](../guide/installation.md#编译-live2d-桥接库)。要验证实际图形环境可用 `await anim.probe("live2d", "spine", family="4.2")`。该函数不下载依赖，也不会读取用户模型。
 
 | kind | 控件 | 输入及特性 |
 | --- | --- | --- |
@@ -83,7 +89,8 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 - `progress` 为 0 至 1 的进度，未知时长时为 None。`iterations` 为当前时间轴已完成的循环数。隐藏控件时冻结播放器时钟，恢复时从原位置继续。
 - `info`、`state`、`current_time`、`duration`、`frames_rendered`、`renderer_pid`、`last_error` 可用于诊断。轻量格式在单独的工作线程渲染。无效动作等可恢复错误会出现在帧事件及 `last_error` 中，成功应用下一条命令后清除。加载失败需要显式 `reload()`。渲染进程若在播放 10 秒以上后意外退出或停止响应（例如显卡驱动重置），播放器会带着当前的外观和动作自动重启一次并记录警告。十分钟内再次失败则触发 `on_error`，此后同样需要 `reload()`。
 - 除 Rive 外，`seek(seconds)` 可以在暂停时定位。Live2D 需要声明了时长的动作，定位时重新模拟物理，表情和视线保持不变。
-- `snapshot()` 复制最近确认的透明帧。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。`export(current=True)` 会带上此后所作的换装、动作、染色等持续生效的更改。
+- `snapshot()` 复制最近确认的透明帧。`await player.save_frame(path, snapshot=None, trim=False, overwrite=False)` 保存单帧透明 PNG。`trim=True` 只去除完全透明的边距，画面为空时拒绝写入。
+- `render_size` 是当前画面的实际像素尺寸。可用 `session(size=(宽, 高))` 或 `export(path, size=(宽, 高))` 独立指定输出像素，每边 1 到 4096，播放器尺寸与播放位置保持不变。`session()` 和 `export()` 使用构造时的参数创建独立会话，不复用当前画面的临时状态。`export(current=True)` 会带上此后所作的换装、动作、染色等持续生效的更改。
 
 ### 同一个播放器的多个订阅者
 
@@ -101,7 +108,7 @@ particles = anim.SpriteSheet(anim.sample("sheet"), tag="Orbit")
 | `MotionPlayer(actor)` | 下拉框，`choices` 读取动作、标签或标记。`select(name)` 保留暂停状态。Live2D 可选 `(group, index)`，`None` 表示停止动作。模型可用 `play_once(motion)` 播放一次反应 |
 | `SkinSelector(actor)` | Spine 和 DragonBones 选择皮肤。Live2D 选择表情，`select(None)` 清除表情 |
 | `ParameterEditor(actor)` | Live2D 参数范围与当前覆盖值。`select(id)` 选择，`set_value(number)` 限制到模型的参数范围，`set_value(None)` 释放当前参数。未覆盖时显示声明的默认值 |
-| `AnimationTimeline(actor)` | 支持定位的动画可用 `seek(0.5)` 跳至中点。时间轴按 0 到 1 归一化，循环末端保留最后一帧。没有有限时长时自动隐藏。应用已有刷新循环时传 `auto_refresh=False` 并调用 `refresh()` |
+| `AnimationTimeline(actor)` | 支持定位的动画可用 `seek(0.5)` 跳至中点。`step(-1)` 和 `step(1)` 暂停后逐帧移动，返回目标秒数。新画面出来前，`cursor_time` 已可读取请求的秒数。循环末端保留最后一帧。拖动默认实时预览，可用 `live_scrub=False` 改为松手后定位。没有有限时长时自动隐藏。应用已有刷新循环时传 `auto_refresh=False` 并调用 `refresh()` |
 | `ModelInspector` | 树形骨架、图层、蒙版、姿态和选择，见[模型检查](../guide/inspection.md) |
 | `PetController(manager)` | 选择和控制独立桌面窗口，见[多实例管理](../guide/pets.md) |
 
@@ -134,12 +141,14 @@ actor.set_parameter("ParamAngleX", 12)
 actor.set_parameter("ParamAngleX", None)
 ```
 
+- `reset_dynamics()` 让物理与呼吸从初始状态重新计算，保留当前动作时间、表情、视线和手动参数。首帧后检查 `info.get("reset_dynamics")`。支持此能力的桥接库定位动作时也会自动重置这两种状态。
 - `info["motions"]` 提供组名和动作数。使用 `play_motion(group, index=0, loop=False, priority="force")`、`play_random(group=None, loop=False)`、`seek(seconds)`、`stop_motion()`，或在构造时传入 `motion=(group, index)` 或 `shuffle=组名`。`on_motion_start` 的数据还包括 `duration` 和 `sound`。动作结束原因见回调的 `reason`，可能是 `finished`、`stopped` 或 `replaced`。
 - 构造参数 `discover`、`extra_motions`、`extra_expressions` 加载设置文件没有登记的动作和表情。
 - `set_expression(name, duration=None)` 切换表情，可传入列表叠加。传入秒数启用临时表情，例如 `actor.set_expression("smile", duration=0.8)`。传入 `None` 重置。
 - `set_parameter(name, value)` 在模型允许范围内覆盖参数，None 释放。可用 `actor.set_parameters({"ParamAngleX": 8, "ParamAngleY": -4})` 在同一帧提交多个参数。覆盖在动作之后、物理之前应用，绘制前再次确认，因此头发和衣物会随之摆动。释放后恢复模型自行计算的姿态。`offset_parameter(name, value)` 叠加偏移。`reset_parameters()` 清除参数、偏移和口型覆盖。
 - `set_lip_sync(level)` 将外部提供的 0 至 1 数值映射到模型的口型参数范围，None 释放。`speak(wav, delay=0, gain=1)` 按 PCM WAV 的音量驱动口型，`motion_lip_sync=True` 自动使用动作音频。本库不播放声音。优先使用模型的 LipSync 参数组，其次查找 `ParamMouthOpenY` 或 `PARAM_MOUTH_OPEN_Y`。可通过 `Live2D(path, lip_sync_ids=["ParamMouthOpen"])` 指定自定义通道。同一参数的显式覆盖优先于口型。查看 `info["lip_sync_ids"]` 和 `state["parameters"]` 确认目标。
-- `set_part_opacity(name, value)` 调节 Cubism Part 的透明度，值为 0 至 1，None 释放覆盖。
+- `model_opacity` 读取动作的整体透明度，未设置时为 1。该值与 `set_color()` 的透明度相乘，作用于合成后的画面。
+- `set_part_opacity(name, value)` 调节 Cubism Part 的透明度，值为 0 至 1，None 释放覆盖。播放器读取独立的 `PartOpacity` 曲线，`pose3.json` 中的部件和关联部件由 Cubism 处理。
 - `set_color(color, screen=None)` 为整个画面染色，`set_part_color(name, color)` 和 `set_layer_color(id, color)` 为部件或 ArtMesh 正片叠底。
 - `set_auto_blink(enabled)`、`set_auto_breath(enabled)`、`set_physics(enabled)` 控制自动行为。命中数据提供 `parts`、`drawables` 和模型命名区域 `areas`。`info["hit_areas"]` 列出已定义的区域名称。不执行 ViewerEX 的自定义脚本。
 
@@ -149,6 +158,8 @@ actor.set_parameter("ParamAngleX", None)
 - Spine 支持 `set_animation(name, loop=True, mix=None, speed=1, reverse=False)`、`queue_animation(name, loop=False, mix=None)` 和 `clear_queue()`。mix 为过渡秒数，未指定时依次采用 `set_mix(from, to, seconds)` 和 `default_mix`。替换主轨会清空队列。切换时 `on_animation_change` 可读取 previous、animation、mix。
 - 在 Spine 淡化过渡中调用 `seek(seconds)` 会结束主轨的混合，直接定位到目标动作的指定姿势，保留附加轨道和接下来的队列。暂停时定位到动作末尾也不会提前切到下一个动作。下一次正时间步才推进队列。
 - Spine 的 `set_skin()` 可接受皮肤列表。`set_attachment`、`set_color`、`set_slot_color`、`set_bone`、`move_bone`、`follow_pointer`、`set_constraint`、`set_physics`、`nudge_physics` 和 `get_shapes()` 见[模型控制](../guide/model-controls.md)。
+- `await actor.get_local_pose(deform=False)` 和 `await session.get_local_pose(deform=False)` 返回只读的 `LocalPose`。字段为 `bones`、`slots` 和 `constraints`，使用条件与局部单位见[读取混合后的动画数据](../guide/model-controls.md#读取混合后的动画数据)。
+- `seek(seconds, overlays={1: 0.5, 2: 1.2})` 同时定位主轨和指定的附加轨道。用动作本地秒数，未指定的轨道保持原时间。附加轨道须已开始播放，跳过的时间段不触发关键事件。首帧后可用 `player.info.get("seek_overlays")` 检查桥接库是否支持，旧版可继续单独定位主轨。
 - `set_overlay(track, name, loop=True, mix=0.0, alpha=1.0, speed=1, additive=False, reverse=False)` 控制 1 至 31 号附加轨道，传入 None 清除对应轨道。附加轨道的效果受动作所含关键帧影响。当前队列和叠加轨道见 `state["queue"]`、`state["overlays"]`。
 - Spine 可指定 `atlas` 路径或路径列表、`family`、`pma` 和数值 `fit`。`refit()` 使用下一帧重新计算固定构图。命中检测按绘制顺序和裁剪后的三角形返回顶层插槽，不排除贴图内透明像素。
 - DragonBones 可指定 `atlas`、`armature` 和 `canvas_size`。面向 5.x JSON，自动读取编号的多个图集，也可用 `atlas=[...]` 指定，支持嵌套子骨架、共享网格、骨骼继承选项、IK 关键帧、透明度和常用混合模式。未选中的皮肤内容取自默认皮肤。未指定 `animation` 时播放文件的默认动作，没有则播放第一个。尚未覆盖二进制格式、路径约束、曲面骨骼和引擎事件。
@@ -183,7 +194,11 @@ if __name__ == "__main__":
 
 `session()` 返回实现 `Session` 协议的单次使用会话，配合 `async with` 使用。需要重新打开时请创建新会话。`close()` 可重复等待。`frame(delta, *commands)` 先处理命令，再推进 0 至 60 秒。每个命令是以非空名称开头的元组或列表，只传入可序列化的有限值。结构错误会直接抛出 `ValueError`，不会关闭会话。后端拒绝动作或参数时，请检查 `Frame.events` 中的 `["error", 消息]`。取消已提交的请求、超时或渲染器退出后请重新创建会话。返回的 `Frame.pixels` 是紧密排列的预乘 RGBA8888。`Frame.image()` 转为普通 RGBA。原生模型仍需桌面 OpenGL 上下文。
 
-`export(path, duration=None, fps=25, speed=None, loop=None, commands=(), current=False, overwrite=False, max_bytes=...)` 可导出 GIF、APNG 或动态 WebP。Live2D 需显式指定动画秒数。浏览器会放慢每帧不超过 10 毫秒的动画，所以帧率最高取 GIF 50、WebP 和 APNG 90，更高的 `fps` 按上限导出，总时长不变。`overwrite=True` 也不会覆盖播放器正在读取的模型、贴图、图集或序列帧。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
+`export(path, *, start=0, duration=None, fps=25, speed=None, size=None, loop=None, commands=(), current=False, overwrite=False, max_bytes=..., on_progress=None)` 可导出 GIF、APNG 或动态 WebP。可定位的动作按源动画秒数指定 `start` 和 `duration`，省略时长则导出剩余部分。没有固定时长的动作需从 0 开始并指定时长。`on_progress` 接收 0 至 1 的小数，写入完成后才报告 1。
+
+用 `anim.export_frame_durations(duration / speed, fps=25, gif=False)` 可在渲染前取得各帧的毫秒数。列表长度是采样帧数，求和即预计输出时长。GIF 的时间单位是 10 毫秒，WebP 和 APNG 是 1 毫秒。编码器可能合并连续相同的帧。
+
+浏览器会放慢每帧不超过 10 毫秒的动画，所以帧率最高取 GIF 50、WebP 和 APNG 90，更高的 `fps` 按上限导出，总时长不变。`overwrite=True` 也不会覆盖播放器正在读取的模型、贴图、图集或序列帧。`loop` 默认继承播放器，传入 False 将导出文件设为播放一次。GIF 采用 255 色加一个透明索引，alpha 低于 128 时完全透明，其余像素不透明。需要半透明时使用 APNG 或 WebP。默认不覆盖已有文件。默认限制为 256 MiB 原始帧和 10000 帧，编码器会另占内存。Rive 除外。
 
 ## 平台
 

@@ -126,6 +126,58 @@ def test_live_editor_owns_only_selected_parameter():
     assert not editor.parameters and editor.disabled and editor.value is None
 
 
+async def test_live_parameter_input_holds_exact_values_without_freezing_an_unedited_field():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    actor = anim.Live2D("actor.model3.json")
+    actor._info = {
+        "parameters": {"AngleX": [-30, 30, 0], "Jaw": [0, 1, 0]},
+        "structure": {"parameters": [{"id": "AngleX", "name": "Head"}]},
+    }
+    actor._count = 1
+    actor.get_parameters = AsyncMock(return_value={"AngleX": 0.5})
+    actor.set_parameter("Jaw", 0.2)
+    editor = anim.ParameterEditor(actor)
+    assert editor.held == {"Jaw": 0.2}
+    assert editor._names.options[0].text == "Head · AngleX"
+    await editor.refresh_pose()
+    await editor.refresh_pose()
+    assert actor.get_parameters.await_count == 1
+    assert editor.value == 0.5
+    event = SimpleNamespace(control=editor._number)
+    editor._focus(event)
+    actor._count += 1
+    actor.get_parameters.return_value = {"AngleX": -5.2}
+    await editor.refresh_pose()
+    assert editor._number.value == "0.5"
+    editor._commit(event)
+    assert editor.value == -5.2 and "AngleX" not in editor.held
+    for text in ("inf", "NaN", "-33", "bad", ""):
+        editor._focus(event)
+        editor._number.value = text
+        editor._commit(event)
+        assert editor._number.value == "-5.2" and editor.held == {"Jaw": 0.2}
+    editor._focus(event)
+    editor._number.value = "-2.123456"
+    editor._commit(event)
+    assert editor.held == {"Jaw": 0.2, "AngleX": -2.123456}
+    actor.offset_parameter("Jaw", 0.3)
+    editor.release_all()
+    assert editor.held == {}
+    assert actor._changes() == [("offset", "Jaw", 0.3)]
+
+
+def test_release_all_includes_holds_sent_between_samples():
+    actor = anim.Live2D("actor.model3.json")
+    actor._info = {"parameters": {"Jaw": [0, 1, 0]}}
+    editor = anim.ParameterEditor(actor)
+    actor.set_lip_sync(0.4)
+    actor.set_parameter("Jaw", 0.75)
+    editor.release_all()
+    assert actor._changes() == [("lip_sync", 0.4)]
+
+
 def test_timeline_ignores_stale_scrubs_and_excludes_wrapped_endpoint():
     from types import SimpleNamespace
 
@@ -141,6 +193,7 @@ def test_timeline_ignores_stale_scrubs_and_excludes_wrapped_endpoint():
     timeline._begin(event)
     actor._state["animation"] = "wave"
     timeline._end(event)
+    assert actor.paused
     assert not actor._take_commands()
     timeline._begin(event)
     timeline._end(event)
@@ -151,6 +204,66 @@ def test_timeline_ignores_stale_scrubs_and_excludes_wrapped_endpoint():
     assert not timeline.visible
     with pytest.raises(RuntimeError):
         timeline.seek(0.25)
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_live_scrub_previews_while_dragging_and_always_sends_final_time(paused):
+    from types import SimpleNamespace
+
+    actor = anim.Live2D("actor.model3.json", autoplay=not paused)
+    actor._state = {"motion": ["Idle", 0], "duration": 4, "time": 0.2}
+    timeline = anim.AnimationTimeline(actor)
+    event = SimpleNamespace(control=SimpleNamespace(value=0.75))
+    timeline._begin(event)
+    assert actor.paused
+    timeline._scrub(event)
+    assert timeline._position.value == "3.00 / 4.00 s"
+    assert actor._take_commands() == [("seek", 3.0)]
+    event.control.value = 0.25
+    timeline._next_sample = float("inf")
+    timeline._scrub(event)
+    assert not actor._take_commands()
+    timeline._end(event)
+    assert actor._take_commands() == [("seek", 1.0)]
+    assert actor.paused == paused
+    timeline._begin(event)
+    timeline.bind(None)
+    assert actor.paused == paused
+
+
+def test_live_scrub_opt_out_and_coalescing_preserve_command_order():
+    actor = anim.Live2D("actor.model3.json")
+    actor._state = {"motion": ["Idle", 0], "duration": 4}
+    timeline = anim.AnimationTimeline(actor, live_scrub=False)
+    timeline._begin(None)
+    assert not actor.paused and timeline._slider.on_change is None
+    actor.seek(0.1)
+    actor.seek(0.2)
+    actor.set_expression("Smile")
+    actor.seek(0.3)
+    actor.seek(0.4)
+    assert actor._take_commands() == [("seek", 0.2), ("expression", "Smile"), ("seek", 0.4)]
+
+
+def test_step_during_scrub_stays_paused_at_the_requested_frame():
+    from types import SimpleNamespace
+
+    actor = anim.Live2D("actor.model3.json")
+    actor._state = {"motion": ["Idle", 0], "duration": 4, "time": 0.5}
+    timeline = anim.AnimationTimeline(actor)
+    event = SimpleNamespace(control=SimpleNamespace(value=0.75))
+    timeline._begin(event)
+    timeline._scrub(event)
+    target = timeline.step(1, fps=24)
+    timeline._end(event)
+    assert actor.paused
+    assert target == pytest.approx(3 + 1 / 24)
+    assert actor._take_commands() == [("seek", target)]
+    assert timeline.cursor_time == target
+    assert timeline.progress == target / 4
+    actor._count += 1
+    actor._state["time"] = 3.5
+    assert timeline.cursor_time == 3.5
 
 
 async def test_widget_subscriptions_rebind_and_release(monkeypatch):
@@ -173,3 +286,15 @@ async def test_widget_subscriptions_rebind_and_release(monkeypatch):
         picker._binding.unmount()
         assert not any(second._listeners.values())
         picker.bind(first)
+
+
+def test_rebinding_live2d_refreshes_labels_even_with_identical_group_indices():
+    first, second = anim.Live2D("one.model3.json"), anim.Live2D("two.model3.json")
+    for player, name in ((first, "Wave"), (second, "Smile")):
+        player._info = {"motions": {"Tap": 1}, "motion_labels": {"Tap": [name]}}
+        player._state = {"motion": ("Tap", 0)}
+    picker = anim.MotionPlayer(first)
+    assert picker.options[-1].text == "Tap[0] · Wave"
+    picker.bind(second)
+    assert picker.options[-1].text == "Tap[0] · Smile"
+    assert picker.selection == ("Tap", 0)

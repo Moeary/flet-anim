@@ -12,6 +12,7 @@ import pytest
 import flet_anim as anim
 from flet_anim import Live2D
 from flet_anim.core import tint
+from flet_anim.live2d.opacity import Curve, channels, pose_ids
 from flet_anim.live2d.resources import discover, motion_timing
 from flet_anim.live2d.speech import level_at, read_levels
 
@@ -107,6 +108,60 @@ def rig(tmp_path):
 
 def calls(model, *names):
     return [(c[0], *c.args) for c in model.mock_calls if c[0] in names]
+
+
+def test_opacity_samples_steps_beziers_and_single_points():
+    curve = Curve.read([0, 0.2, 2, 0.25, 0.5, 3, 0.5, 0.75, 0, 1, 1.25], False)
+    assert [curve.at(t) for t in (0.0, 0.249, 0.25, 0.49, 0.5, 0.75, 1.0)] == [
+        0.2,
+        0.2,
+        0.75,
+        0.75,
+        0.75,
+        1.0,
+        1.0,
+    ]
+    assert Curve.read([0.4, 0.5], False).at(0) == 0.5
+    points = [0, 0, 1, 0, 1 / 3, 0, 2 / 3, 1, 1]
+    assert Curve.read(points, False).at(0.125) == pytest.approx(0.5)
+    assert Curve.read(points, True).at(0.125) == pytest.approx(0.125)
+    for raw in ([], [0, 1, 9, 1, 1], [0, 1, 1], [0, math.inf], [1, 0, 0, 0.5, 0]):
+        with pytest.raises(ValueError, match="opacity"):
+            Curve.read(raw, False)
+    posed = pose_ids(b'{"Groups":[[{"Id":"a","Link":["b"]}]]}')
+    assert posed == {"a", "b"}
+    rows = [{"Target": "PartOpacity", "Id": key, "Segments": [0, 0.4]} for key in "abcd"]
+    _, direct = channels(json.dumps({"Curves": rows}).encode(), {"a": 0, "b": 1, "c": 2}, posed)
+    assert list(direct) == [2]
+
+
+def test_motion_opacity_composes_with_tint_and_restores_parts(rig):
+    make, model, src = rig
+    path = src.parent / "idle0.motion3.json"
+    data = json.loads(path.read_text())
+    data["Curves"] = [
+        {"Target": "Model", "Id": "Opacity", "Segments": [0, 0, 0, 2, 1]},
+        {"Target": "PartOpacity", "Id": "Arm", "Segments": [0, 1, 0, 2, 0]},
+    ]
+    path.write_text(json.dumps(data))
+    engine = make()
+    engine.command("motion", "Idle", 0, True)
+    engine.command("tint", [1, 0.8, 0.7, 0.5], [1, 0.4, 0.2])
+    assert engine.draw(0.5)["model_opacity"] == 0.25
+    assert engine.tint == ((1, 0.8, 0.7, 0.125), [1, 0.4, 0.2])
+    model.set_part_opacity.assert_called_with(1, 0.75)
+    engine.command("part", "Arm", 0.4)
+    engine.command("seek", 1.5)
+    assert engine.draw(0)["model_opacity"] == 0.75
+    model.set_part_opacity.assert_called_with(1, 0.4)
+    engine.command("part", "Arm", None)
+    engine.draw(0)
+    model.set_part_opacity.assert_called_with(1, 0.25)
+    engine.command("motion", "Idle", 1, True)
+    assert engine.draw(0)["model_opacity"] == 1.0
+    assert engine.tint == ([1, 0.8, 0.7, 0.5], [1, 0.4, 0.2])
+    model.set_part_opacity.assert_called_with(1, engine.structure.parts[1].opacity)
+    assert Live2D(src).model_opacity == 1.0
 
 
 def test_motion_start_carries_sound_and_duration_and_user_data_is_timed(rig):
@@ -218,6 +273,29 @@ def test_seek_replays_the_motion_and_skips_passed_events(rig):
     assert engine.draw(0)["time"] == pytest.approx(0.5)
 
 
+def test_reset_dynamics_keeps_motion_and_manual_parameters(rig):
+    make, model, _ = rig
+    model.can_reset_dynamics = True
+    engine = make()
+    assert engine.info["reset_dynamics"]
+    engine.command("motion", "Tap", 0, False)
+    engine.command("parameter", "Angle", 0.4)
+    engine.draw(0.2)
+    model.reset_mock()
+    engine.command("reset_dynamics")
+    assert calls(model, "reset_dynamics", "reset_parameters", "stop_motions") == [
+        ("reset_dynamics",)
+    ]
+    assert engine.draw(0)["time"] == pytest.approx(0.2)
+    assert engine.parameters["Angle"] == pytest.approx(0.4)
+
+
+def test_render_size_follows_pixel_ratio_independently_of_layout():
+    player = Live2D("model.model3.json", width=128, height=96, pixel_ratio=1.5)
+    assert player.render_size == (192, 144)
+    assert player.clone(pixel_ratio=1).render_size == (128, 96)
+
+
 def test_timeline_follows_the_motion_duration():
     view = anim.Live2D("a.model3.json")
     timeline = anim.AnimationTimeline(view)
@@ -227,6 +305,48 @@ def test_timeline_follows_the_motion_duration():
     assert timeline.visible and timeline.progress == 0.25
     timeline.seek(0.5)
     assert view._take_commands() == [("seek", 2.0)]
+
+
+def test_timeline_steps_at_the_asset_rate_and_accumulates_unacknowledged_steps(rig):
+    make, _model, src = rig
+    path = src.parent / "idle0.motion3.json"
+    path.write_text(json.dumps({"Meta": {"Duration": 2, "Fps": 24}}))
+    engine = make()
+    engine.command("motion", "Idle", 0, True)
+    view = anim.Live2D(src, fps=60, speed=0.25)
+    view._state = engine.draw(0.27)
+    assert view.motion_fps == 24
+    control = anim.AnimationTimeline(view)
+    assert control.step(1) == pytest.approx(7 / 24)
+    assert control.step(1) == pytest.approx(8 / 24)
+    assert view.paused
+    assert view._take_commands() == [("seek", pytest.approx(8 / 24))]
+    assert control.step(-1) == pytest.approx(7 / 24)
+    engine.command("motion", "Idle", 1, True)
+    view._state = engine.draw(0.01)
+    assert view.motion_fps is None
+    assert control.step(-1) == 0
+    assert control.step(1, fps=25) == pytest.approx(1 / 25)
+    with pytest.raises(ValueError):
+        control.step(0)
+    for bad in (True, -1, math.nan, math.inf, 1001):
+        with pytest.raises(ValueError):
+            control.step(1, fps=bad)
+    control.bind(None)
+    with pytest.raises(RuntimeError):
+        control.step(1)
+
+
+@pytest.mark.parametrize("rate", [True, 0, -2, 10**320, "25", 2000, None])
+def test_bad_authored_rate_does_not_hide_the_motion(rig, rate):
+    make, _model, src = rig
+    (src.parent / "idle0.motion3.json").write_text(
+        json.dumps({"Meta": {"Duration": 2, "Fps": rate}})
+    )
+    engine = make()
+    engine.command("motion", "Idle", 0, True)
+    state = engine.draw(0)
+    assert state["duration"] == 2 and state["motion_fps"] is None
 
 
 def test_held_values_precede_physics_and_offsets_are_not_applied_twice(rig):
@@ -475,7 +595,10 @@ def test_public_commands_and_clone():
     view.set_physics(True)
     view.offset_parameter("Angle", 4)
     view.seek(2)
+    view.reset_dynamics()
+    view.reset_dynamics()
     sent = view._take_commands()
+    assert sent.count(("reset_dynamics",)) == 1
     assert ("random", True, True, 1) in sent and ("motion", "Tap", 1, False, 2) in sent
     assert ("color", "part", "Arm", None, None) in sent and ("seek", 2.0) in sent
     assert ("offset", "Angle", 4.0) in sent and ("physics", True) in sent
@@ -536,6 +659,226 @@ async def test_authorized_model_colors_seek_and_restore():
             start = await s.frame(0, ("seek", 0))
             assert start.state["time"] == 0 and start.pixels != middle.pixels
             again = await s.frame(0, ("seek", timed[0].duration / 2))
-            # Physics keeps a trace of its earlier momentum, invisible but not bit-identical.
+            if s.info.get("reset_dynamics"):
+                assert again.pixels == middle.pixels
+            # Older bridges retain a little of the previous pose's momentum.
             a, b = (np.frombuffer(f.pixels, np.uint8).astype(int) for f in (again, middle))
             assert abs(a - b).mean() < 0.05 < abs(a - np.frombuffer(start.pixels, np.uint8)).mean()
+
+
+@pytest.mark.skipif(not MODEL, reason="Set LIVE2D_MODEL to an authorized model JSON")
+async def test_authorized_model_dynamics_rewind_after_scrubbing():
+    view = Live2D(Path(MODEL or ""), width=192, height=192, auto_blink=False, auto_breath=True)
+    async with view.session() as session:
+        await session.frame(0)
+        if not session.info.get("reset_dynamics"):
+            return  # Old ABI 1, still able to seek.
+        for action in [a for a in session.actions if a.duration and a.duration > 0.05][:12]:
+            start = ("motion", *action.motion, False)
+            await session.frame(0, start)
+            seconds = action.duration * 0.381
+            frame = await session.frame(0, ("seek", seconds))
+            parameters = await session.get_parameters()
+            for fraction in (0.97, 0.13, 0.67, 0.5, 0.0):
+                await session.frame(0, ("seek", action.duration * fraction))
+            again = await session.frame(0, ("seek", seconds))
+            assert again.pixels == frame.pixels
+            assert await session.get_parameters() == parameters
+            reset = await session.frame(0, ("reset_dynamics",))
+            assert reset.state["time"] == pytest.approx(seconds)
+            assert reset.state["motion"] == frame.state["motion"]
+
+
+def test_discovery_preserves_declared_and_explicit_expression_names(rig):
+    _, _, src = rig
+    root = src.parent
+    doc = json.loads(src.read_text())
+    doc["FileReferences"]["Expressions"].append({"Name": "Happy", "File": "other.json"})
+    src.write_text(json.dumps(doc))
+    happy = root / "Happy.exp3.json"
+    happy.write_text("{}")
+    custom = root / "Custom.exp3.json"
+    custom.write_text("{}")
+    wave = motion(root / "Wave.MOTION3.JSON")
+    other = root / "more" / "Happy.EXP3.JSON"
+    other.parent.mkdir()
+    other.write_text("{}")
+    motions, faces = discover(src)
+    assert motions == [wave]
+    assert faces == {"Happy (2)": happy, "Custom": custom, "more/Happy": other}
+    with pytest.raises(ValueError, match="More than 3"):
+        discover(src, limit=3)
+    view = Live2D(src, discover=True, extra_expressions={"Happy (2)": custom})
+    assert view.session().options["extra_expressions"] == {
+        "Happy (2)": str(custom.resolve()),
+        "Happy (3)": str(happy),
+        "more/Happy": str(other),
+    }
+
+
+def test_nonzero_first_frame_anchors_motion_and_expression_once(rig):
+    make, model, _ = rig
+    engine = make()
+    model.reset_mock()
+    engine.command("motion", "Tap", 0, False)
+    engine.command("expression", "Smile")
+    state = engine.draw(0.3)
+    assert [call.args[0] for call in model.advance.call_args_list] == [0.0, 0.3]
+    assert state["time"] == 0.3
+    assert [kind for kind, _ in state["_events"]] == ["motion_start", "animation_event"]
+    engine.draw(0.2)
+    assert model.advance.call_count == 3
+    engine.command("expression", "Wink")
+    engine.draw(0)
+    engine.draw(0.1)
+    assert model.advance.call_count == 5
+
+
+def test_clone_uses_pending_look_without_consuming_commands():
+    actor = Live2D("a.model3.json")
+    actor._state = {"motion": ["Idle", 0], "auto_blink": True, "auto_breath": True}
+    actor.play_motion("Tap", 1, loop=True)
+    actor.set_expression("Smile")
+    actor.set_physics(False)
+    actor.set_lip_sync(0.75)
+    copy = actor.clone()
+    assert copy._options["motion"] == ("Tap", 1)
+    assert copy._options["expression"] == "Smile"
+    assert not copy._options["physics"]
+    assert ("lip_sync", 0.75) in copy._changes()
+    assert actor.clone(expression=None)._options["expression"] is None
+    assert len(actor._take_commands()) == 4
+    actor.play_random("Tap", loop=True)
+    assert actor.clone()._options["shuffle"] == "Tap"
+
+
+@pytest.mark.skipif(not MODEL or not anim.available("live2d"), reason="Needs LIVE2D_MODEL and SDK")
+async def test_fade_multiplies_the_composited_pixels(tmp_path):
+    path = tmp_path / "fade.motion3.json"
+    path.write_text(
+        json.dumps(
+            {
+                "Version": 3,
+                "Meta": {
+                    "Duration": 1,
+                    "Loop": False,
+                    "Fps": 30,
+                    "UserDataCount": 0,
+                    "TotalUserDataSize": 0,
+                },
+                "Curves": [{"Target": "Model", "Id": "Opacity", "Segments": [0, 0, 0, 1, 1]}],
+            }
+        )
+    )
+    actor = Live2D(
+        MODEL,
+        width=130,
+        height=160,
+        physics=False,
+        auto_blink=False,
+        auto_breath=False,
+        extra_motions={"Fade": [path]},
+    )
+    async with actor.session() as session:
+        original = await session.frame(0)
+        start = await session.frame(0, ("motion", "Fade", 0, False))
+        assert not any(start.pixels)
+        middle = await session.frame(0.5)
+        expected = bytearray(original.pixels)
+        tint.apply(expected, (1.0, 1.0, 1.0, 0.5), None)
+        assert middle.pixels == bytes(expected)
+        assert middle.state["model_opacity"] == 0.5
+        back = await session.frame(0, ("seek", 0.25))
+        assert back.state["model_opacity"] == 0.25
+        assert (await session.frame(0, ("stop_motion",))).pixels == original.pixels
+
+
+@pytest.mark.skipif(not MODEL or not anim.available("live2d"), reason="Needs LIVE2D_MODEL and SDK")
+async def test_single_key_motion_plays_as_a_hold_without_changing_the_source(tmp_path):
+    path = tmp_path / "one.motion3.json"
+    document = {
+        "Version": 3,
+        "Meta": {
+            "Duration": 4,
+            "Loop": False,
+            "Fps": 30,
+            "UserDataCount": 0,
+            "TotalUserDataSize": 0,
+        },
+        "Curves": [{"Target": "Parameter", "Id": "ParamAngleX", "Segments": [0.75, 12]}],
+    }
+    raw = json.dumps(document).encode()
+    path.write_bytes(raw)
+    actor = Live2D(
+        MODEL,
+        width=160,
+        height=180,
+        physics=False,
+        auto_blink=False,
+        auto_breath=False,
+        extra_motions={"Hold": [path]},
+    )
+    async with actor.session() as session:
+        await session.frame(1.25, ("motion", "Hold", 0, False))
+        limits = session.info["parameters"].get("ParamAngleX")
+        if limits and limits[0] <= 12 <= limits[1]:
+            assert (await session.get_parameters())["ParamAngleX"] == pytest.approx(12)
+        await session.frame(0.5)
+        assert path.read_bytes() == raw
+
+
+@pytest.mark.skipif(not MODEL or not anim.available("live2d"), reason="Needs LIVE2D_MODEL and SDK")
+async def test_first_delta_matches_explicit_zero_frame():
+    actor = Live2D(MODEL, width=160, height=180, physics=False, auto_blink=False, auto_breath=False)
+    async with actor.session() as session:
+        action = next((a for a in session.actions if a.duration and a.duration > 1), None)
+        if action is None:
+            pytest.skip("No timed motion")
+        await session.frame(0.8, action.command())
+        direct = await session.get_parameters()
+    async with actor.session() as session:
+        await session.frame(0, action.command())
+        await session.frame(0.8)
+        assert await session.get_parameters() == pytest.approx(direct, abs=1e-5)
+
+
+@pytest.mark.skipif(not MODEL or not anim.available("live2d"), reason="Needs LIVE2D_MODEL and SDK")
+async def test_export_starts_at_the_scrubbed_pose(tmp_path):
+    from PIL import Image
+
+    actor = Live2D(MODEL, width=160, height=180, physics=False, auto_blink=False, auto_breath=False)
+    async with actor.session() as session:
+        action = next((a for a in session.actions if a.duration and a.duration > 1), None)
+        if action is None:
+            pytest.skip("No timed motion")
+        await session.frame(0, action.command())
+        expected = (await session.frame(0, ("seek", 0.8))).image()
+    output = await actor.export(
+        tmp_path / "clip.png", commands=[action.command()], start=0.8, duration=0.2, fps=10
+    )
+    with Image.open(output) as decoded:
+        assert decoded.convert("RGBA").tobytes() == expected.tobytes()
+
+
+def test_paused_expression_finishes_fade_without_moving_the_clock(rig):
+    make, model, src = rig
+    (src.parent / "Smile.exp3.json").write_text('{"FadeInTime":2.5}')
+    engine = make()
+    engine.command("motion", "Tap", 0, False)
+    engine.draw(0.2)
+    model.reset_mock()
+    actor = Live2D(src, autoplay=False)
+    actor.set_expression("Smile")
+    commands = actor._take_commands()
+    assert commands == [("expression", "Smile"), ("settle_expression",)]
+    for command in commands:
+        engine.command(*command)
+    frame = engine.draw(0.0)
+    assert frame["time"] == pytest.approx(0.2)
+    assert frame["expression"] == "Smile"
+    assert [c.kwargs["face"] for c in model.advance.call_args_list] == [0, 2.5, 0]
+    assert all(c.args[0] == 0 for c in model.advance.call_args_list)
+    assert actor._changes() == []
+    actor.resume()
+    actor.set_expression("Wink")
+    assert actor._take_commands() == [("expression", "Wink")]

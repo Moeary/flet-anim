@@ -1,5 +1,56 @@
 # FletAnim 验证记录
 
+## 2026-12-27 · 实时壁纸
+
+工作树版本 0.8.0。桌面端从本地安装包启动[实时壁纸](../guide/wallpaper.md)，Android 单独安装[动态壁纸测试包](../../android/wallpaper/README.md)。本轮没有上传到软件仓库。测试用的 Haru、Spineboy 等外部模型均未进入安装包。
+
+| 环境 | 验证结果与限制 |
+| --- | --- |
+| macOS 26.6 Apple Silicon | 用安装后的库同时播放 Live2D 和 Spine，读取各自 AppKit 内容视图确认连续画面变化。WindowServer 报告壁纸层为 −2147483622，介于桌面图片和 Finder 图标之间。验证了穿透、暂停、隐藏、移动、缩放、镜像、普通层、置顶层和切回壁纸。同一播放器切换窗口保留渲染进程。菜单退出与 `Ctrl+C` 均能释放窗口和渲染进程。PyInstaller 6.22.3 文件夹包通过了 GIF 壁纸播放测试。Intel Mac 只检查构建和选包。 |
+| Debian 12 ARM64 虚拟机 | 在 Xvfb + Openbox 与无头 Sway 上分别用 Python 和 CLI 同时播放两种模型。X11 检查了桌面窗口标记、下层标记、有合成器时的透明显示和无合成器时的轮廓裁剪。通过 X11 抓图和 Wayland 的 grim 对比可见、隐藏、被应用完全遮挡和退出后的画面。未测试其他窗口管理器的图标排序。GNOME Wayland 不具备所需的 layer-shell 接口。 |
+| Windows x64 兼容性 | 在 QEMU 内用 Wine 和 Windows 版 CPython 3.11.9 测试。独立进程创建模拟桌面宿主，跳过 Explorer 发现步骤，实际使用 Win32 分层子窗口。核对双模型帧变化、图标与背景的相对顺序、屏幕坐标、缩放、隐藏和切换。重载下第二个渲染器启动约 68 秒，延长启动超时后通过，首帧后恢复正常请求时限。新旧 Explorer 窗口树另有单元测试。仍需原生 Windows 验证 Explorer 挂载与桌面实际效果。 |
+| Android 15 ARM64 模拟器 | 安装本地调试签名 APK，经系统选择器确认主屏幕。用 `dumpsys wallpaper` 核对组件，在启动器中确认 Lumi、Live2D 和 Spine 逐帧变化。验证系统文件选择、中文目录、无效 ZIP 回退、大小和高度、横竖屏、切到其他应用、熄屏和恢复。Spine 3.8、4.0、4.1、4.2、4.3 各用一组测试骨骼检查。x86_64 只做构建与静态检查，未覆盖实体手机和厂商桌面。 |
+
+- 重建 5 个桌面 wheel，检查 35 个原生库。pip 在 CPython 3.11 至 3.14 的 20 种目标组合中均选中匹配的 wheel，并解析完整依赖。核对 7 种不支持的目标回退到通用包。在带中文和空格的目录解压并从全新环境安装、运行和卸载。Studio 使用工作区源码检查从预览添加壁纸、切换角色和恢复布局。
+- Android 通用包含两种 ABI 共 14 个原生库，核对 ELF 架构和 16 KiB 加载段对齐、APK 签名、包内许可与示例清单。实际安装的 APK 与输出文件的 SHA-256 一致。应用没有申请网络或存储权限。
+- 主环境 924 项通过，在 macOS 上跳过 1 项 Win32 BGRA 专项测试。`lite` 和 `minimum` 各 674 项通过、119 项跳过。格式、类型、锁文件、通用 wheel 和源码包检查通过。在 Chromium 中复查触控、旋转、重连和退出，未见遗留的网页渲染进程。
+
+## 2026-12-27 · 直接在桌面播放
+
+工作树版本 0.8.0。在 Apple Silicon macOS 上将合并包解压到含中文和空格的目录，使用全新 CPython 3.13 环境按包名安装，确认加载的是安装目录中的桌面 wheel。运行 `flet-anim play --desktop --tap-action 1` 和 `anim.play_desktop(...)`，均能独立播放并退出。
+
+- 分别打开自备的 Live2D、Spine 和 11 个内置逐帧示例，每个窗口均定位到工作区右下角。核对了本次启动的客户端窗口边界和连续渲染帧的像素变化。Rive 需要 Flutter 画板，保留普通查看器入口。
+- 通过播放窗口的事件处理入口验证 Lumi 点按后从 `idle` 切到 `wave` 再返回，以及 Live2D 从 `Idle` 切到 `TapBody` 再返回。检查了暂停、继续、移动、缩放和关闭。系统报告的窗口层级在普通、置顶、恢复普通时依次为 0、3、0。整窗穿透时通过 `Ctrl+C` 退出，确认客户端和渲染进程均已结束。
+- 重建 Windows x64、Linux x86_64 / ARM64 和 macOS Apple Silicon / Intel 五个桌面 wheel，核对 35 个原生库、严格元数据、包内容和 SHA-256。Python 3.11 至 3.14 的 20 种组合均选中对应平台包并解析完整依赖。另有 7 种目标回退到通用包。本轮新增桌面入口仅在 Apple Silicon 上实测了原生窗口。其他平台的早期验证范围见下节。
+- 主环境 887 项通过，跳过 1 项 Win32 专项检查。`lite` 和 `minimum` 各 637 项通过、119 项跳过。格式、类型、锁文件检查通过。独立 Chromium 验证了网页播放、触控控制、旋转布局和关闭后的资源释放。
+
+## 2026-12-27 · 跨平台按包名安装
+
+工作树版本 0.8.0。构建了 `win_amd64`、`manylinux_2_28_x86_64`、`manylinux_2_28_aarch64`、`macosx_26_0_arm64` 和 `macosx_26_0_x86_64`。未上传到 PyPI 或 TestPyPI。以下记录区分了安装、原生渲染和桌面客户端。
+
+| 环境 | 实测范围 |
+| --- | --- |
+| macOS 26.6 Apple Silicon | 在临时包索引中与同版本通用包并列，使用全新 CPython 3.11、3.12、3.13、3.14 环境运行 `python -m pip install flet-anim`。均选中 arm64 包，通过 `pip check`、严格诊断、Lumi、Haru 和 Spineboy 的首帧验证 |
+| Debian 12 x86_64、ARM64 | 在 Apple Silicon 上用 QEMU 分别运行 x86_64 模拟机和 ARM64 虚拟机。CPython 3.11、Mesa 22.3.6 下按包名安装、读取标签、严格诊断、真实模型渲染、同版本替换和卸载均通过。Flet 1.1.4 light 客户端在 Xvfb 下同时播放 Live2D 和 Spine，重新挂载、恢复和快速切换测试通过。关闭时 Flutter 有视图及消息处理警告，程序退出码为 0 |
+| Windows x64 兼容性 | 在本机隔离的 Debian x86_64 测试机内使用 Wine 11 和 Windows 版 CPython 3.11.9。全新虚拟环境从临时索引执行 `python -m pip install flet-anim`，选中 `win_amd64`，通过 `pip check`、`doctor --strict`、Lumi、Haru 和 Spineboy 首帧测试，以及 Win32 BGRA 专项测试。在含中文和空格的目录从同版本通用包重新安装，7 个 DLL 就位，验证中文路径模型渲染后卸载，运行时目录已清除，依赖检查通过。Flet 客户端使用测试机单独准备的 ICU4C 兼容库。初次并行测试超时，完成安装后按默认超时逐个播放，Spine 和 Live2D 均通过连续截图像素变化检查。此项不能代替原生 Windows 验收 |
+| Intel Mac | 在 Apple Silicon 上用 Apple SDK 交叉编译，检查每个 Mach-O 文件的 CPU 切片和最低系统版本、wheel 清单及 pip 选择。没有在 Intel 实机上运行 |
+
+- 在 Windows 版 Python、两个 Linux 架构和 Apple Silicon 上分别验证五个 Spine 版本的动作选择，每个版本渲染 400 帧。模拟的 Windows 运行较慢，动作测试使用 `FLET_ANIM_TEST_TIMEOUT=180`。两种 Linux 架构均已验证临时包索引的直接安装、无窗口 EGL 和 7 帧 WebP 导出。ARM64 额外在 Flet 窗口中对比了两种模型的连续画面，并通过 PyInstaller 文件夹与单文件打包测试。打包程序检查 GIF、Lottie、DragonBones 和 Spine，未将 Live2D 自动加入独立应用。
+- Python 3.11 至 3.14 与五个目标共 20 种组合通过 pip 选包和二进制依赖解析测试。win32、win_arm64、两种旧 glibc 目标、两种 musl 目标及 ARMv7 均回退到同版本通用 wheel。五个桌面包通过严格元数据、RECORD、SHA-256 和内容清单检查。auditwheel 报告的最小兼容标签为 manylinux 2.27，实际发行目标为 2.28。检查 35 个动态库的架构、依赖和所需的导出函数。合并包两次构建的 SHA-256 一致，在带中文及空格的目录解压后，Apple Silicon 上按说明使用 `--find-links=.` 安装、校验依赖、初始化 Live2D 和渲染 Spine 均通过。
+- Core 6.0.1 来自本机缓存的 live2d-py 1.1.1 源码包所附 SDK，核对了各平台条目、许可文本和文件摘要。Linux ARM64 使用 `dll/experimental/linux/arm64`。未使用 live2d-py 的 Python 绑定。未放入 SDK 头文件、私有模型、编译器、用户缓存或 Wine 组件。
+- macOS CPython 3.13 全集 857 项通过，跳过 1 项已在 Windows 版 Python 下单独验证的 Win32 专项测试。`lite` 和 `minimum` 各 608 项通过、118 项跳过。代码格式、类型检查和两个工作流的静态检查通过。通用包与独立 Spine 运行时在隔离副本中沿用已固定示例检查。工作树包含尚未重新固定的示例脚本，正式发布前仍须同步示例清单。
+
+## 首轮 Apple Silicon 桌面 wheel
+
+2026-12-27，Apple M5，macOS 26.6 arm64。使用本地工作树构建 `flet_anim-0.8.0-py3-none-macosx_26_0_arm64.whl`。该轮仅验证 Apple Silicon 桌面包，没有上传文件。其他平台的后续检查见上表。
+
+- 五套 Spine 及 Cubism Framework 用已校验的上游源码离线重建。Core 6.0.1 取自本机缓存的 live2d-py 1.1.1 源码包中的 SDK 文件，与原有 Core 的 SHA-256 一致，路径列在对应的 `RedistributableFiles.txt` 中。未使用 live2d-py 的 Python 绑定，未测试从官网自动下载完整 SDK。
+- 在独立的 CPython 3.11、3.12、3.13、3.14 环境中直接安装 wheel，未另装 SDK 或独立 Spine 包。验证 `doctor --strict`、Lumi 和自备模型的首帧、每个 Spine 版本 400 帧的动作切换、同版本通用包与桌面包切换和卸载。暂时移走 Core 时，Live2D 提示重装，Spine 仍可用。未创建同意记录。
+- 用安装后的库在完整 Flet 桌面客户端检查了 12 组内置素材和另外提供的 Live2D 模型、Spine 二进制模型。14 组画面均有像素变化，客户端正常退出。外部模型与画廊脚本均未放入 wheel。
+- 使用 PyInstaller 6.22.3 从桌面 wheel 打包，文件夹和单文件两种形式均能渲染 GIF、Lottie、DragonBones 和 Spine。该项未把 Live2D 加入独立应用。
+- CPython 3.13 完整测试 843 项通过，跳过 1 项 Windows 专用测试。`lite` 和 `minimum` 各 594 项通过、118 项跳过。两次使用同一组二进制文件构建的 wheel 哈希相同，文件清单、RECORD 和 `twine check --strict` 均通过。
+- 通用包与独立 Spine 包另外在隔离目录中核对，示例使用仓库已固定的版本。工作树中仍有修改过的示例脚本，正式发布前请按[示例维护步骤](development.md#修改示例)更新清单。
+
 ## 0.8.0 首发前检查
 
 2026-12-17，Apple M5，macOS 26.6 arm64。检查时本地 `4024da1` 与 [主分支 `e0432cb`](https://github.com/Moeary/flet-anim/commit/e0432cbac2da304aaf681646c9b396870c6999ac) 的源码树一致。以下结果对应这一版代码，发布用的文档和示例归档更新后还需在最终提交上检查。

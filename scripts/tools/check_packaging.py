@@ -74,6 +74,13 @@ def main():
             )
             program = work / mode[2:] / script.stem
             if mode == "--onedir":
+                import flet_anim
+
+                package = Path(flet_anim.__file__).parent
+                for notice in (package / "_runtimes/licenses").glob("LICENSE.*"):
+                    copies = list(program.rglob(notice.name))
+                    if not any(path.read_bytes() == notice.read_bytes() for path in copies):
+                        raise SystemExit(f"Missing packaged runtime notice: {notice.name}")
                 program = program / script.stem
             (work / "runs").unlink(missing_ok=True)
             (work / "result.json").unlink(missing_ok=True)

@@ -151,3 +151,20 @@ async def test_controls_follow_the_player_in_components(stage):
         timeline.seek(0.5)
         assert timeline._binding.attached and not made[0]._binding.attached
     await playing(stage.players[0])
+
+
+async def test_close_desktop_releases_a_declarative_root(stage, monkeypatch):
+    from flet_anim import desktop
+
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+
+    @ft.component
+    def App():
+        return ft.Column([ft.use_memo(stage.gif, [])])
+
+    stage.page.render(App)
+    (player,) = stage.players
+    await playing(player)
+    await anim.close_desktop(stage.page, player, destroy=False)
+    assert stage.page.controls == []
+    assert not player._mounted

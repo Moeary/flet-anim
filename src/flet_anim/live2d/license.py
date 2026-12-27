@@ -1,9 +1,6 @@
-"""Record that the person using Live2D accepted its agreements.
+"""Live2D notices and optional legacy records for apps with their own consent UI.
 
-Live2D licenses its SDK to each user directly and forbids sublicensing, so
-FletAnim cannot accept for anyone. Nothing of Live2D is downloaded, built or
-loaded before the person at this computer agreed. The record stays in their
-account and is never part of a project, a package or the runtime folder.
+Builds, diagnostics and playback neither consult nor create these records.
 """
 
 import json
@@ -14,6 +11,10 @@ from pathlib import Path
 
 from .._python import has_python
 
+NOTICE = (
+    "By downloading, installing or using the Live2D components, you agree to the "
+    "applicable Live2D agreements. If you disagree, do not obtain or use them."
+)
 AGREEMENTS = {
     "Live2D Proprietary Software License Agreement (Cubism Core)": (
         "https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html"
@@ -25,7 +26,13 @@ AGREEMENTS = {
 PUBLISHING = "https://www.live2d.com/en/sdk/license/"
 
 
+def notice() -> str:
+    links = "\n".join(f"{name}\n  {url}" for name, url in AGREEMENTS.items())
+    return f"{NOTICE}\n{links}\nPublication licensing\n  {PUBLISHING}"
+
+
 def hint() -> str:
+    """Legacy setup hint for applications that still expose their own dialog."""
     command = "Run python -m flet_anim build-live2d or call" if has_python() else "Call"
     return f"{command} anim.setup_live2d(page)"
 
@@ -44,7 +51,7 @@ def record_path() -> Path:
 
 
 def accepted() -> bool:
-    """Whether this user accepted exactly the agreements that apply now."""
+    """Whether this account has a matching explicit record, independent of playback."""
     try:
         record = json.loads(record_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -67,13 +74,13 @@ def accept() -> Path:
 
 
 def revoke() -> None:
-    """Forget the acceptance. Live2D stays off until the user agrees again."""
+    """Forget the optional local record. Does not change the runtime or the agreements."""
     record_path().unlink(missing_ok=True)
 
 
 def require() -> None:
     if not accepted():
-        raise RuntimeError(f"Live2D needs your consent to its license agreements. {hint()}")
+        raise RuntimeError("This application requires explicit Live2D consent. " + notice())
 
 
 def ask() -> bool:

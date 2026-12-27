@@ -1,6 +1,6 @@
 [workspace]
 name = "flet-anim"
-version = "0.8.0"
+version = "0.9.0"
 channels = ["conda-forge"]
 platforms = [
     "win-64",
@@ -39,9 +39,27 @@ flet-cli = "==1.1.4"
 # Keep the Mac verification path reproducible with Pixi + Xcode CLI tools.
 [feature.desktop.target.mac-arm64.pypi-dependencies]
 cmake = ">=3.26,<4"
+pyobjc-framework-cocoa = ">=11,<14"
 
 [feature.desktop.target.mac-intel.pypi-dependencies]
 cmake = ">=3.26,<4"
+pyobjc-framework-cocoa = ">=11,<14"
+
+# Build-time tools only. Installed applications never need the cross compiler.
+[feature.platforms.pypi-dependencies]
+cmake = ">=3.26,<4"
+ninja = ">=1.11,<2"
+ziglang = "==0.14.1"
+auditwheel = "==6.8.2"
+pyelftools = "==0.33"
+pefile = "==2024.8.26"
+packaging = ">=24"
+pip = ">=24"
+
+[feature.platforms.tasks]
+platform-wheels = "python scripts/tools/build_platforms.py"
+platform-check = "python scripts/tools/check_platforms.py"
+android-wallpaper = "python scripts/tools/build_android_wallpaper.py"
 
 # Development server and real-browser checks stay out of desktop installations.
 [feature.web.pypi-dependencies]
@@ -85,6 +103,7 @@ py315 = ["py315", "models"]
 lite = ["py313", "lite"]
 minimum = ["py311", "lite", "minimum"]
 quality = ["py313", "models", "quality"]
+platforms = ["py313", "lite", "platforms"]
 web = ["py313", "models", "web"]
 
 [tasks]
@@ -102,7 +121,10 @@ pin-examples = "python scripts/tools/pin_examples.py"
 examples-zip = "python scripts/tools/archive_examples.py"
 validate = "python -m flet_anim validate"
 summon = "python -m flet_anim pet"
+desktop = "python -m flet_anim play --desktop"
+wallpaper = "python -m flet_anim play --wallpaper"
 pet-test = "python scripts/tools/check_pet.py"
+wallpaper-test = "python scripts/tools/check_wallpaper.py"
 pet-move-test = "python scripts/tools/check_pet_move.py"
 web-build = "python scripts/tools/build_static.py"
 web-preview = "python scripts/tools/build_static.py --serve"
@@ -113,6 +135,8 @@ egl-test = "python scripts/tools/check_egl.py"
 wayland-test = "python scripts/tools/check_wayland.py"
 studio-test = "python scripts/tools/check_studio.py"
 native-wheel = "python scripts/tools/build.py --native"
+desktop-wheel = "python scripts/tools/build_desktop.py"
+desktop-install-test = { cmd = "python scripts/tools/check_desktop_wheel.py", depends-on = ["desktop-wheel"] }
 wheel-test = { cmd = "python scripts/tools/check_wheels.py", depends-on = ["native-wheel"] }
 packaging-test = "python scripts/tools/check_packaging.py"
 install-test = "python scripts/tools/check_installation.py"

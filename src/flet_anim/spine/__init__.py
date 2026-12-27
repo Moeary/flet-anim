@@ -1,7 +1,7 @@
 """Spine skeleton animation for Python Flet."""
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias
 
@@ -12,7 +12,7 @@ from flet_anim.core.model import ModelView
 from flet_anim.core.session import Command
 from flet_anim.core.tint import Color, parse_color
 from flet_anim.core.view import Callback, EventName, Held, _emit, _EventKey, hold
-from flet_anim.structure import Constraint, Shape
+from flet_anim.structure import Constraint, LocalPose, Shape
 
 __all__ = ["Spine", "AnimationEvent"]
 
@@ -465,15 +465,46 @@ class Spine(ModelView):
             raise ValueError("Expected a finite offset")
         self._send("physics_move", x, y)
 
+    async def get_local_pose(self, *, deform: bool = False) -> LocalPose:
+        """Local bone and constraint inputs, plus slot colors and optional deformation."""
+        return await self._current_model().get_local_pose(deform=deform)
+
     async def get_shapes(self) -> tuple[Shape, ...]:
         """Bounding boxes and points of the latest pose, front to back, in pixels."""
         return await self._current_model().get_shapes()
 
-    def seek(self, seconds: float) -> None:
-        """Scrub the active track, resolving a pending blend and keeping overlays and queue."""
+    def seek(self, seconds: float, *, overlays: Mapping[int, float] | None = None) -> None:
+        """Scrub the main track and optionally assign local times to active overlay tracks.
+
+        Unlisted overlays keep their time. A jump skips events and keeps the queue.
+        Multi-track seeking requires a bridge with info["seek_overlays"] enabled.
+        """
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Time must be finite and non-negative")
-        self._send("seek", seconds)
+        if overlays is not None and not isinstance(overlays, Mapping):
+            raise ValueError("Expected a mapping of overlay track numbers to seconds")
+        if not overlays:
+            self._send("seek", seconds)
+            return
+        positions = []
+        for track, value in overlays.items():
+            if type(track) is not int or not 1 <= track <= 31:
+                raise ValueError("Overlay tracks use indices 1..31")
+            if type(value) not in (int, float) or not 0 <= value <= 3.40282346e38:
+                raise ValueError("Overlay times must be finite, non-negative float32 seconds")
+            positions.append((track, value))
+        self._send("seek", seconds, positions)
+
+    def _enqueue(self, command, key=None):
+        # Coalescing consecutive seeks must retain the last request for each track.
+        if command[0] == "seek" and self._commands:
+            previous = next(reversed(self._commands.values()))
+            if previous[0] == "seek" and len(previous) == 3:
+                times = dict(previous[2])
+                if len(command) == 3:
+                    times.update(command[2])
+                command = ("seek", command[1], list(times.items()))
+        super()._enqueue(command, key)
 
     def set_slot_visible(self, name: str, visible: bool) -> None:
         """Toggle a slot without changing the underlying animation."""

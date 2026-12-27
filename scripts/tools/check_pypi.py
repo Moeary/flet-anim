@@ -14,7 +14,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from packaging.requirements import Requirement
-from release_files import DIST, MAIN_WHEEL, ROOT, SDIST, VERSION
+from release_files import DIST, MAIN_WHEEL, NATIVE_SOURCES, ROOT, SDIST, VERSION
 
 NAME = f"flet_anim-{VERSION}"
 INFO = f"{NAME}.dist-info"
@@ -49,7 +49,8 @@ def check_metadata(data: bytes):
     info = BytesParser().parsebytes(data)
     if info["Name"] != "flet-anim" or info["Version"] != VERSION:
         raise ValueError("Unexpected package name or version")
-    if set(info.get_all("Provides-Extra", [])) != {"all", "live2d", "spine", "rive", "lottie"}:
+    extras = {"all", "live2d", "spine", "rive", "lottie", "wallpaper"}
+    if set(info.get_all("Provides-Extra", [])) != extras:
         raise ValueError("Unexpected optional feature set")
     if info["License-Expression"] != "Apache-2.0" or info.get_all("License-File") != ["LICENSE"]:
         raise ValueError("Unexpected license metadata")
@@ -64,24 +65,36 @@ def check_metadata(data: bytes):
         }
         if base != {"flet", "pillow"}:
             raise ValueError(f"Unexpected base dependencies on {system}: {base}")
+        wallpaper = {
+            r.name.lower()
+            for r in requirements
+            if r.marker is None or r.marker.evaluate({"sys_platform": system, "extra": "wallpaper"})
+        }
+        expected = {"pyobjc-framework-cocoa"} if system == "darwin" else set()
+        if wallpaper - base != expected:
+            raise ValueError(f"Unexpected wallpaper requirements on {system}: {wallpaper - base}")
     if info.get_payload(decode=True).strip() != (ROOT / "PYPI.md").read_bytes().strip():
         raise ValueError("Package description is stale")
     return info
 
 
-def check_pair(wheel: Path, sdist: Path) -> None:
-    """The installed sources and metadata must reflect the same checkout."""
+def package_sources() -> dict[str, Path]:
+    """Common Python and native sources shared by portable and platform wheels."""
     files = {
         p.relative_to(ROOT / "src").as_posix(): p
         for p in (ROOT / "src/flet_anim").rglob("*")
-        if p.is_file() and (p.suffix == ".py" or p.name == "py.typed")
+        if p.is_file()
+        and (p.suffix == ".py" or p.name == "py.typed")
+        and not {"native", "_samples", "_runtimes"}.intersection(p.relative_to(ROOT / "src").parts)
     }
-    for name in ("flet_anim/_examples.json", "flet_anim/_pyinstaller/rthooks.dat"):
+    for name in ("flet_anim/_examples.json", "flet_anim/_pyinstaller/rthooks.dat", *NATIVE_SOURCES):
         files[name] = ROOT / "src" / name
-    for folder in ("spine/native", "live2d/native"):
-        for path in (ROOT / "src/flet_anim" / folder).rglob("*"):
-            if path.is_file():
-                files[path.relative_to(ROOT / "src").as_posix()] = path
+    return files
+
+
+def check_pair(wheel: Path, sdist: Path) -> None:
+    """The installed sources and metadata must reflect the same checkout."""
+    files = package_sources()
     expected = {f"src/{n}": p for n, p in files.items()}
     for name in ("THIRD_PARTY.md", "docs/project/distribution.md"):
         files["flet_anim/" + name] = ROOT / name

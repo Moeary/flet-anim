@@ -7,6 +7,17 @@ from importlib.util import find_spec
 from pathlib import Path
 
 ABI = 2
+REINSTALL = (
+    "Reinstall from the same index or local wheel directory with "
+    "python -m pip install --force-reinstall flet-anim "
+    "(add --find-links=PATH for a local directory)."
+)
+NOTICE = (
+    "Downloading, installing or using the Spine components means you agree to the "
+    "applicable Spine terms. This does not grant a Spine Editor license.\n"
+    "Spine Runtimes License Agreement\n  https://esotericsoftware.com/spine-runtimes-license\n"
+    "Spine Editor License Agreement (section 2)\n  https://esotericsoftware.com/spine-editor-license"
+)
 PINS = {
     "3.8": (
         "c0699e23a0c8799710323bdf0e076e18f6ba41a2",
@@ -30,6 +41,7 @@ PINS = {
     ),
 }
 LIBRARY = "flet_spine" + {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+_BUNDLED = Path(__file__).resolve().parents[1] / "_runtimes" / "spine"
 
 
 def bundled_home(root: str, name: str) -> Path:
@@ -38,7 +50,7 @@ def bundled_home(root: str, name: str) -> Path:
 
 
 def runtime_home() -> Path:
-    """The runtime is external to the pure Python wheel."""
+    """Writable target for local builds, separate from installed packages."""
     override = os.environ.get("FLET_SPINE_HOME")
     if override:
         return Path(override).expanduser().resolve()
@@ -51,11 +63,26 @@ def runtime_home() -> Path:
     return Path.home() / ".cache" / "flet-spine"
 
 
+def uses_bundled() -> bool:
+    """Treat a missing family as damage to the desktop install, even with a local cache."""
+    return (
+        not os.getenv("FLET_SPINE_HOME")
+        and not getattr(sys, "_MEIPASS", None)
+        and _BUNDLED.parent.is_dir()
+    )
+
+
+def repair_hint(family: str) -> str:
+    return REINSTALL if uses_bundled() else f"python -m flet_anim build-spine {family}"
+
+
 def runtime_dir(family: str) -> Path:
     if family not in PINS:
         raise ValueError(f"Unsupported Spine version {family!r}. Supported: {', '.join(PINS)}")
+    if uses_bundled():
+        return _BUNDLED / f"abi{ABI}" / family
     location = runtime_home() / f"abi{ABI}" / family
-    if os.getenv("FLET_SPINE_HOME"):
+    if os.getenv("FLET_SPINE_HOME") or getattr(sys, "_MEIPASS", None):
         return location
     spec = find_spec("flet_anim_spine_runtime")
     if spec and spec.origin:

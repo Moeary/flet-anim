@@ -18,6 +18,7 @@ from PIL import Image, ImageChops
 from playwright.async_api import async_playwright
 
 import flet_anim as anim
+from flet_anim._preview import BrowserPreview
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from examples.web import WebDemo, catalog  # noqa: E402
@@ -314,6 +315,65 @@ async def exercise(browser, origin, sessions, events, sources):
     await context.close()
 
 
+async def touch_preview(browser, origin, sessions):
+    """Tap real Flutter controls and rotate the viewport without replacing the player."""
+    context = await browser.new_context(
+        viewport={"width": 390, "height": 844},
+        has_touch=True,
+        is_mobile=True,
+        service_workers="block",
+    )
+    errors = []
+
+    async def local(route):
+        host = urlsplit(route.request.url).hostname
+        if host not in (None, "127.0.0.1"):
+            errors.append(host)
+            await route.abort()
+        else:
+            await route.continue_()
+
+    await context.route("**/*", local)
+    tab = await context.new_page()
+    tab.on("pageerror", lambda error: errors.append(str(error)))
+    await tab.goto(origin)
+    await wait_for(lambda: sessions, "Missing phone session")
+    view = sessions[0]
+    actor = view.player
+    await wait_for(lambda: actor.frames_rendered >= 8, "No phone frames", actor)
+    pid = actor.renderer_pid
+    assert pid and view.motion.choices == ("idle", "wave")
+    if shot := os.getenv("FLET_ANIM_PHONE_SHOT"):
+        assert actor.src == str(anim.sample("spine").resolve())
+        await tab.screenshot(path=shot)
+    tap = tab.touchscreen.tap
+    await tap(120, 510)
+    await wait_for(lambda: actor.paused, "Touch pause failed", actor)
+    for y, picker, expected in ((575, view.motion, "wave"), (640, view.appearance, "peach")):
+        await tap(350, y)
+        await asyncio.sleep(0.45)
+        await tap(125, y + 108)
+        await wait_for(
+            lambda picker=picker, expected=expected: picker.selection == expected,
+            f"Could not select {expected}",
+            actor,
+        )
+        await asyncio.sleep(0.35)
+    assert actor.paused
+    await tap(345, 510)
+    await wait_for(lambda: not actor.paused and actor.current_time > 0, "Restart failed", actor)
+    await tab.set_viewport_size({"width": 844, "height": 390})
+    await wait_for(lambda: view.stage.height < 305, "Landscape layout is too tall", actor)
+    await asyncio.sleep(0.4)
+    await tap(620, 169)
+    await wait_for(lambda: actor.paused, "Landscape controls unreachable", actor)
+    assert actor.renderer_pid == pid and view.appearance.selection == "peach"
+    assert view.motion.selection == "wave" and not errors, errors
+    await context.close()
+    await wait_for(lambda: pid not in workers(), "Mobile preview kept its renderer")
+    print("Mobile touch controls, orientation change and renderer shutdown OK", flush=True)
+
+
 async def run():
     if any(os.getenv(key) for key in ("FLET_ASSETS_DIR", "FLET_UPLOAD_DIR")):
         raise ValueError("Unset FLET_ASSETS_DIR and FLET_UPLOAD_DIR")
@@ -323,9 +383,13 @@ async def run():
     )
     if "Lumi · Spine" not in sources:
         raise RuntimeError("Build the 4.2 runtime first with python -m flet_anim build-spine 4.2")
-    sessions, events = [], []
+    sessions, events, phones = [], [], []
+    preview = False
 
     async def main(page):
+        if preview:
+            phones.append(BrowserPreview(page, sources["Lumi · Spine"], "spine", {}))
+            return
         page.on_connect = lambda _: events.append("connect")
         page.on_disconnect = lambda _: events.append("disconnect")
         sessions.append(WebDemo(page, sources, web_format="webp" if sessions else "png"))
@@ -353,11 +417,14 @@ async def run():
                 browser = await launch(pw)
                 try:
                     await exercise(browser, origin, sessions, events, sources)
+                    if browser.browser_type.name == "chromium":
+                        preview = True
+                        await touch_preview(browser, origin, phones)
                 finally:
                     await browser.close()
         finally:
             server.should_exit = True
-            for view in sessions:
+            for view in [*sessions, *phones]:
                 if view.player.mounted:
                     view.page.controls.clear()
                     view.page.update()

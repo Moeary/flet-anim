@@ -18,15 +18,56 @@
 
 ## 快速开始
 
+### 一个包播放 Spine 和 Live2D
+
+[桌面 wheel](docs/guide/installation.md#安装桌面-wheel) 已包含五套 Spine 运行时、Live2D 桥接库和 Cubism Core。pip 会安装 Flet 桌面包、图形依赖、Lottie 和 Rive 扩展。无需安装编译器、另找 SDK 或首次弹窗确认。
+
+**用户和开发者下载、安装或使用含相应运行时的桌面包，即表示接受适用的第三方协议。** 请先阅读[Cubism Core](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_cn.html)、[Cubism Framework](https://www.live2d.com/eula/live2d-open-software-license-agreement_cn.html)、[Spine Runtimes](https://esotericsoftware.com/spine-runtimes-license) 和 [Spine Editor 第 2 条](https://esotericsoftware.com/spine-editor-license)。如不同意，请勿获取或使用相应组件。开发者仍须自行取得所需的编辑器许可和发布许可。
+
+从 0.9.0 开始，可在独立的 64 位 CPython 3.11 至 3.14 环境中直接从 PyPI 安装。pip 按解释器选择 Windows x64、Linux x86_64 / ARM64 或 macOS 26+ 的 Apple Silicon / Intel 包。Linux 原生库要求 glibc 2.28+，桌面窗口另见[系统要求](docs/guide/platforms.md#linux)。
+
+从 0.8.0 升级可在 `install` 后加 `--upgrade`。从本地文件安装请参见[安装说明](docs/guide/installation.md#安装桌面-wheel)。
+
+```bash
+python -m pip install flet-anim
+python -m flet_anim play --sample spine
+python -m flet_anim play ./character.model3.json
+```
+
+第二条命令播放随包提供的 Lumi，最后一条可换成自己的 Live2D 或 Spine 模型。首次打开窗口时 Flet 可能联网获取客户端。运行 `python -m flet_anim licenses` 可随时查阅协议链接。
+
+### 直接在桌面播放
+
+桌面包安装后，选一条命令即可在屏幕右下角打开透明角色窗口。第一条可点按 Lumi 让她挥手，动作结束后自动回到待机。
+
+```bash
+flet-anim play --desktop --sample spine --tap-action 1
+flet-anim play --desktop ./character.model3.json
+flet-anim play --desktop ./hero.skel --topmost
+```
+
+左键拖动，滚轮缩放，中键暂停或继续，右键关闭。默认允许其他应用盖住角色，加 `--topmost` 可保持置顶。源码环境可运行 `pixi run --locked desktop`。独立脚本用 `anim.play_desktop(path)`，已有异步应用用 `await anim.summon(path, mode="desktop")`。参见[桌面播放与互动](docs/guide/pets.md#直接在桌面播放)和[手机浏览器预览](docs/guide/web.md)。
+
+### 在壁纸层实时播放
+
+```bash
+flet-anim play --wallpaper --sample spine
+flet-anim play --wallpaper ./character.model3.json --add ./hero.skel --size 384
+```
+
+保留原桌面图片，角色在普通应用下方播放，点击直接穿透。按 Ctrl+C 退出，macOS 也可用菜单栏的 FletAnim 切换图层、暂停或退出。独立脚本调用 `anim.play_wallpaper(path, second_path)`，异步程序使用 `await anim.summon(path, mode="wallpaper")`。参见 [macOS、Windows 和 Linux 壁纸模式](docs/guide/wallpaper.md)。Android 使用单独的[动态壁纸 APK](android/wallpaper/README.md)，可从本机 ZIP 导入模型。
+
+### 从 PyPI 安装通用包
+
 在独立的 64 位 CPython 3.11 至 3.14 环境中安装 FletAnim 和 Flet 桌面客户端，然后从 GitHub 下载并播放示例 GIF。
 
 ```bash
-python -m pip install flet-anim "flet[desktop]==1.1.4"
+python -m pip install --no-binary=flet-anim flet-anim "flet[desktop]==1.1.4"
 python -m flet_anim examples fetch gif
 python -m flet_anim play --sample gif
 ```
 
-离屏渲染 GIF 时，用 `python -m pip install flet-anim` 安装基础包即可。运行 `python -m flet_anim doctor --backend gif --strict` 可以在不打开窗口的情况下检查渲染效果。可选依赖和本地 wheel 的安装方式见[安装指南](docs/guide/installation.md)。
+离屏渲染 GIF 时，用 `python -m pip install --no-binary=flet-anim flet-anim` 安装基础包即可。运行 `python -m flet_anim doctor --backend gif --strict` 可以在不打开窗口的情况下检查渲染效果。可选依赖和本地 wheel 的安装方式见[安装指南](docs/guide/installation.md)。
 
 ### 添加播放控件
 
@@ -71,7 +112,7 @@ JSON 清单只需基础安装，贴图缺失时仍能查看。Spine 二进制骨
 
 ## 按需导入示例
 
-通用包不附带角色、桌宠应用或示例素材。独立窗口和桌宠管理接口仍可直接调用。从 Pixi 源码环境运行时已有示例。从普通 wheel 安装后，按需导入一次即可使用 `sample()` 和 `--sample`。
+通用包不附带角色、桌宠应用或示例素材。独立窗口和桌宠管理接口仍可直接调用。从 Pixi 源码环境运行时已有示例。桌面 wheel 内置 `sample()` 和 `--sample` 支持的 12 种示例素材，示例程序另行导入。
 
 ```bash
 python -m flet_anim examples list
@@ -121,10 +162,10 @@ pixi run --locked -e web web
 | 安装选项 | 控件与格式 | 可下载的示例 |
 | --- | --- | --- |
 | 基础包 | AnimatedImage、Gif、ImageSequence、SpriteSheet、Aseprite、DragonBones | gif、apng、webp、sequence、sheet、aseprite、dragonbones |
-| `[lottie]` | 通过 rlottie-python 播放 Lottie | lottie、dotlottie、tgs |
-| `[rive]` | 通过官方 Flutter 扩展和完整桌面客户端播放 Rive | rive |
-| `[spine]` 和对应版本的桥接库 | Spine 3.8、4.0、4.1、4.2、4.3 | spine |
-| `[live2d]` 和本地 Cubism 桥接库 | Live2D Cubism 3 至 5 | 请自备已获使用许可的模型 |
+| 桌面 wheel 或 `[lottie]` | 通过 rlottie-python 播放 Lottie | lottie、dotlottie、tgs |
+| 桌面 wheel 或 `[rive]` | 通过官方 Flutter 扩展和完整桌面客户端播放 Rive | rive |
+| 桌面 wheel，或 `[spine]` 和对应版本的桥接库 | Spine 3.8、4.0、4.1、4.2、4.3 | spine |
+| 桌面 wheel，或 `[live2d]` 和本地 Cubism 运行时 | Live2D Cubism 3 至 5 | 请自备已获使用许可的模型 |
 
 ## 列出图层和骨骼
 
@@ -141,7 +182,7 @@ Studio 顶部的树形图标可只读打开独立文件。右侧的「模型结�
 
 ## 使用 Spine
 
-`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装本地构建的运行时 wheel](docs/guide/installation.md#从本地-wheel-安装)。PyPI 主包只附带桥接源码。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0、4.1 和 4.3。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
+已安装桌面 wheel 时可直接运行下方 Python 示例。使用通用包时，`[spine]` 安装图形依赖。用 CMake 3.20+ 和 C++17 编译器构建所需版本，或[安装本地构建的运行时 wheel](docs/guide/installation.md#从本地-wheel-安装)。PyPI 主包只附带桥接源码。可选的 Lumi 示例使用 4.2，另外支持 3.8、4.0、4.1 和 4.3。模型就绪后，选择器自动列出可用动作和皮肤。使用自己的 Spine 模型时，可将 `anim.sample("spine")` 换成模型路径。
 
 ```bash
 python -m pip install "flet-anim[spine]" "flet[desktop]==1.1.4"
@@ -172,7 +213,7 @@ if __name__ == "__main__":
 
 ## Live2D、Lottie 和 Rive
 
-Live2D 支持 Cubism 3 至 5 的模型，可控制动作、表情、视线、口型、命名区域和参数。旧版 Cubism 2 的 `.moc` 不受支持。先用浏览器下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本，准备 CMake 3.20+ 和 C++17 编译器，再将命令中的路径换成实际文件。
+Live2D 支持 Cubism 3 至 5 的模型，可控制动作、表情、视线、口型、命名区域和参数。旧版 Cubism 2 的 `.moc` 不受支持。桌面 wheel 已准备好运行时。使用通用包时，先用浏览器下载 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本，准备 CMake 3.20+ 和 C++17 编译器，再将命令中的路径换成实际文件。
 
 ```bash
 python -m pip install "flet-anim[live2d]" "flet[desktop]==1.1.4"
@@ -180,11 +221,11 @@ python -m flet_anim build-live2d --sdk "/路径/CubismSdkForNative-5-r.5.zip"
 python -m flet_anim doctor --backend live2d --strict
 ```
 
-使用者本人阅读并接受 Live2D 协议后才会编译。桌面应用也可通过 `await anim.setup_live2d(page, language="zh")` 引导安装，详见[桥接库配置](docs/guide/installation.md#编译-live2d-桥接库)。
+构建命令显示协议链接，无需输入确认。使用通用包的桌面应用也可通过 `await anim.setup_live2d(page, language="zh")` 引导安装，详见[桥接库配置](docs/guide/installation.md#编译-live2d-桥接库)。
 
 - `[lottie]` 支持 Lottie JSON、TGS 和 dotLottie。
 - `[rive]` 安装官方 `flet-rive==1.1.4`，其依赖固定为 `flet==1.1.4`。Linux 的 Rive 需要 Ubuntu 24.04 x86-64 完整客户端。Rive 画面由 Flutter 渲染。
-- `[all]` 包含上述 Python 可选依赖。Spine 和 Live2D 的桥接库另行准备。0.3.0 的既有用户请先看[迁移与修复](docs/guide/installation.md)。
+- `[all]` 包含上述 Python 可选依赖。通用包需另行准备 Spine 和 Live2D 的桥接库。0.3.0 的既有用户请先看[迁移与修复](docs/guide/installation.md)。
 
 ## Studio 和本地开发
 

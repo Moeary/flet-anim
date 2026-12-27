@@ -9,7 +9,7 @@ from importlib import metadata
 from importlib.util import find_spec
 from typing import Literal
 
-from ._python import remedy
+from ._python import mobile_host, remedy
 
 _GRAPHICS = ("glfw", "OpenGL", "numpy")
 DEPENDENCIES = {"live2d": _GRAPHICS, "spine": _GRAPHICS, "lottie": ("rlottie_python",)}
@@ -99,40 +99,39 @@ def _rive_check() -> BackendCheck:
 
 
 def _live2d_check() -> BackendCheck:
-    from .live2d import license
-    from .live2d.runtime import HINT, bridge_library, core_library
+    from .live2d.runtime import bridge_library, core_library, repair_hint
     from .spine.platforms import check_library
 
-    if not license.accepted():
-        return BackendCheck(
-            "live2d",
-            "missing",
-            "live2d_license_required",
-            "Live2D needs your consent to its license agreements.",
-            license.hint(),
-        )
     bridge, core = bridge_library(), core_library()
     missing = [] if bridge.is_file() else [f"the Live2D bridge at {bridge}"]
-    if core is None or not core.is_file():
+    missing_core = core is None or not core.is_file()
+    if missing_core:
         missing.append("the Cubism Core library" + (f" at {core}" if core else ""))
-    if missing:
+    if missing or core is None:
         return BackendCheck(
             "live2d",
             "missing",
             "live2d_runtime_missing",
             "Missing " + " and ".join(missing),
-            remedy(HINT),
+            repair_hint(core=missing_core),
         )
-    try:
-        check_library(bridge)
-    except (RuntimeError, OSError) as exc:
-        return BackendCheck("live2d", "broken", "live2d_binary_invalid", str(exc), HINT)
+    for path in (bridge, core):
+        try:
+            check_library(path)
+        except (RuntimeError, OSError) as exc:
+            return BackendCheck(
+                "live2d",
+                "broken",
+                "live2d_binary_invalid",
+                str(exc),
+                repair_hint(core=path == core),
+            )
     return BackendCheck("live2d", "ready", "runtime_found")
 
 
 def _spine_check(family: str | None) -> BackendCheck:
     from .spine.platforms import check_library
-    from .spine.runtime import LIBRARY, PINS, runtime_dir
+    from .spine.runtime import LIBRARY, PINS, repair_hint, runtime_dir
 
     failures = []
     for version in [family] if family else PINS:
@@ -146,7 +145,7 @@ def _spine_check(family: str | None) -> BackendCheck:
             continue
         return BackendCheck("spine", "ready", "runtime_found", family=version)
     version = family or "4.2"
-    hint = f"python -m flet_anim build-spine {version}"
+    hint = remedy(repair_hint(version))
     if failures:
         return BackendCheck(
             "spine", "broken", "spine_binary_invalid", " ".join(failures), hint, family=version
@@ -155,9 +154,8 @@ def _spine_check(family: str | None) -> BackendCheck:
         "spine",
         "missing",
         "spine_runtime_missing",
-        f"Missing Spine {version} bridge at {runtime_dir(version) / LIBRARY}. "
-        "Install the matching local flet-anim-spine-runtime wheel or compile it.",
-        remedy(hint),
+        f"Missing Spine {version} bridge at {runtime_dir(version) / LIBRARY}.",
+        hint,
         family=version,
     )
 
@@ -184,6 +182,15 @@ def check_backend(kind: str, *, family: str | None = None) -> BackendCheck:
             "requires_native_host",
             f"The {kind} renderer requires native Python and cannot run in Pyodide.",
             "Use a dynamic Flet web app or export an animation on a native host first.",
+            family=family,
+        )
+    if kind in DEPENDENCIES and (host := mobile_host()):
+        return BackendCheck(
+            kind,
+            "incompatible",
+            "requires_desktop_worker",
+            f"The {kind} renderer needs a child process unavailable in Flet on {host}.",
+            "Run python -m flet_anim play MODEL --web on a computer and connect from the phone.",
             family=family,
         )
     if kind == "rive":

@@ -26,11 +26,14 @@ def check(work: Path):
             path = work / f"{lang}_{kind}.py"
             path.write_text(source, encoding="utf8")
             files[kind].append(path)
-    # Only substitute the example input path. The package ships no Live2D model.
+    # Run both PyPI examples using the bundled sample instead of external models.
+    desktop = work / "pypi_desktop.py"
     pypi = work / "pypi_selector.py"
-    (example,) = re.findall(
+    player, example = re.findall(
         r"^```python\n(.*?)^```", (ROOT / "PYPI.md").read_text("utf8"), re.M | re.S
     )
+    assert player.count('"hero.skel"') == 1
+    desktop.write_text(player.replace('"hero.skel"', 'anim.sample("spine"), seconds=0.6'), "utf8")
     assert example.count('"character.model3.json"') == 1
     pypi.write_text(example.replace('"character.model3.json"', 'anim.sample("spine")'), "utf8")
     runner = Path(shutil.copy2(ROOT / "scripts/tools/run_example.py", work))
@@ -46,15 +49,27 @@ def check(work: Path):
     web = [
         Path(shutil.copy2(ROOT / "examples" / name, work)) for name in ("web.py", "static_web.py")
     ]
-    guides = ("getting-started", "installation", "inspection", "actions", "examples", "pets", "web")
+    guides = (
+        "getting-started",
+        "installation",
+        "inspection",
+        "actions",
+        "examples",
+        "pets",
+        "web",
+        "wallpaper",
+    )
     for relative in ("reference/api.md", *(f"guide/{name}.md" for name in guides)):
         document = Path(relative).stem
         text = (ROOT / "docs" / relative).read_text(encoding="utf8")
         for idx, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)):
             path = work / f"doc_{document}_{idx}.py"
+            if document == "pets" and "anim.play_desktop(" in block:
+                block = block.replace("tap_action=1)", "tap_action=1, seconds=0.6)")
+                assert "seconds=0.6" in block
             path.write_text(block, encoding="utf8")
-            # The getting started apps need the reader's own model. Check types only.
-            (web if document in ("web", "getting-started") else snippets).append(path)
+            # These examples require a browser, a real desktop layer or external models.
+            (web if document in ("web", "getting-started", "wallpaper") else snippets).append(path)
 
     def run(program, *args):
         subprocess.run(
@@ -97,6 +112,7 @@ def check(work: Path):
             "--check-untyped-defs",
             "--follow-imports=silent",
             *paths,
+            desktop,
             pypi,
             annotations,
             companion,
@@ -108,6 +124,7 @@ def check(work: Path):
         for path in paths:
             run(python, runner, path, kind)
         if kind == "spine":
+            run(python, desktop)
             run(python, runner, pypi, "pypi")
             run(python, runner, dest / "minimal.py", "minimal")
 

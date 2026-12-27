@@ -248,6 +248,93 @@ async def test_hit_boxes_and_tap_rules(tmp_path, family):
 
 
 @pytest.mark.parametrize("family", FAMILIES)
+async def test_reusing_additive_track_does_not_change_default_blend(
+    tmp_path, family, assert_same_pose
+):
+    async with stage(tmp_path, family) as s:
+        plain = await send(s, ("animation", "lift", True))
+        additive = await send(s, ("overlay", 2, "lift", True, 0, 1, {"additive": True}))
+        assert additive.image().tobytes() != plain.image().tobytes()
+        restored = await send(
+            s, ("overlay", 2, None, True, 0, 1), ("overlay", 1, "lift", True, 0, 1)
+        )
+        assert_same_pose(plain, restored)
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+async def test_local_pose_snapshots(tmp_path, family, assert_same_pose):
+    async with stage(tmp_path, family, animation="slide") as s:
+        frame = await send(s, ("seek", 0.25))
+        if not s.info["local_pose"]:
+            with pytest.raises(ValueError, match="Spine runtime"):
+                await s.get_local_pose()
+            return
+        first = await s.get_local_pose()
+        assert isinstance(first, anim.LocalPose)
+        assert first.bones[2].name == "right"
+        assert first.bones[2].y == pytest.approx(10)
+        assert first.bones[1].x == pytest.approx(-60)
+        assert dict(first.constraints[0].values)["mix"] == 1
+        assert [row.name for row in first.slots] == ["left", "right", "box", "tip"]
+        assert first.slots[0].deform is None
+        assert first.slots[0].color == (1, 1, 1, 1)
+        assert first.slots[0].dark is None
+        assert first.slots[0].sequence == -1
+        assert_same_pose(frame, await send(s))
+        overlay = ("overlay", 2, "lift", True, 0, 0.5)
+        latest = await send(s, overlay, ("seek", 0.75), ("bone", "right", {"y": -20}, "set"))
+        second = await s.get_local_pose(deform=True)
+        assert second.bones[1].y == pytest.approx(15)
+        assert second.bones[2].y == pytest.approx(30)
+        assert second.slots[0].deform == ()
+        assert first.bones[2].y == pytest.approx(10)
+        assert (await s.get_local_pose(deform=True)) == second
+        assert_same_pose(latest, await send(s))
+        assert not (await send(s)).events
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+async def test_seek_overlays(tmp_path, family, assert_same_pose):
+    async with stage(tmp_path, family) as s:
+        await send(s, ("overlay", 1, "slide", True, 0, 1.0))
+        start = await send(s, ("overlay", 31, "lift", True, 0, 1.0))
+        if not s.info["seek_overlays"]:
+            failure = await s.frame(0, ("seek", 0.5, [(1, 0.75)]))
+            assert failure.events[0][0] == "error" and "bridge" in failure.events[0][1]
+            assert_same_pose(start, await send(s, ("seek", 0.25)))
+            return
+        early = await send(s, delta=0.25)
+        late = await send(s, delta=0.5)
+        assert early.image().tobytes() != late.image().tobytes()
+        await send(s, ("queue", "still", True, 0))
+        moved = await send(s, ("seek", 0.1, [(1, 0.25), (31, 0.75)]))
+        assert moved.state["time"] == pytest.approx(0.1)
+        assert not moved.events and moved.state["queue"]
+        assert_same_pose(early, moved)
+        # Unlisted overlays are untouched. An invalid track rejects the whole jump.
+        assert_same_pose(early, await send(s, ("seek", 0.8, [(31, 0.1)])))
+        bad = await s.frame(0, ("seek", 0.5, [(1, 0.75), (2, 0)]))
+        assert bad.events[0][0] == "error" and bad.state["time"] == pytest.approx(0.8)
+        assert_same_pose(early, bad)
+        jumped = await send(s, ("seek", 0.3, [(1, 0.75)]))
+        assert not jumped.events
+        assert_same_pose(late, jumped)
+        assert not (await send(s, delta=0.02)).events
+
+
+def test_seek_coalesces_by_track(tmp_path):
+    player = anim.Spine(rig(tmp_path, "4.2"))
+    player.seek(0.2, overlays={1: 0.8, 2: 0.4})
+    player.seek(0.3, overlays={2: 0.5})
+    player.seek(0.6)
+    assert player._take_commands() == [("seek", 0.6, [(1, 0.8), (2, 0.5)])]
+    for bad in ({0: 0}, {32: 0.5}, {True: 0.5}, {1: float("nan")}, {1: -1}, {1: 1e100}):
+        with pytest.raises(ValueError):
+            player.seek(0.3, overlays=bad)
+    assert not player._take_commands()
+
+
+@pytest.mark.parametrize("family", FAMILIES)
 async def test_track_rates_additive_and_mix_table(tmp_path, family, assert_same_pose):
     async with stage(tmp_path, family) as s:
         fast = await send(s, ("animation", "slide", True, None, 2.0), delta=0.25)

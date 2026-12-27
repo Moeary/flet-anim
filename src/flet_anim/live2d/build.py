@@ -1,17 +1,12 @@
 """Build the Live2D bridge from official sources on this machine.
 
 The Cubism Framework is downloaded from Live2D's GitHub repository. Cubism Core
-is proprietary: take it from a Cubism SDK for Native that you downloaded, or let
-this command download one from Live2D. Both need your consent to the agreements
-below, which is asked for once.
-Nothing proprietary goes into FletAnim packages.
+comes from your Cubism SDK for Native or a download from Live2D.
 """
 
 import argparse
-import hashlib
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -19,15 +14,16 @@ from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
 from ..spine.platforms import (
+    BuildTarget,
     architecture,
+    bridge_record,
     build_errors,
-    check_library,
-    deployment_target,
+    digest,
     open_archive,
     require_cmake,
 )
 from . import license
-from .runtime import ABI, CORE, LIBRARY, runtime_home
+from .runtime import ABI, CORE, core_filename, runtime_home
 
 # Cubism 5 SDK for Native R5
 FRAMEWORK = "145155d2c5bdd8d23475cef9cc3ab46d3220190c"
@@ -35,11 +31,6 @@ FRAMEWORK_SHA256 = "c502a718f08734e06305bfccfe589fa20570903cc6815874bb11fbb0e372
 FRAMEWORK_URL = f"https://codeload.github.com/Live2D/CubismNativeFramework/zip/{FRAMEWORK}"
 SDK_URL = "https://cubism.live2d.com/sdk-native/bin/CubismSdkForNative-5-r.5.zip"
 SDK_PAGE = "https://www.live2d.com/en/sdk/download/native/"
-
-
-def _digest(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def fetch(url: str, target: Path, offline: bool, expected: str | None = None) -> Path:
@@ -52,10 +43,10 @@ def fetch(url: str, target: Path, offline: bool, expected: str | None = None) ->
             part = Path(tmp) / "archive.zip"
             with urllib.request.urlopen(url, timeout=120) as src, part.open("wb") as dst:
                 shutil.copyfileobj(src, dst, 1024 * 1024)
-            if expected and _digest(part) != expected:
+            if expected and digest(part) != expected:
                 raise ValueError(f"Unexpected SHA256 for {url}")
             part.replace(target)
-    elif expected and _digest(target) != expected:
+    elif expected and digest(target) != expected:
         raise ValueError(f"{target} is damaged. Delete it and try again")
     return target
 
@@ -81,14 +72,14 @@ def _framework_member(parts: tuple[str, ...]) -> tuple[str, ...] | None:
     return parts[1:] if parts[1:2] == ("src",) or parts[1:] == ("LICENSE.md",) else None
 
 
-def _core_member(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+def _core_member(parts: tuple[str, ...], name: str = CORE) -> tuple[str, ...] | None:
     # The SDK also contains samples and the Core of every other platform.
     if "Core" not in parts[:2]:
         return None
     inner = parts[parts.index("Core") + 1 :]
-    if inner[:1] == ("include",) or inner in (("LICENSE.md",), ("CHANGELOG.md",)):
+    if inner[:1] == ("include",) or inner in (("LICENSE.md",), ("RedistributableFiles.txt",)):
         return inner
-    return inner if inner[-1:] == (CORE,) else None
+    return inner if inner[-1:] == (name,) else None
 
 
 def _candidates(system: str, machine: str) -> Iterator[str]:
@@ -119,44 +110,22 @@ def find_core(sdk: Path) -> Path:
 def core_binary(core: Path, system: str = sys.platform, machine: str | None = None) -> Path:
     cpu = architecture(machine)
     for folder in _candidates(system, cpu):
-        if (path := core / "dll" / folder / CORE).is_file():
+        if (path := core / "dll" / folder / core_filename(system)).is_file():
             return path
     raise ValueError(f"This SDK has no shared Cubism Core library for {system}/{cpu}")
 
 
-def compile_bridge(framework: Path, core: Path, root: Path, jobs: int) -> Path:
-    options = []
-    if not os.getenv("CMAKE_GENERATOR") and os.name == "nt" and shutil.which("mingw32-make"):
-        options = ["-G", "MinGW Makefiles"]
-    if sys.platform == "darwin":
-        options += [
-            f"-DCMAKE_OSX_ARCHITECTURES={architecture()}",
-            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment_target()}",
-        ]
-    out, stage = root / "build", root / "stage"
-    native = Path(__file__).resolve().parent / "native"
-    configure: list[str | Path] = [
-        "cmake",
-        "-S",
-        native,
-        "-B",
-        out,
-        *options,
-        "-DCMAKE_BUILD_TYPE=Release",
-    ]
-    configure += [
-        f"-DCUBISM_FRAMEWORK={framework.as_posix()}",
-        f"-DCUBISM_CORE={core.as_posix()}",
-    ]
-    subprocess.run(configure, check=True)
-    subprocess.run(
-        ["cmake", "--build", out, "--config", "Release", "--parallel", str(jobs)], check=True
+def _core_provenance(core: Path, library: Path) -> str:
+    """Record the exact SDK entry and digest. A private build need not be redistributable."""
+    relative = library.relative_to(core).as_posix()
+    inventory = core / "RedistributableFiles.txt"
+    listed = inventory.is_file() and f"- {relative}" in {
+        line.strip() for line in inventory.read_text(encoding="utf-8-sig").splitlines()
+    }
+    return (
+        f"Cubism Core {relative} SHA256 {digest(library)}\n"
+        f"Listed in RedistributableFiles.txt: {'yes' if listed else 'no'}\n"
     )
-    subprocess.run(
-        ["cmake", "--install", out, "--config", "Release", "--prefix", stage], check=True
-    )
-    check_library(stage / LIBRARY)
-    return stage / LIBRARY
 
 
 def _install(files: dict[Path, Path]) -> None:
@@ -169,8 +138,18 @@ def _install(files: dict[Path, Path]) -> None:
             copy.replace(target)
 
 
-def build(sdk: Path, cache: Path, offline: bool, jobs: int) -> Path:
-    home = runtime_home()
+def build(
+    sdk: Path,
+    cache: Path,
+    offline: bool,
+    jobs: int,
+    *,
+    target: BuildTarget | None = None,
+    home: Path | None = None,
+) -> Path:
+    target = target or BuildTarget()
+    home = home or runtime_home()
+    name = core_filename(target.system)
     if not sdk.exists():
         raise FileNotFoundError(f"There is no Cubism SDK at {sdk.absolute()}")
     require_cmake()
@@ -180,29 +159,40 @@ def build(sdk: Path, cache: Path, offline: bool, jobs: int) -> Path:
         framework = root / "framework"
         unpack(archive, framework, _framework_member)
         if sdk.is_file():
-            unpack(sdk, root / "core", _core_member)
-            source = f"{sdk.name} SHA256 {_digest(sdk)}"
+            unpack(sdk, root / "core", lambda parts: _core_member(parts, name))
+            source = f"SDK archive SHA256 {digest(sdk)}\n"
             (root / "core").mkdir(exist_ok=True)
             core = find_core(root / "core")
         else:
             core = find_core(sdk.resolve(strict=True))
-            source = f"{CORE} SHA256 {_digest(core_binary(core))}"
-        library = core_binary(core)
-        bridge = compile_bridge(framework, core, root, jobs)
+            source = ""
+        library = core_binary(core, target.system, target.machine)
+        native = Path(__file__).resolve().parent / "native"
+        bridge = target.compile(
+            native,
+            root,
+            "flet_cubism",
+            jobs,
+            f"-DCUBISM_FRAMEWORK={framework.as_posix()}",
+            f"-DCUBISM_CORE={core.as_posix()}",
+        )
+        notices = {"LICENSE.cubism-framework.md": framework / "LICENSE.md"}
+        if (core / "LICENSE.md").is_file():
+            notices["LICENSE.cubism-core.md"] = core / "LICENSE.md"
+        record = bridge_record(native, bridge, notices)
         origin = root / "source.txt"
         origin.write_text(
             f"https://github.com/Live2D/CubismNativeFramework/commit/{FRAMEWORK}\n"
-            f"SHA256 {FRAMEWORK_SHA256}\nCubism Core from {source}\n",
+            f"SHA256 {FRAMEWORK_SHA256}\n{source}{_core_provenance(core, library)}"
+            f"{record}",
             encoding="utf-8",
         )
         files = {
-            home / "LICENSE.cubism-framework.md": framework / "LICENSE.md",
+            **{home / name: path for name, path in notices.items()},
             home / "source.txt": origin,
-            home / CORE: library,
-            home / f"abi{ABI}" / LIBRARY: bridge,
+            home / library.name: library,
+            home / f"abi{ABI}" / bridge.name: bridge,
         }
-        if (core / "LICENSE.md").is_file():
-            files[home / "LICENSE.cubism-core.md"] = core / "LICENSE.md"
         _install(files)
     return home
 
@@ -212,7 +202,7 @@ def main(argv=None):
         prog="flet_anim build-live2d",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Agreements:\n  " + "\n  ".join(license.AGREEMENTS.values()),
+        epilog=license.notice(),
     )
     parser.add_argument(
         "--sdk",
@@ -224,7 +214,7 @@ def main(argv=None):
     parser.add_argument(
         "--accept-license",
         action="store_true",
-        help="Accept the agreements below without a prompt. Only for your own use of them",
+        help=argparse.SUPPRESS,  # Older scripts supplied this flag. No record is needed.
     )
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
     parser.add_argument("--cache", type=Path, default=runtime_home() / "cache")
@@ -232,15 +222,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    # Live2D treats downloading, installing and using its software as acceptance,
-    # so this comes before all of them.
-    if args.accept_license:
-        license.accept()
-    elif not license.accepted():
-        if not sys.stdin.isatty():
-            parser.error("Accept the Live2D agreements in a terminal first, or --accept-license")
-        if not license.ask():
-            raise SystemExit("Live2D was not installed. The agreements were not accepted.")
+    print(license.notice(), file=sys.stderr, flush=True)
     sdk = args.sdk
     if sdk is None:
         try:

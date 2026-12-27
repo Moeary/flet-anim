@@ -62,6 +62,16 @@ def _failure_hint(kind, error, family):
         )
     ):
         return "Check available space and access to the reported path. Render probes need a writable temporary directory (TMPDIR, TEMP or TMP)."
+    if (
+        sys.platform == "linux"
+        and kind in {"spine", "live2d"}
+        and "renderer stopped" in lower
+        and any(signal in lower for signal in ("sigabrt", "sigill", "sigsegv"))
+    ):
+        return (
+            "The native renderer crashed. Check the graphics driver and virtual CPU. "
+            "With Mesa, retry with LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe."
+        )
     if sys.platform == "linux" and "egl" in lower:
         return "Install libEGL and a desktop OpenGL driver. With Mesa, try EGL_PLATFORM=surfaceless or Xvfb with GLX."
     if any(s in lower for s in ("display", "glfw", "glx", "cgl", "pixel format")):
@@ -69,11 +79,14 @@ def _failure_hint(kind, error, family):
             return "Check DISPLAY or WAYLAND_DISPLAY. For headless tests use Xvfb with Mesa GLX."
         return "Check the desktop session, graphics driver and supported OpenGL profile."
     if kind == "live2d":
-        from .live2d.runtime import HINT
+        from .live2d.runtime import repair_hint
 
-        return HINT
+        return repair_hint()
     if kind == "spine":
-        return f"python -m flet_anim build-spine {family}"
+        from ._python import remedy
+        from .spine.runtime import repair_hint as spine_hint
+
+        return remedy(spine_hint(family))
     if kind in {"lottie", "dotlottie", "tgs"}:
         return "Check the rlottie-python installation and native library support for this platform."
     if kind == "rive":

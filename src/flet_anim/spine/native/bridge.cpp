@@ -178,6 +178,22 @@ enum Field {
     MixShearY, Position, Spacing, Inertia, Strength, Damping, MassInverse, Wind, Gravity,
     Time, FieldCount
 };
+// Optional ABI 2 query. The buffers belong to Player and are copied by Python
+// before the next command. There is no allocation or copy in the drawing loop.
+struct LocalBone { const char *name; float values[7]; };
+struct LocalSlot {
+    const char *name, *attachment;
+    const float *deform;
+    int size, sequence, dark;
+    float color[7];
+};
+struct LocalConstraint { const char *name; int kind, mask; float values[FieldCount]; };
+struct LocalPose {
+    const LocalBone *bones;
+    const LocalSlot *slots;
+    const LocalConstraint *constraints;
+    int boneCount, slotCount, constraintCount;
+};
 enum Kind { Ik, Transform, Path, PhysicsKind, SliderKind };
 struct Handle { int kind; void *object; const char *name, *target; };
 
@@ -318,6 +334,9 @@ struct Player {
     std::vector<EventInfo> eventInfo;
     std::vector<ConstraintInfo> constraintInfo;
     std::vector<Shape> shapes;
+    std::vector<LocalBone> localBones;
+    std::vector<LocalSlot> localSlots;
+    std::vector<LocalConstraint> localConstraints;
     std::vector<float> points;
 
     void load(const char *source, int length, bool binary, const char *atlasText, int bytes) {
@@ -395,8 +414,14 @@ struct Player {
     }
     TrackEntry *start(int index, const char *name, bool loop) {
         auto *entry = ptr(state->setAnimation(index, arg(animation(name)), loop));
+        // Recycled entries can keep an overlay's blend (3.8) or direction (4.0).
+#if FAMILY >= 43
+        entry->setAdditive(false);
+#else
+        entry->setMixBlend(MixBlend_Replace);
+#endif
 #if FAMILY >= 40
-        entry->setReverse(false);  // Spine 4.0 recycles entries without resetting it.
+        entry->setReverse(false);
 #endif
         return entry;
     }
@@ -706,6 +731,54 @@ API int fs_inspect_setup(Player *p, SetupInfo *out) {
     });
 }
 
+// Unprojected inputs to the skeleton. pose() restores temporary bone and
+// constraint controls after updating the world matrices. Read those inputs
+// without replaying a frame, advancing physics or triggering any events.
+API int fs_local_pose(Player *p, LocalPose *out) {
+    return attempt(p, [&] {
+        auto &bones = p->skeleton->getBones();
+        auto &order = p->order();
+        p->localBones.clear();
+        p->localSlots.clear();
+        p->localConstraints.clear();
+        for (size_t i = 0; i < bones.size(); ++i) {
+            LocalBone row{text(bones[i]->getData().getName()), {}};
+            values(local(*bones[i]), row.values, false);
+            p->localBones.push_back(row);
+        }
+        for (size_t i = 0; i < order.size(); ++i) {
+            Slot &slot = *order[i];
+            auto &s = local(slot);
+            auto *a = s.getAttachment();
+            auto &color = s.getColor();
+            auto &deform = s.getDeform();
+            LocalSlot row{text(slot.getData().getName()), a ? text(a->getName()) : nullptr,
+                          deform.size() ? deform.buffer() : nullptr, static_cast<int>(deform.size()),
+                          -1, 0, {color.r, color.g, color.b, color.a}};
+#if FAMILY >= 41
+            row.sequence = s.getSequenceIndex();
+#endif
+            if (s.hasDarkColor()) {
+                auto &d = s.getDarkColor();
+                row.dark = 1;
+                row.color[4] = d.r;
+                row.color[5] = d.g;
+                row.color[6] = d.b;
+            }
+            p->localSlots.push_back(row);
+        }
+        for (auto &c : p->constraints) {
+            LocalConstraint row{c.name, c.kind, 0, {}};
+            for (int field = 0; field < FieldCount; ++field)
+                if (access(c, field, row.values[field], false)) row.mask |= (1 << field);
+            p->localConstraints.push_back(row);
+        }
+        *out = {p->localBones.data(), p->localSlots.data(), p->localConstraints.data(),
+                static_cast<int>(p->localBones.size()), static_cast<int>(p->localSlots.size()),
+                static_cast<int>(p->localConstraints.size())};
+    });
+}
+
 API int fs_inspect_pose(Player *p, PoseInfo *out) {
     return attempt(p, [&] {
         auto &bones = p->skeleton->getBones();
@@ -823,12 +896,28 @@ API int fs_clear_overlay(Player *p, int track, float mix) {
         p->pose(0);
     });
 }
-API int fs_seek(Player *p, float seconds) {
+// Optional ABI 2 extension. Validate the complete request before moving any track.
+API int fs_seek_tracks(Player *p, float seconds, const int *tracks, const float *times, int count) {
     return attempt(p, [&] {
         auto *entry = p->track(0);
         if (!entry) throw std::runtime_error("No animation selected");
+        if (!std::isfinite(seconds) || seconds < 0 || count < 0 || count > 31 ||
+            (count && (!tracks || !times)))
+            throw std::runtime_error("Invalid Spine seek arguments");
+        for (int i = 0; i < count; ++i) {
+            if (tracks[i] < 1 || tracks[i] > 31 || !p->track(tracks[i]) ||
+                !std::isfinite(times[i]) || times[i] < 0)
+                throw std::runtime_error("Invalid overlay track or time");
+        }
         p->setupPose();
         entry->setTrackTime(seconds);
+        if (count) entry->resetRotationDirections();
+        for (int i = 0; i < count; ++i) {
+            auto *overlay = p->track(tracks[i]);
+            // Blended rotations remember prior turns. Scrubbing is absolute.
+            overlay->resetRotationDirections();
+            overlay->setTrackTime(times[i]);
+        }
         // Scrubbing jumps over a range. Only playback reports keyed events.
         struct Quiet {
             bool &flag;
@@ -837,6 +926,10 @@ API int fs_seek(Player *p, float seconds) {
         } quiet(p->listener.muted);
         p->pose(0, true);
     });
+}
+
+API int fs_seek(Player *p, float seconds) {
+    return fs_seek_tracks(p, seconds, nullptr, nullptr, 0);
 }
 
 // Control API. Every edit is sticky: the bridge applies it after the animation

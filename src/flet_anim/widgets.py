@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import math
+import time
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any, Literal
@@ -70,6 +71,7 @@ class _Picker(Standalone, ft.Dropdown):
             raise ValueError("language must be en or zh")
         self._zh = language == "zh"
         self._items: dict[str, Motion | None] = {}
+        self._rows: list[tuple[str, str, Motion | None]] = []
         self._after = on_select
         self._binding = _Binding(
             self.refresh, EventName.READY, EventName.ANIMATION_CHANGE, EventName.MOTION_START
@@ -105,12 +107,13 @@ class _Picker(Standalone, ft.Dropdown):
     def _replace(
         self, choices: list[tuple[str, str, Motion | None]], selected: Motion | None
     ) -> None:
-        items = {key: value for key, _, value in choices}
-        if list(items.items()) != list(self._items.items()):
+        # Two Live2D models may share all group indices but use different labels.
+        if choices != self._rows:
             self.options = [ft.DropdownOption(key=k, text=label) for k, label, _ in choices]
-            self._items = items
-        self.disabled = not any(item is not None for item in items.values())
-        self.value = next((k for k, v in items.items() if v == selected), None)
+            self._rows = choices
+            self._items = {key: value for key, _, value in choices}
+        self.disabled = not any(item is not None for item in self._items.values())
+        self.value = next((k for k, v in self._items.items() if v == selected), None)
         if self._binding.attached:
             self.update()
 
@@ -260,17 +263,25 @@ class SkinSelector(_Picker):
 
 
 class ParameterEditor(Standalone, ft.Container):
-    """A Live2D parameter picker with a range-aware slider and per-ID release."""
+    """Search and edit Live2D parameters. Call refresh_pose() to follow the model."""
 
     def __init__(self, player: Live2D | None = None, *, language: Language = "en", **layout: Any):
         if language not in ("en", "zh"):
             raise ValueError("language must be en or zh")
         self._binding = _Binding(self.refresh, EventName.READY)
+        self._zh = language == "zh"
         self._limits: dict[str, tuple[float, float, float]] = {}
         self._overrides: dict[str, float] = {}
+        self._pose: dict[str, float] = {}
+        self._sampled: tuple[int, int] | None = None
+        self._editing: str | None = None
+        self._original = ""
         self._names = ft.Dropdown(
             expand=True,
             dense=True,
+            editable=True,
+            enable_filter=True,
+            menu_height=320,
             on_select=self._choose,
             hint_text="参数" if language == "zh" else "Parameter",
             content_padding=ft.Padding.symmetric(horizontal=10, vertical=9),
@@ -280,6 +291,20 @@ class ParameterEditor(Standalone, ft.Container):
             on_click=self._release,
             tooltip="释放此参数" if language == "zh" else "Release this parameter",
         )
+        self._reset_all = ft.IconButton(
+            icon=ft.Icons.LOCK_RESET_ROUNDED,
+            on_click=lambda _: self.release_all(),
+            tooltip="释放全部固定参数" if self._zh else "Release all held parameters",
+        )
+        self._number = ft.TextField(
+            width=96,
+            dense=True,
+            label="数值" if self._zh else "Value",
+            on_focus=self._focus,
+            on_submit=self._commit,
+            on_blur=self._commit,
+            content_padding=ft.Padding.symmetric(horizontal=9, vertical=9),
+        )
         self._slider = ft.Slider(
             min=0,
             max=1,
@@ -288,14 +313,19 @@ class ParameterEditor(Standalone, ft.Container):
             divisions=200,
             on_change=self._move,
             height=24,
+            expand=True,
             padding=ft.Padding.symmetric(horizontal=10),
         )
         self._readout = ft.Text(
-            size=12, selectable=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS
+            size=12, selectable=True, expand=True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS
         )
         super().__init__(
             content=ft.Column(
-                [ft.Row([self._names, self._reset], spacing=4), self._slider, self._readout],
+                [
+                    ft.Row([self._names]),
+                    ft.Row([self._slider, self._number], spacing=4),
+                    ft.Row([self._readout, self._reset, self._reset_all], spacing=0),
+                ],
                 tight=True,
                 spacing=8,
             ),
@@ -308,6 +338,9 @@ class ParameterEditor(Standalone, ft.Container):
             raise TypeError("ParameterEditor requires Live2D")
         if player is not self._binding.player:
             self._overrides.clear()
+            self._pose.clear()
+            self._sampled = None
+            self._editing = None
             self._names.value = None
         self._binding.connect(player)
         self.refresh()
@@ -326,8 +359,13 @@ class ParameterEditor(Standalone, ft.Container):
 
     @property
     def value(self) -> float | None:
-        """Slider value. For an unheld parameter this is the declared default."""
+        """Held value, latest sampled value or declared default, in that order."""
         return self._slider.value if self.selected is not None else None
+
+    @property
+    def held(self) -> dict[str, float]:
+        """A copy of the explicit parameter values shown by this editor."""
+        return dict(self._overrides)
 
     @property
     def parameters(self) -> tuple[str, ...]:
@@ -340,11 +378,21 @@ class ParameterEditor(Standalone, ft.Container):
         self._limits = {
             name: (row[0], row[1], row[2]) for name, row in info.get("parameters", {}).items()
         }
+        self._pose.clear()
+        self._sampled = None
+        self._editing = None
         if actor is not None:
-            self._overrides = dict(actor._state.get("parameter_overrides", {}))
-        labels = {p["id"]: p["name"] for p in (info.get("structure") or {}).get("parameters", ())}
+            self._read_holds(actor)
+        labels = {
+            p["id"]: p.get("name") or p["id"]
+            for p in (info.get("structure") or {}).get("parameters", ())
+        }
         self._names.options = [
-            ft.DropdownOption(key=name, text=labels.get(name, name)) for name in self._limits
+            ft.DropdownOption(
+                key=name,
+                text=f"{labels[name]} · {name}" if labels.get(name, name) != name else name,
+            )
+            for name in self._limits
         ]
         self.disabled = not self._limits
         if self.selected not in self._limits:
@@ -354,17 +402,49 @@ class ParameterEditor(Standalone, ft.Container):
             )
         self._sync()
 
+    def _read_holds(self, actor: AnimationView) -> None:
+        self._overrides = {
+            c[1]: c[2] for c in actor._changes() if c[0] == "parameter" and c[1] in self._limits
+        }
+
+    async def refresh_pose(self) -> None:
+        """Sample unheld values at most once per rendered frame, without overwriting typed text."""
+        actor = self._binding.player
+        if not isinstance(actor, Live2D) or not actor.frames_rendered:
+            return
+        stamp = (actor._generation, actor.frames_rendered)
+        if stamp == self._sampled:
+            return
+        try:
+            pose = await actor.get_parameters()
+        except (RuntimeError, ValueError):
+            return  # The renderer may already be unmounting.
+        if actor is not self._binding.player or actor._generation != stamp[0]:
+            return
+        self._sampled = stamp
+        self._pose = pose
+        self._read_holds(actor)
+        self._sync()
+
     def _sync(self) -> None:
         name = self.selected
+        self._reset.disabled = name not in self._overrides
+        self._reset_all.disabled = not self._overrides
+        self._number.disabled = name not in self._limits
         if name is not None and name in self._limits:
             lo, hi, default = self._limits[name]
             self._slider.min = lo
             self._slider.max = max(hi, lo + 0.0001)
             self._slider.disabled = lo >= hi
-            value = self._overrides.get(name, default)
+            self._number.disabled = self._slider.disabled
+            value = self._overrides.get(name, self._pose.get(name, default))
             self._slider.value = min(hi, max(lo, value))
-            self._readout.value = f"{name}   {value:.3g}   [{lo:g}, {hi:g}]"
+            if self._editing != name:
+                self._number.value = f"{self._slider.value:.7g}"
+            held = ("固定" if self._zh else "Held") if name in self._overrides else ""
+            self._readout.value = f"{name}\n[{lo:g}, {hi:g}]   {held}".rstrip()
         else:
+            self._number.value = ""
             self._readout.value = ""
         if self._binding.attached:
             self.update()
@@ -372,6 +452,7 @@ class ParameterEditor(Standalone, ft.Container):
     def select(self, name: str) -> None:
         if name not in self._limits:
             raise KeyError(name)
+        self._editing = None
         self._names.value = name
         self._sync()
 
@@ -383,16 +464,51 @@ class ParameterEditor(Standalone, ft.Container):
         lo, hi, _ = self._limits[name]
         if value is None:
             self._overrides.pop(name, None)
+            self._pose.pop(name, None)
         else:
             if type(value) not in (int, float) or not math.isfinite(value):
                 raise ValueError("Expected a finite parameter value")
             value = min(hi, max(lo, float(value)))
             self._overrides[name] = value
+        self._editing = None
         actor.set_parameter(name, value)
         self._sync()
 
+    def release_all(self) -> None:
+        """Release explicit slider values, leaving lip sync and additive offsets alone."""
+        actor = self._binding.player
+        if isinstance(actor, Live2D):
+            # An external gesture can add a hold between two pose samples.
+            self._read_holds(actor)
+            actor.set_parameters(dict.fromkeys(self._overrides))
+        for name in self._overrides:
+            self._pose.pop(name, None)
+        self._overrides.clear()
+        self._editing = None
+        self._sync()
+
+    def _focus(self, _: Any) -> None:
+        self._editing = self.selected
+        self._original = self._number.value or ""
+
+    def _commit(self, event: Any) -> None:
+        name, self._editing = self._editing, None
+        if not name or name != self.selected or name not in self._limits:
+            return
+        try:
+            value = float(event.control.value)
+        except (TypeError, ValueError):
+            self._sync()
+            return
+        lo, hi, _ = self._limits[name]
+        if not lo <= value <= hi or event.control.value == self._original:
+            self._sync()
+            return
+        self.set_value(value)
+
     def _choose(self, event: Any) -> None:
-        self.select(event.control.value)
+        if event.control.value in self._limits:
+            self.select(event.control.value)
 
     def _move(self, event: Any) -> None:
         self.set_value(event.control.value)
@@ -402,20 +518,28 @@ class ParameterEditor(Standalone, ft.Container):
 
 
 class AnimationTimeline(Standalone, ft.Container):
-    """Seek a bounded animation, preserving play/pause and ignoring stale drags."""
+    """Scrub a bounded animation, preserving play/pause and ignoring stale drags.
+
+    Set live_scrub=False to seek only on release for expensive models.
+    """
 
     def __init__(
         self,
         player: AnimationView | None = None,
         *,
         auto_refresh: bool = True,
+        live_scrub: bool = True,
         color: str | None = None,
         **layout: Any,
     ):
         self._binding = _Binding(self.refresh, EventName.READY)
         self._auto = auto_refresh
+        self._live_scrub = live_scrub
+        self._resume_drag = False
+        self._next_sample = 0.0
         self._watcher: Future[Any] | None = None
         self._drag: tuple[int, int, Any] | None = None
+        self._requested: tuple[Any, int, float] | None = None
         self._last: tuple[float, float] | None = None
         self._slider = ft.Slider(
             min=0,
@@ -427,6 +551,7 @@ class AnimationTimeline(Standalone, ft.Container):
             height=20,
             padding=ft.Padding.symmetric(horizontal=10),
             on_change_start=self._begin,
+            on_change=self._scrub if live_scrub else None,
             on_change_end=self._end,
         )
         self._position = ft.Text("", size=12, font_family="Consolas")
@@ -441,9 +566,21 @@ class AnimationTimeline(Standalone, ft.Container):
     def progress(self) -> float | None:
         return self._slider.value if self.visible else None
 
+    @property
+    def cursor_time(self) -> float:
+        """Include the last requested seek while the renderer is drawing that frame."""
+        actor = self.player
+        if actor is None:
+            return 0.0
+        if self._requested and self._requested[:2] == (self._identity(), actor.frames_rendered):
+            return self._requested[2]
+        return actor.current_time
+
     def bind(self, player: AnimationView | None) -> None:
+        self._release_drag()
         self._binding.connect(player)
         self._last = self._drag = None
+        self._requested = None
         self.refresh()
 
     def refresh(self) -> None:
@@ -452,7 +589,7 @@ class AnimationTimeline(Standalone, ft.Container):
         if self._drag is not None:
             return
         duration = player.duration if isinstance(player, _SEEKABLE) else None
-        current = player.current_time if player and duration else 0.0
+        current = self.cursor_time if duration else 0.0
         state = (current, duration or 0.0)
         if self._last == state:
             return
@@ -474,8 +611,35 @@ class AnimationTimeline(Standalone, ft.Container):
         end = actor.duration
         if actor.loop:
             end = max(0, end - min(end / 2, 1e-6))
-        actor.seek(min(end, progress * actor.duration))
+        target = progress * actor.duration
+        self._requested = (self._identity(), actor.frames_rendered, target)
+        actor.seek(min(end, target))
         self._last = None
+
+    def step(self, direction: int, *, fps: float | None = None) -> float:
+        """Pause and seek to the previous (-1) or next (+1) frame boundary.
+
+        Use the authored Cubism rate when present. Other timelines default to
+        30 FPS. Repeated steps accumulate even before a new frame is displayed.
+        """
+        actor = self.player
+        if not isinstance(actor, _SEEKABLE) or not actor.duration:
+            raise RuntimeError("The current animation has no seekable timeline")
+        if type(direction) is not int or direction not in (-1, 1):
+            raise ValueError("Direction must be -1 or 1")
+        if fps is None:
+            fps = (actor.motion_fps if isinstance(actor, Live2D) else None) or 30.0
+        if type(fps) not in (int, float) or not 0 < fps <= 1000:
+            raise ValueError("Frame rate must be positive and at most 1000")
+        frame = self.cursor_time * fps
+        index = math.floor(frame + 1e-7) + 1 if direction > 0 else math.ceil(frame - 1e-7) - 1
+        target = min(actor.duration, max(0.0, index / fps))
+        # A late mouse-up must not overwrite this step or resume playback.
+        self._drag = None
+        self._resume_drag = False
+        actor.pause()
+        self.seek(target / actor.duration)
+        return target
 
     def _identity(self) -> tuple[int, int, Any] | None:
         player = self.player
@@ -485,15 +649,48 @@ class AnimationTimeline(Standalone, ft.Container):
         return id(player), player._generation, state.get("animation", state.get("motion"))
 
     def _begin(self, event: Any) -> None:
+        self._release_drag()
+        self._requested = None
         self._drag = self._identity()
+        self._next_sample = 0.0
+        actor = self.player
+        if self._live_scrub and actor and actor.duration and not actor.paused:
+            actor.pause()
+            self._resume_drag = True
+
+    def _scrub(self, event: Any) -> None:
+        actor = self.player
+        if not actor or not actor.duration or self._drag != self._identity():
+            return
+        now = time.monotonic()
+        if now < self._next_sample:
+            return
+        # One seek can simulate several seconds of physics. Keep the renderer
+        # responsive even when a trackpad sends hundreds of events per second.
+        self._next_sample = now + 1 / 20
+        value = event.control.value
+        self.seek(value)
+        self._position.value = f"{value * actor.duration:.2f} / {actor.duration:.2f} s"
+        if self._binding.attached:
+            self._position.update()
+
+    def _release_drag(self) -> None:
+        actor = self.player
+        resume = self._resume_drag and self._drag == self._identity()
+        self._drag = None
+        self._resume_drag = False
+        if resume and actor and actor.paused:
+            actor.resume()
 
     def _end(self, event: Any) -> None:
-        start, self._drag = self._drag, None
-        if start is not None and start == self._identity() and self.player and self.player.duration:
-            self.seek(event.control.value)
-        else:
-            self._last = None
-            self.refresh()
+        try:
+            if self._drag == self._identity() and self.player and self.player.duration:
+                self.seek(event.control.value)
+                return
+        finally:
+            self._release_drag()
+        self._last = None
+        self.refresh()
 
     def did_mount(self) -> None:
         super().did_mount()
@@ -510,7 +707,7 @@ class AnimationTimeline(Standalone, ft.Container):
 
     def will_unmount(self) -> None:
         self._binding.unmount()
-        self._drag = None
+        self._release_drag()
         if self._watcher is not None:
             self._watcher.cancel()
             self._watcher = None

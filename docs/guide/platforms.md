@@ -1,24 +1,28 @@
 # 桌面安装和排错
 
-FletAnim 0.8 使用 Python 3.11 至 3.14 和完整 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
+FletAnim 0.9 使用 Python 3.11 至 3.14 和 Flet 1.1.4 桌面客户端。默认 Pixi 环境是 Python 3.13。所有示例使用本地路径。请从有桌面登录的终端启动，安装及首次构建需要网络。挂载控件时不会自动下载 SDK 或用户模型。
 
 [桌宠窗口模式与限制](pets.md)包含 Windows 原生窗口、X11 轮廓和 Flet 备用窗口的说明。
+
+[桌面壁纸模式](wallpaper.md)使用 macOS AppKit、Windows Explorer、X11 或 Wayland layer-shell。Android 可安装[原生动态壁纸](../../android/wallpaper/README.md)离线运行模型，也可以通过[触控预览](web.md#手机触控预览)控制电脑上的模型。下表中的原生 wheel 安装在电脑端。
 
 ## 支持范围
 
 | 平台 | 已配置的安装路径 | 需要注意 |
 | --- | --- | --- |
-| Windows x64 | Pixi、通用 wheel、独立运行时、本地离线开发包 | 显卡驱动要能创建 OpenGL 上下文。远程会话的能力可能与本机显示器不同 |
-| Apple Silicon，macOS 26+ | Pixi、Mac 验证脚本、单独构建 arm64 运行时 | 使用原生 arm64 终端 |
-| Intel Mac，macOS 14+ | 可尝试本地构建 | 仅有环境锁和构建配置，未做实机承诺 |
-| Linux x86_64 | Pixi 或 pip、Mesa、X11 或 Wayland | 锁文件以 glibc 2.28 为下限，桌面客户端与本地编译产物另有系统依赖 |
-| Linux aarch64 | Pixi 和源码构建 | 锁文件以 glibc 2.31 为下限，尚未在 ARM Linux 上运行 |
+| Windows x64 | `win_amd64` 桌面 wheel、Pixi、离线开发包 | 使用 64 位 x86 Python。显卡驱动要能创建 OpenGL 上下文 |
+| Apple Silicon，macOS 26+ | `macosx_26_0_arm64` 桌面 wheel、Pixi | 推荐原生 arm64 终端 |
+| Intel Mac | macOS 26+ 用 `macosx_26_0_x86_64`，14+ 可用源码环境 | 已交叉编译，未在 Intel 实机上验收 |
+| Linux x86_64 | `manylinux_2_28_x86_64` 桌面 wheel、Pixi | 可用 X11、Wayland 或无窗口 EGL |
+| Linux ARM64 | `manylinux_2_28_aarch64` 桌面 wheel、Pixi | Cubism Core 属于上游实验性构建。Pixi 环境要求 glibc 2.31+ |
 
-上表列出安装路径。测试结果见[验证记录](../project/verification.md)和 [0.3 历史 CI](https://github.com/Moeary/flet-anim/actions/runs/48991460252)。[网页运行方式和浏览器实测](web.md)单独记录。没有覆盖手机真机、所有显卡驱动或所有 Wayland 合成器。Linux 平台 wheel 用本机编译器构建，不具有 manylinux 可移植性保证。
+[安装说明](installation.md#安装桌面-wheel)列出了按包名安装和选择本地目录的命令。Linux 跨平台包以 glibc 2.28 为原生库下限，逐个通过 auditwheel 校验。用本机编译器构建的 `linux_*` 包只供兼容环境本地使用。桌面窗口还需满足下方 Flet 要求。
+
+测试范围见[验证记录](../project/verification.md)和[网页验证](web.md)。没有覆盖手机真机、所有显卡驱动或所有 Wayland 合成器。
 
 ## macOS
 
-从 0.8 源码目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
+从 0.9 源码目录运行。准备 [Pixi](https://pixi.prefix.dev/) 0.86.0 或更新版本和 Xcode Command Line Tools。0.84.0 不能解析这里使用的 `subdir`。Pixi 会在 Mac 默认环境中安装 CMake 3.31.10。在 Finder 中启动 Terminal，Apple Silicon 上确认 `uname -m` 为 `arm64`。
 
 ```bash
 bash scripts/tools/verify_mac.sh
@@ -39,11 +43,11 @@ pixi run --locked demo
 
 需要复核各平台独立安装或发布前验收时，可在 [Desktop 工作流](https://github.com/Moeary/flet-anim/actions/workflows/desktop.yml) 选择 **Run workflow**。手动运行会额外检查 Mac 的 Pixi 源码环境，并在三端执行独立安装和示例测试。两种模式均不发布包。
 
-Cubism Core 须由使用者本人接受许可后才能下载，所以 CI 默认跳过 Live2D 的原生检查。仓库所有者阅读并接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)后，可把仓库变量 `CUBISM_LICENSE_ACCEPTED` 设为 `true`，三个系统就会下载官方 SDK、编译桥接库并要求 Live2D 检查通过。专有软件协议第 3.1 条禁止把 Core 装到第三方的计算机上，没有说明 GitHub 托管的运行器是否算在内，开启前请先向 Live2D 确认，或改用自己的运行器。
+CI 默认跳过 Live2D 原生构建。确认 [Live2D 许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html) 允许在目标构建机上使用 SDK 后，可设置仓库变量 `CUBISM_LICENSE_ACCEPTED=true` 启用相应验证。此开关只控制 CI 是否获取 SDK，播放器无需此变量。配置指定 SDK 存档后，受信任的构建会先校验 SHA-256。拉取请求无法读取存档地址，此时会跳过需要该 SDK 的原生测试。平台 wheel 可以在同一台构建机上生成，参见[开发说明](../project/development.md#构建桌面-wheel)。
 
 ## Windows
 
-使用 x64 C++17 编译器、CMake 3.20+ 和 Pixi。安装独立的 Windows Spine 运行时 wheel 后，使用方不需要再编译。开发时在 PowerShell 运行以下命令。
+桌面 wheel 已包含 x64 DLL，无需安装 Visual Studio、MinGW 或 SDK。建议使用最新的 Windows 10 或 Windows 11。Flet 1.1.4 桌面客户端中的时区插件依赖系统 [ICU 组件](https://learn.microsoft.com/en-us/windows/win32/intl/international-components-for-unicode--icu-)。若模型诊断正常，窗口却提示缺少 `icu.dll`，请检查 Windows 系统版本和组件完整性。以下是从源码开发的命令，需要 x64 C++17 编译器、CMake 3.20+ 和 Pixi。在 PowerShell 中运行。
 
 ```powershell
 pixi install --locked --all
@@ -57,7 +61,21 @@ pixi run --locked demo
 
 ## Linux
 
-Ubuntu 24.04 图形环境可用下列命令安装依赖，其他发行版请按库名匹配。桌面打包还需 [Flet Linux 工具链](https://flet.dev/docs/publish/linux/)。
+桌面 wheel 已提供模型库。打开窗口还需要 [Flet 桌面客户端](https://flet.dev/docs/getting-started/installation/)，建议 x86_64 使用 glibc 2.31+，ARM64 使用 glibc 2.35+。Linux 默认的 light 客户端能播放 Spine 和 Live2D。最小化 Debian 12 环境可按需安装以下系统库。已有图形桌面的用户可先试运行。
+
+```bash
+sudo apt-get install libgtk-3-0 libsecret-1-0 libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libglu1-mesa libgstreamer-plugins-base1.0-0 libunwind8 libasound2
+```
+
+遇到 `libGLESv2.so.2` 缺失时检查 `libgles2`。若虚拟机的 Mesa llvmpipe 在 LLVM 编译着色器时退出，先检查虚拟 CPU 型号，再用 `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe python -m flet_anim doctor --strict` 排查。请只对这条诊断命令设置环境变量。
+
+在本仓库或其他设置了 `desktop_flavor = "full"` 的项目里，Flet 会优先选用完整客户端。如果只播放 Spine 或 Live2D，遇到 `libmpv.so.2` 缺失，可临时切换到轻量客户端，不必修改项目配置。
+
+```bash
+FLET_DESKTOP_FLAVOR=light python -m flet_anim play --sample spine
+```
+
+以下是从源码开发的步骤。Ubuntu 24.04 图形环境可用下列命令安装依赖，其他发行版请按库名匹配。桌面打包还需 [Flet Linux 工具链](https://flet.dev/docs/publish/linux/)。
 
 ```bash
 sudo apt-get update
@@ -104,7 +122,7 @@ pixi run --locked wayland-test
 桥接库由官方 [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework) 和本库的 C 接口编译而成，不链接 Cubism Core 或系统 OpenGL。两者的函数都在运行时解析，所以同一份源码用于三个系统，Core 也可以单独更换。编译步骤见[安装说明](installation.md#编译-live2d-桥接库)。
 
 - 需要 OpenGL 2.1 以上的兼容上下文，软件渲染器也可以。Linux 无桌面时使用 EGL。
-- Linux 的 x86_64 使用 SDK 的正式 Core，arm64 使用 SDK 中标为 experimental 的 Core，后者没有实机验证。
+- Linux 的 x86_64 使用 SDK 的正式 Core。ARM64 使用 SDK 中标为 experimental 的 Core，已在 Debian 12 ARM64 虚拟机中验证模型渲染和窗口播放。
 - 支持 `.moc3` 的 3.0 至 5.3 格式，包括 Cubism 5.3 的混合模式。混合模式的着色器较多，只在模型用到时编译，首次加载会慢一些。具体上限取决于所用 Core 的版本，`info["moc"]` 给出模型的格式版本。
 - `doctor` 报告 `live2d_runtime_missing` 时，`message` 会指出缺少桥接库还是 Core。`live2d_binary_invalid` 表示桥接库与当前系统或 CPU 不符，请重新编译。
 

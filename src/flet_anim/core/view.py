@@ -21,6 +21,7 @@ from typing import Any, Generic, Literal, Protocol, TypeAlias, TypeVar
 import flet as ft
 from PIL import Image
 
+from .._python import mobile_host
 from ._paths import local_path
 from ._standalone import Standalone, fresh_key
 from ._threads import in_thread
@@ -322,6 +323,11 @@ class AnimationView(Standalone, ft.Container):
         return self._error
 
     @property
+    def render_size(self) -> tuple[int, int]:
+        """Actual frame width and height in pixels, including the pixel ratio."""
+        return self._size
+
+    @property
     def frames_rendered(self) -> int:
         """Count of frames acknowledged by the Flet client on this mount."""
         return self._count
@@ -386,6 +392,25 @@ class AnimationView(Standalone, ft.Container):
         """Return the current pose as a straight-alpha Pillow image."""
         return self.snapshot()
 
+    async def save_frame(
+        self,
+        path: str | Path,
+        *,
+        snapshot: Image.Image | None = None,
+        trim: bool = False,
+        overwrite: bool = False,
+    ) -> Path:
+        """Save the displayed frame as PNG without rerendering or changing playback.
+
+        Pass a previously captured snapshot to keep the exact frame from before
+        a file picker opened. With trim, discard only fully transparent margins.
+        Empty trimmed frames are rejected. The player's own source files are protected.
+        """
+        from ..export import save_frame
+
+        frame = self.snapshot() if snapshot is None else snapshot
+        return await save_frame(self, path, frame, trim=trim, overwrite=overwrite)
+
     async def flush(self, *, timeout: float = 30) -> Frame:
         """Wait for a frame acknowledging preceding commands, even while paused.
 
@@ -429,33 +454,43 @@ class AnimationView(Standalone, ft.Container):
         self,
         path: str | Path,
         *,
+        start: float = 0,
         duration: float | None = None,
         fps: float = 25,
         speed: float | None = None,
+        size: tuple[int, int] | None = None,
         loop: bool | None = None,
         commands: tuple[Command, ...] | list[Command] = (),
         current: bool = False,
         overwrite: bool = False,
         max_bytes: int = 256 * 1024 * 1024,
+        on_progress: Callable[[float], None] | None = None,
     ) -> Path:
         """Encode a new offscreen session. Never advances the mounted player's clock.
 
-        The session uses the creation options. With current, it also takes over the
-        skin, animation, colors and other lasting changes made since.
+        Start and duration are in animation seconds. A nonzero start seeks into
+        the selected track, with the rest of the track as the default duration.
+        With current, also apply the skin, animation, colors and other lasting changes.
+        Pass size=(width, height) in output pixels to render at another resolution.
+        on_progress receives fractions from 0 to 1. Cancelling the task before
+        publication discards the staged image, including during encoding.
         """
         from ..export import export_animation
 
         return await export_animation(
             self,
             path,
+            start=start,
             duration=duration,
             fps=fps,
             speed=speed,
+            size=size,
             loop=loop,
             commands=commands,
             current=current,
             overwrite=overwrite,
             max_bytes=max_bytes,
+            on_progress=on_progress,
         )
 
     def play(self) -> None:
@@ -512,6 +547,12 @@ class AnimationView(Standalone, ft.Container):
         """The renderer rejected a command. Forget what was noted about it."""
 
     def _enqueue(self, command, key=None):
+        # Consecutive seeks before one frame have only one visible result.
+        # A motion switch or another command in between must keep its order.
+        if command[0] == "seek" and self._commands:
+            recent = next(reversed(self._commands))
+            if self._commands[recent][0] == "seek":
+                self._commands.pop(recent)
         if key is None:
             key = object()
         else:
@@ -669,16 +710,26 @@ class AnimationView(Standalone, ft.Container):
             if 0 <= x < self._size[0] and 0 <= y < self._size[1]:
                 self._send("hit", x, y)
 
-    def session(self, *, timeout: float = 30) -> Session:
-        """Create a separate session for testing or offscreen rendering."""
-        return RenderSession(self._module, self._options, *self._size, timeout=timeout)
+    def _session_size(self, size: tuple[int, int] | None) -> tuple[int, int]:
+        if size is None:
+            return self._size
+        if not isinstance(size, tuple) or len(size) != 2:
+            raise ValueError("Use size=(width, height) in pixels")
+        return frame_size(*size)
 
-    def _attach_output(self, output: _FrameOutput) -> None:
+    def session(self, *, timeout: float = 30, size: tuple[int, int] | None = None) -> Session:
+        """Create a separate renderer, optionally at a different size in pixels."""
+        return RenderSession(
+            self._module, self._options, *self._session_size(size), timeout=timeout
+        )
+
+    def _attach_output(self, output: _FrameOutput, *, timeout: float = 30) -> None:
         if self.mounted:
             raise RuntimeError(
                 "This player already has a host. Pass a new player or the file path."
             )
         self._output = output
+        self._output_timeout = timeout
         self._start()
 
     def _detach_output(self, output: _FrameOutput) -> None:
@@ -974,7 +1025,14 @@ class AnimationView(Standalone, ft.Container):
         restoring = bool(self._held)
         loaded = math.inf
         try:
-            async with self.session() as session:
+            renderer = self.session()
+            # A desktop host can allow extra time to load a large model. Keep the
+            # normal lost-renderer deadline for every request after the first frame.
+            frame_timeout = None
+            if self._output is not None and isinstance(renderer, RenderSession):
+                frame_timeout = renderer.timeout
+                renderer.timeout = max(frame_timeout, self._output_timeout)
+            async with renderer as session:
                 if generation != self._generation:
                     return
                 self._active_session = session
@@ -1007,7 +1065,12 @@ class AnimationView(Standalone, ft.Container):
                     # A minimized desktop can still report app_visible=True.
                     # Only the page's own preview should park. An external pet
                     # has a separate window and its own visibility event.
-                    if self._mounted and not self.page.web and self.page.window.minimized:
+                    if (
+                        self._mounted
+                        and not self.page.web
+                        and not mobile_host()
+                        and self.page.window.minimized
+                    ):
                         self._reset_clock = True
                         await asyncio.sleep(0.15)
                         continue
@@ -1035,6 +1098,9 @@ class AnimationView(Standalone, ft.Container):
                     last = start
                     self._reset_clock = False
                     frame = await session.frame(dt * self._speed, *commands)
+                    if frame_timeout is not None and isinstance(renderer, RenderSession):
+                        renderer.timeout = frame_timeout
+                        frame_timeout = None
                     if generation != self._generation:
                         break
                     changed = (

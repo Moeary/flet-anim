@@ -18,15 +18,56 @@ Play GIFs and sprite sheets with Flet and Pillow. Add Lottie or Rive for vector 
 
 ## Quickstart
 
+### Play Spine and Live2D from one wheel
+
+A [desktop wheel](docs/guide/installation.md#安装桌面-wheel) includes all five Spine runtimes, the Live2D bridge and Cubism Core. pip installs the graphics dependencies, Flet desktop package, Lottie and Rive extensions. You can play models without a compiler, a separate SDK download or a first-run prompt.
+
+**By downloading, installing or using a desktop wheel containing these runtimes, users and developers agree to the applicable terms.** Read [Cubism Core](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html), [Cubism Framework](https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html), [Spine Runtimes](https://esotericsoftware.com/spine-runtimes-license) and [Spine Editor §2](https://esotericsoftware.com/spine-editor-license) first. If you disagree, do not obtain or use those components. Obtain any required editor and publication licenses separately.
+
+Starting with 0.9.0, install from PyPI in a fresh 64-bit CPython 3.11–3.14 environment. pip matches the interpreter to Windows x64, Linux x86_64 or ARM64 (glibc 2.28+), or macOS 26+ on Apple Silicon or Intel. The desktop window has [additional system requirements](docs/guide/platforms.md#linux).
+
+To upgrade from 0.8.0, add `--upgrade`. See the [installation guide](docs/guide/installation.md#安装桌面-wheel) for local wheels.
+
+```sh
+python -m pip install flet-anim
+python -m flet_anim play --sample spine
+python -m flet_anim play ./character.model3.json
+```
+
+The second command plays the bundled Lumi model. The last one accepts your own Live2D or Spine model. Flet may fetch its window client on first launch. Run `python -m flet_anim licenses` to review the terms at any time.
+
+### Play directly on the desktop
+
+With a desktop wheel installed, run any one of these commands to open a transparent window at the bottom right. In the first example, tap Lumi to wave and return to idle.
+
+```sh
+flet-anim play --desktop --sample spine --tap-action 1
+flet-anim play --desktop ./character.model3.json
+flet-anim play --desktop ./hero.skel --topmost
+```
+
+Drag to move, scroll to resize, middle-click to pause or resume, and right-click to close. Other windows can cover the character unless you pass `--topmost`. From source, run `pixi run --locked desktop`. Use `anim.play_desktop(path)` in a standalone script or `await anim.summon(path, mode="desktop")` in an async app. See [desktop playback](docs/guide/pets.md#直接在桌面播放) and [phone preview](docs/guide/web.md).
+
+### Play on the wallpaper layer
+
+```sh
+flet-anim play --wallpaper --sample spine
+flet-anim play --wallpaper ./character.model3.json --add ./hero.skel --size 384
+```
+
+These players sit behind ordinary applications, leave your desktop picture in place and pass clicks through. Stop with Ctrl+C or use the FletAnim menu on macOS. In Python, use `anim.play_wallpaper(path, second_path)` or `await anim.summon(path, mode="wallpaper")`. The [wallpaper guide](docs/guide/wallpaper.md) covers macOS, Windows Explorer, X11 and Wayland layer-shell. Android has a separate [live wallpaper APK](android/wallpaper/README.md) with local ZIP import.
+
+### Install the portable package from PyPI
+
 Use a fresh 64-bit CPython 3.11–3.14 environment. Install FletAnim and the Flet desktop client, then download and play a sample GIF from GitHub.
 
 ```sh
-python -m pip install flet-anim "flet[desktop]==1.1.4"
+python -m pip install --no-binary=flet-anim flet-anim "flet[desktop]==1.1.4"
 python -m flet_anim examples fetch gif
 python -m flet_anim play --sample gif
 ```
 
-For offscreen GIF rendering, install the base package with `python -m pip install flet-anim`. Run `python -m flet_anim doctor --backend gif --strict` to check rendering without opening a window. See the [installation guide](docs/guide/installation.md) for optional backends and local wheels.
+For offscreen GIF rendering, install the base package with `python -m pip install --no-binary=flet-anim flet-anim`. Run `python -m flet_anim doctor --backend gif --strict` to check rendering without opening a window. See the [installation guide](docs/guide/installation.md) for optional backends and local wheels.
 
 ### Add playback controls
 
@@ -71,7 +112,7 @@ See the [action reference](docs/guide/actions.md) and [standalone selector](exam
 
 ## Get just the examples you want
 
-The portable package contains no example apps or character assets. The API for independent pet windows remains available. Existing `sample()` and `--sample` calls need a local copy of the files. A Pixi checkout already has them. With a regular wheel, import only the components you need.
+The portable package contains no example apps or character assets. The API for independent pet windows remains available. Existing `sample()` and `--sample` calls need a local copy of the files. A Pixi checkout already has them. The desktop wheel includes all 12 sample assets. Fetch the demo programs separately.
 
 ```sh
 python -m flet_anim examples list
@@ -121,10 +162,10 @@ For a static site, run `pixi run --locked web-build` with Flutter available, the
 | Installation | Controls | Optional samples |
 | --- | --- | --- |
 | Base | AnimatedImage, Gif, ImageSequence, SpriteSheet, Aseprite, DragonBones | gif, apng, webp, sequence, sheet, aseprite, dragonbones |
-| `[lottie]` | Lottie via rlottie-python | lottie, dotlottie, tgs |
-| `[rive]` | Rive via the official Flutter extension and a full desktop client | rive |
-| `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1, 4.2 and 4.3 | spine |
-| `[live2d]` plus the local Cubism bridge | Live2D Cubism 3 to 5 | Bring a model you have permission to use |
+| Desktop wheel or `[lottie]` | Lottie via rlottie-python | lottie, dotlottie, tgs |
+| Desktop wheel or `[rive]` | Rive via the official Flutter extension and a full desktop client | rive |
+| Desktop wheel or `[spine]` plus the bridge for the model's version | Spine 3.8, 4.0, 4.1, 4.2 and 4.3 | spine |
+| Desktop wheel or `[live2d]` plus the local Cubism runtime | Live2D Cubism 3 to 5 | Bring a model you have permission to use |
 
 The base wheel contains the Python API, example checksums and bridge source. `[all]` installs the optional Python packages including `flet-rive==1.1.4`, which requires `flet==1.1.4`. Apps using a different Flet version can choose individual extras. The Rive build files belong exclusively to `flet-rive`. For migration from **0.3.0**, see [the installation guide](docs/guide/installation.md) before upgrading an existing environment.
 
@@ -138,7 +179,7 @@ Add `anim.ModelInspector` to a Flet page or open the structure panel in Studio. 
 
 ## A Spine app
 
-Install the graphics dependencies and compile the runtime matching your model. This sample needs 4.2. The initial build downloads hash-checked source and needs a C++17 compiler and CMake 3.20+.
+With a desktop wheel, skip to the Python example. With the portable package, install graphics dependencies and compile the runtime matching your model. This sample needs 4.2. The initial build downloads hash-checked source and needs a C++17 compiler and CMake 3.20+.
 
 ```sh
 python -m pip install "flet-anim[spine]" "flet[desktop]==1.1.4"
@@ -171,7 +212,7 @@ Use `anim.Player(path, kind="spine")` when a factory is more convenient. A liter
 
 ## Live2D and platform checks
 
-FletAnim renders Live2D through its own bridge to the official [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework). It is an opt-in extension: Live2D licenses its software to each user directly, so nothing of it is downloaded, built or loaded before you read and accept its agreements. Build the bridge once per environment with CMake 3.20+ and a C++17 compiler. Download the [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer in a browser. The command asks for your consent, then builds with that SDK.
+The desktop wheel is ready for Cubism 3–5. For the portable package, build the bridge once with CMake 3.20+, a C++17 compiler and the official [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 or newer. The command shows the agreements and builds without prompting.
 
 ```sh
 python -m pip install "flet-anim[live2d]" "flet[desktop]==1.1.4"
@@ -180,7 +221,7 @@ python -m flet_anim doctor --backend live2d --strict
 python -m flet_anim inspect "/path/to/model.model3.json"
 ```
 
-The `doctor` command checks SDK startup without a model. The `inspect` command loads your model. Desktop apps can offer the same steps in a dialog with `await anim.setup_live2d(page)`, which returns `True` once Live2D is ready. Cubism 2 models (`.moc`) are not supported.
+The `doctor` command checks SDK startup without a model. The `inspect` command loads your model. Desktop apps can install a missing runtime with `await anim.setup_live2d(page)`, which returns `True` once Live2D is ready. Cubism 2 models (`.moc`) are not supported.
 
 Rive runs in Flutter. On Linux use the full Ubuntu 24.04 x86-64 client with `FLET_DESKTOP_FLAVOR=full`. Rive supports mounted desktop capture. Browser clients need a hosted Rive asset and the Rive WebAssembly engine. The other controls also support standalone sessions and file export. See [platform notes](docs/guide/platforms.md) for client, SDK and compiler requirements.
 
@@ -199,7 +240,7 @@ pixi run --locked -e quality pypi-check
 pixi run --locked -e quality release-check
 ```
 
-The local `pypi-check` task verifies the package contents, wheel hashes and metadata. It stages only the portable wheel and sdist under `dist/pypi/0.8.0/`. It never uploads files. The full release checks also exercise the separate native runtime and example programs.
+The local `pypi-check` task verifies the package contents, wheel hashes and metadata. It stages only the portable wheel and sdist under `dist/pypi/0.9.0/`. It never uploads files. The full release checks also exercise the separate native runtime and example programs.
 
 The matrix also checks two lightweight environments. The `minimum` environment uses the fixtures in the source tree with CPython 3.11 and Pillow 11.0.0. The `quality` environment contains the type checker and metadata tools. The desktop release checks need a full Rive-capable client. Browser dependencies are isolated in the `web` Pixi environment.
 

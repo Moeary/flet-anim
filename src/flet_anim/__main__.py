@@ -8,13 +8,27 @@ import os
 import platform
 import sys
 from dataclasses import asdict
-from importlib.metadata import PackageNotFoundError, version
+from email.parser import Parser
+from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 
 from . import __version__, check_backend, probe, run_desktop
 from .diagnostics import DEFAULT_BACKENDS, PROBE_BACKENDS
-from .samples import SAMPLES, examples_dir, sample
+from .live2d.runtime import bridge_library, core_library
+from .samples import SAMPLES, bundled_samples, examples_dir, sample
 from .spine.runtime import LIBRARY, PINS, runtime_dir
+
+
+def _wheel_tag() -> str | None:
+    """Show which artifact pip chose, without loading any native libraries."""
+    try:
+        dist = distribution("flet-anim")
+    except PackageNotFoundError:
+        return None
+    origin = Path(str(dist.locate_file("flet_anim/__main__.py")))
+    if origin.resolve() != Path(__file__).resolve():
+        return None  # An editable checkout or a different installation on sys.path.
+    return Parser().parsestr(dist.read_text("WHEEL") or "").get("Tag")
 
 
 def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
@@ -26,6 +40,7 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
         for kind in backends
     }
     deps: dict[str, str | None] = {}
+    bridge, core = bridge_library(), core_library()
     for name in (
         "flet",
         "Pillow",
@@ -36,6 +51,7 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
         "PyOpenGL",
         "numpy",
         "rlottie-python",
+        "flet-web",
     ):
         try:
             deps[name] = version(name)
@@ -43,6 +59,8 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
             deps[name] = None
     return {
         "flet-anim": __version__,
+        "desktop_wheel": Path(__file__).with_name("_runtimes").is_dir(),
+        "wheel_tag": _wheel_tag(),
         "platform": platform.platform(),
         "python": platform.python_version(),
         "packages": deps,
@@ -52,7 +70,11 @@ def doctor(backends=DEFAULT_BACKENDS, family="4.2"):
             else None
             for family in PINS
         },
-        "bundled_samples": [],
+        "live2d": {
+            "bridge": str(bridge) if bridge.is_file() else None,
+            "core": str(core) if core else None,
+        },
+        "bundled_samples": list(bundled_samples()),
         "local_samples": [name for name, rel in SAMPLES.items() if (examples_dir() / rel).exists()],
         "backend_dependencies": {name: check.ready for name, check in checks.items()},
         "checks": {name: asdict(check) for name, check in checks.items()},
@@ -123,53 +145,61 @@ def _action_options(args, src, kind):
 
 
 async def _pet(args):
-    import asyncio
+    from . import available, detect
+    from .pet import _play_until_closed
 
-    from . import available, detect, summon
-
-    default = "spine" if available("spine", family="4.2") else "aseprite"
-    src = args.src or sample(args.sample or default)
-    kind = detect(src) if args.kind == "auto" else args.kind
-    player_options: dict = {}
+    src = args.src
+    if src is None:
+        name = args.sample or ("spine" if available("spine", family="4.2") else "aseprite")
+        src = sample(name)
+    kind = detect(src) if args.kind.lower() == "auto" else args.kind.lower()
+    if kind == "rive":
+        raise ValueError(
+            "Rive needs a Flutter artboard. Use play without --desktop or --wallpaper."
+        )
+    if args.tap_action is not None and kind not in ("live2d", "spine"):
+        raise ValueError("--tap-action applies to Live2D and Spine")
+    options = _action_options(args, src, kind)
     if kind == "spine":
-        player_options.update(atlas=args.atlas, animation=args.animation, skin=args.skin)
+        options.update(atlas=args.atlas, skin=args.skin)
+        if args.animation is not None:
+            options["animation"] = args.animation
     elif any((args.skin, args.animation, args.atlas)):
         raise ValueError("--skin, --animation and --atlas apply to Spine")
     if args.motion:
         if kind != "live2d":
             raise ValueError("--motion applies to Live2D")
-        player_options.update(motion=(args.motion[0], int(args.motion[1])), loop=True)
-    player_options.update(_action_options(args, src, kind))
-    if args.seconds is not None and not (math.isfinite(args.seconds) and args.seconds > 0):
-        raise ValueError("--seconds must be finite and positive")
-    x, y = args.position or (None, None)
-    async with await summon(
+        options.update(motion=(args.motion[0], int(args.motion[1])), loop=True)
+    if args.size is not None:
+        options.update(width=args.size, height=args.size)
+    if args.position is not None:
+        options.update(x=args.position[0], y=args.position[1])
+    for key in ("scale", "fps", "opacity", "backend", "timeout"):
+        if (value := getattr(args, key)) is not None:
+            options[key] = value
+
+    def announce(pet):
+        if pet.settings.mode == "wallpaper":
+            stop = "FletAnim in the menu bar or Ctrl+C" if sys.platform == "darwin" else "Ctrl+C"
+            print(f"Wallpaper ready ({pet.backend}). Use {stop} to stop.", flush=True)
+            return
+        stop = "Ctrl+C" if pet.settings.click_through else "Right-click or Ctrl+C"
+        print(f"Pet ready ({pet.backend}, {pet.settings.mode}). {stop} to dismiss.", flush=True)
+
+    await _play_until_closed(
         src,
         kind=kind,
-        width=args.size,
-        height=args.size,
-        fps=args.fps,
         mode=args.mode,
-        backend=args.backend,
-        scale=args.scale,
-        opacity=args.opacity,
-        x=x,
-        y=y,
+        companions=tuple(args.add),
+        topmost=args.topmost,
         mirror=args.mirror,
         click_through=args.click_through,
         draggable=not args.lock,
-        **player_options,
-    ) as pet:
-        print(
-            f"Pet ready ({pet.backend}, {pet.settings.mode}). Right-click or Ctrl+C to dismiss.",
-            flush=True,
-        )
-        try:
-            await asyncio.wait_for(pet.wait_closed(), args.seconds)
-        except TimeoutError:
-            return
-        if pet.last_error:
-            raise RuntimeError(pet.last_error)
+        seconds=args.seconds,
+        tap_action=args.tap_action,
+        ready=announce,
+        **options,
+    )
 
 
 def main():
@@ -203,6 +233,7 @@ def main():
 
         return build_live2d(sys.argv[2:])
     commands.add_parser("build-live2d", help="Build the local Live2D bridge")
+    commands.add_parser("licenses", help="Show Live2D and Spine terms without loading native code")
     commands.add_parser("samples", help="Show local sample paths and missing components")
     examples = commands.add_parser(
         "examples", help="List, retrieve or run optional source examples"
@@ -257,36 +288,95 @@ def main():
     actions.add_argument("--kind", choices=["auto", "spine", "live2d"], default="auto")
     actions.add_argument("--family", choices=tuple(PINS))
     actions.add_argument("--timeout", type=float, default=30)
+    actions.add_argument("--search", default="", help="Match words in labels and keys, or #index")
     actions.add_argument("--format", choices=["list", "pairs", "dict"], default="list")
-    for name in ("play", "inspect", "pet"):
-        cmd = commands.add_parser(name)
+    for name, description in (
+        ("play", "Play in a viewer, on the desktop, behind apps or in a browser"),
+        ("inspect", "Inspect a local animation"),
+        ("pet", "Open an independent desktop companion"),
+    ):
+        cmd = commands.add_parser(name, help=description)
         cmd.add_argument("src", type=Path, nargs="?")
         cmd.add_argument("--sample", choices=list(SAMPLES))
         cmd.add_argument("--atlas", type=Path)
         cmd.add_argument("--kind", default="auto")
+        if name == "play":
+            target = cmd.add_mutually_exclusive_group()
+            target.add_argument(
+                "--desktop",
+                action="store_true",
+                help="Play directly in a transparent desktop window",
+            )
+            target.add_argument(
+                "--wallpaper",
+                action="store_true",
+                help="Play behind applications, passing all clicks through to the desktop",
+            )
+            target.add_argument(
+                "--web", action="store_true", help="Serve a touch-friendly browser preview"
+            )
+            cmd.add_argument(
+                "--host", help="Web bind address, default 127.0.0.1. No authentication."
+            )
+            cmd.add_argument("--port", type=int, help="Local web port, default 8550")
         if name in ("pet", "play"):
             initial = cmd.add_mutually_exclusive_group()
             initial.add_argument(
                 "--action", type=int, metavar="INDEX", help="Zero-based action index"
             )
             initial.add_argument("--action-key", metavar="KEY", help="Exact action key")
-        if name == "pet":
-            cmd.add_argument(
-                "--mode", choices=("floating", "desktop", "compatible", "panel"), default="floating"
+            window = cmd.add_argument_group(
+                "Desktop playback"
+                if name == "pet"
+                else "Desktop playback (--desktop or --wallpaper)"
             )
-            cmd.add_argument("--backend", choices=("auto", "win32", "flet"), default="auto")
-            cmd.add_argument("--position", nargs=2, metavar=("X", "Y"), type=int)
-            cmd.add_argument("--size", type=int, default=320)
-            cmd.add_argument("--fps", type=float, default=30)
-            cmd.add_argument("--scale", type=float, default=1)
-            cmd.add_argument("--opacity", type=float, default=1)
-            cmd.add_argument("--click-through", action="store_true")
-            cmd.add_argument("--lock", action="store_true", help="Lock dragging")
-            cmd.add_argument("--mirror", action="store_true")
-            initial.add_argument("--animation", help="Initial Spine animation")
-            cmd.add_argument("--skin", help="Initial Spine skin")
-            initial.add_argument("--motion", nargs=2, metavar=("GROUP", "INDEX"))
-            cmd.add_argument(
+            initial.add_argument("--animation", help="Initial Spine animation on desktop")
+            initial.add_argument(
+                "--motion", nargs=2, metavar=("GROUP", "INDEX"), help="Live2D desktop motion"
+            )
+            window.add_argument("--skin", help="Initial Spine skin")
+            window.add_argument(
+                "--tap-action",
+                type=int,
+                metavar="INDEX",
+                help="Play a model action on tap, then return",
+            )
+            if name == "pet":
+                window.add_argument(
+                    "--mode",
+                    choices=("floating", "desktop", "wallpaper", "compatible", "panel"),
+                    default="floating",
+                )
+            window.add_argument(
+                "--add",
+                action="append",
+                type=Path,
+                default=[],
+                metavar="FILE",
+                help="Place another animation beside the wallpaper model. Repeat for more.",
+            )
+            window.add_argument(
+                "--topmost", action="store_true", default=None, help="Stay above other windows"
+            )
+            window.add_argument("--backend", choices=("auto", "win32", "flet"))
+            window.add_argument(
+                "--position", nargs=2, metavar=("X", "Y"), type=int, help="Default bottom right"
+            )
+            window.add_argument("--size", type=int, help="Window side, default 320")
+            window.add_argument(
+                "--timeout", type=float, help="Seconds to start each desktop player, default 30"
+            )
+            window.add_argument(
+                "--fps", type=float, help="Frame rate, default 24 for wallpaper, otherwise 30"
+            )
+            window.add_argument("--scale", type=float)
+            window.add_argument("--opacity", type=float)
+            window.add_argument(
+                "--click-through", action="store_true", help="Ignore all mouse input"
+            )
+            window.add_argument("--lock", action="store_true", help="Lock dragging")
+            window.add_argument("--mirror", action="store_true")
+            window.add_argument(
                 "--seconds", type=float, help="Dismiss automatically after this interval"
             )
         if name == "inspect":
@@ -311,6 +401,12 @@ def main():
         return build(sys.argv[2:])
     commands.add_parser("build-spine", help="Build a local Spine runtime. Try build-spine --help")
     args = parser.parse_args()
+    if args.cmd == "licenses":
+        from .live2d.license import notice
+        from .spine.runtime import NOTICE
+
+        print(notice(), NOTICE, sep="\n\n")
+        return
     if args.cmd == "examples":
         from .examples import _run, example_status, fetch_examples
 
@@ -347,11 +443,11 @@ def main():
         except (ValueError, RuntimeError, OSError, TypeError) as exc:
             actions.exit(1, f"Could not list actions: {exc}\n")
         data = (
-            table.pairs()
+            table.pairs(query=args.search)
             if args.format == "pairs"
-            else table.as_dict()
+            else table.as_dict(query=args.search)
             if args.format == "dict"
-            else table.to_list()
+            else table.to_list(query=args.search)
         )
         print(json.dumps(data, allow_nan=False, indent=2))
         return
@@ -391,15 +487,49 @@ def main():
             parser.error(str(exc))
         print(json.dumps([asdict(m) for m in files], default=str, indent=2))
         return
-    if args.cmd == "pet":
+    if args.cmd in ("play", "pet") and args.src and args.sample:
+        parser.error("Choose a file or --sample")
+    if args.cmd == "play":
+        if not args.web and (args.host is not None or args.port is not None):
+            parser.error("--host and --port require play --web")
+        args.mode = "wallpaper" if args.wallpaper else "desktop" if args.desktop else None
+        if args.mode is None:
+            desktop_only = (
+                "skin",
+                "motion",
+                "animation",
+                "tap_action",
+                "backend",
+                "position",
+                "size",
+                "timeout",
+                "fps",
+                "scale",
+                "opacity",
+                "seconds",
+                "topmost",
+            )
+            if (
+                args.mirror
+                or args.click_through
+                or args.lock
+                or any(getattr(args, key) is not None for key in desktop_only)
+            ):
+                parser.error("Desktop playback options require play --desktop or --wallpaper")
+    if args.cmd in ("play", "pet") and args.add and args.mode != "wallpaper":
+        parser.error("--add requires --wallpaper or pet --mode wallpaper")
+    if args.cmd in ("pet", "play") and args.mode is not None:
         import asyncio
 
+        if args.mode == "wallpaper" and (args.topmost or args.tap_action is not None):
+            parser.error("Wallpaper playback cannot use --topmost or --tap-action")
         try:
             asyncio.run(_pet(args))
         except KeyboardInterrupt:
             return
         except (ValueError, RuntimeError, OSError, TypeError) as exc:
-            parser.exit(1, f"Could not summon desktop pet: {exc or type(exc).__name__}\n")
+            what = "play wallpaper" if args.mode == "wallpaper" else "summon desktop pet"
+            parser.exit(1, f"Could not {what}: {exc or type(exc).__name__}\n")
         return
     if args.cmd == "doctor":
         if not math.isfinite(args.timeout) or args.timeout <= 0:
@@ -472,7 +602,7 @@ def main():
 
     try:
         source = args.src or sample(args.sample or "aseprite")
-        kind = detect(source) if args.kind == "auto" else args.kind
+        kind = detect(source) if args.kind.lower() == "auto" else args.kind.lower()
     except json.JSONDecodeError as exc:
         parser.exit(1, f"{source} is not valid JSON: {exc}\n")
     except (OSError, ValueError) as exc:
@@ -499,6 +629,31 @@ def main():
         options.update(_action_options(args, source, kind))
     except (ValueError, RuntimeError, OSError, TypeError) as exc:
         parser.exit(1, f"Could not select action: {exc}\n")
+
+    if args.web:
+        from ._preview import BrowserPreview
+        from .player import CONTROLS
+        from .web import run_web
+
+        if kind not in CONTROLS:
+            parser.error(f"Unsupported animation kind {kind!r}. Choose from {', '.join(CONTROLS)}")
+        if args.atlas and kind != "spine":
+            parser.error("--atlas applies to Spine")
+        if kind == "rive":
+            parser.error("Rive web apps require a public asset. Choose an offscreen animation.")
+        if os.getenv("FLET_ASSETS_DIR") or os.getenv("FLET_UPLOAD_DIR"):
+            parser.error("Unset FLET_ASSETS_DIR and FLET_UPLOAD_DIR for a file-only preview")
+
+        async def preview(page):
+            BrowserPreview(page, source, kind, options)
+
+        try:
+            run_web(
+                preview, host=args.host or "127.0.0.1", port=args.port, session_timeout_seconds=30
+            )
+        except (ValueError, RuntimeError, OSError) as exc:
+            parser.exit(1, f"Could not start the browser preview: {exc}\n")
+        return
 
     if kind == "rive" and sys.platform == "linux":
         os.environ.setdefault("FLET_DESKTOP_FLAVOR", "full")

@@ -2,6 +2,7 @@
 
 import ctypes as c
 import json
+import math
 import re
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import contextmanager
@@ -12,7 +13,7 @@ import numpy as np
 
 from ..structure import ModelStructure
 from ._core import Core
-from .runtime import ABI
+from .runtime import ABI, repair_hint
 
 P, S, Int, UInt, F = c.c_void_p, c.c_char_p, c.c_int, c.c_uint, c.c_float
 _Resolver = c.CFUNCTYPE(P, S)
@@ -77,21 +78,46 @@ def framework_json(data: bytes) -> bytes:
 
 
 def motion_json(data: bytes) -> bytes:
-    """Correct the declared sizes, which some exporters get wrong."""
+    """Adapt curves and declared sizes for the Framework without editing the file."""
     document = json.loads(data.decode("utf-8-sig"))
     meta, curves = document["Meta"], document["Curves"]
+    if not isinstance(meta, dict) or not isinstance(curves, list):
+        raise ValueError("Expected motion metadata and a list of curves")
+    if any(not isinstance(curve, dict) for curve in curves):
+        raise ValueError("Expected motion curves to be objects")
+    # The Framework walks these three groups in succession. A parameter
+    # appended after a part opacity curve would otherwise be silently ignored.
+    order = {"Model": 0, "Parameter": 1, "PartOpacity": 2}
+    grouped = sorted(curves, key=lambda curve: order.get(curve.get("Target"), 3))
+    changed = curves != grouped
+    document["Curves"] = grouped
     segments = points = 0
     for curve in curves:
         values = curve["Segments"]
-        if len(values) < 2:
+        if not isinstance(values, list) or len(values) < 2:
             raise ValueError("A motion curve has no points")
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in values):
+            raise ValueError("Motion curve points must be finite numbers")
+        if len(values) == 2:
+            # A one-key track is constant. The native evaluator needs at
+            # least one *segment* per curve, even for a single held pose.
+            duration = float(meta.get("Duration", 0))
+            if not math.isfinite(duration):
+                raise ValueError("Invalid motion duration")
+            value = values[1]
+            values[:] = [0, value, 0, max(duration, values[0], 0.001), value]
+            changed = True
         points, i = points + 1, 2
         while i < len(values):
             # Type 1 is a Bezier segment with three points, the others have one.
-            size = 3 if int(values[i]) == 1 else 1
+            if values[i] not in (0, 1, 2, 3):
+                raise ValueError(f"Unknown motion segment type: {values[i]}")
+            size = 3 if values[i] == 1 else 1
+            if i + 1 + size * 2 > len(values):
+                raise ValueError("Incomplete motion segment")
             segments, points, i = segments + 1, points + size, i + 1 + size * 2
     sizes = {"CurveCount": len(curves), "TotalSegmentCount": segments, "TotalPointCount": points}
-    if any(meta.get(key) != value for key, value in sizes.items()):
+    if changed or any(meta.get(key) != value for key, value in sizes.items()):
         meta.update(sizes)
         data = json.dumps(document, ensure_ascii=False).encode()
     return framework_json(data)
@@ -122,6 +148,7 @@ class Model:
 
     def __init__(self, cubism: "Cubism", moc: bytes):
         self._fc, self._core = cubism.library, cubism.core
+        self.can_reset_dynamics = hasattr(self._fc, "fc_reset_dynamics")
         if not moc.startswith(b"MOC3"):
             raise ValueError("Invalid Cubism MOC3 file")
         self._handle = self._fc.fc_new(moc, len(moc))
@@ -200,6 +227,11 @@ class Model:
 
     def reset_pose(self) -> None:
         self._fc.fc_reset_pose(self._handle)
+
+    def reset_dynamics(self) -> None:
+        if not self.can_reset_dynamics:
+            raise ValueError("To reset physics and breath, run build-live2d again")
+        self._fc.fc_reset_dynamics(self._handle)
 
     def advance(
         self,
@@ -296,10 +328,12 @@ class Cubism:
             try:
                 function = getattr(self.library, "fc_" + name)
             except AttributeError as exc:
-                raise RuntimeError(_OUTDATED) from exc
+                raise RuntimeError(_OUTDATED + repair_hint()) from exc
             function.restype, function.argtypes = result, arguments
+        if reset := getattr(self.library, "fc_reset_dynamics", None):
+            reset.restype, reset.argtypes = None, [P]
         if self.library.fc_abi() != ABI:
-            raise RuntimeError(_OUTDATED)
+            raise RuntimeError(_OUTDATED + repair_hint())
         self._resolvers = (
             _Resolver(lambda name: self.core.address(name.decode())),
             _Resolver(lambda name: gl(name.decode())) if gl else _Resolver(),
@@ -322,14 +356,17 @@ class Cubism:
         self.library.fc_close()
 
 
-_OUTDATED = "The Live2D bridge is from another FletAnim version. Run build-live2d again."
+_OUTDATED = "The Live2D bridge is from another FletAnim version. "
 
 
 @contextmanager
 def open_cubism(core: str | Path | None, gl: Callable[[str], int | None] | None = None):
     from .runtime import bridge_library, require_core
 
-    cubism = Cubism(bridge_library(), require_core(core), gl)
+    bridge, library = bridge_library(), require_core(core)
+    if not bridge.is_file():
+        raise FileNotFoundError(f"Missing the Live2D bridge at {bridge}. {repair_hint()}")
+    cubism = Cubism(bridge, library, gl)
     try:
         yield cubism
     finally:

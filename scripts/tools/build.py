@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from release_files import DIST, MAIN_WHEEL, ROOT, SDIST, VERSION, runtime_wheel
+from release_files import DIST, MAIN_WHEEL, NATIVE_SOURCES, ROOT, SDIST, VERSION, runtime_wheel
 
 MEDIA = (
     ".png",
@@ -66,14 +66,7 @@ def check_main(path):
             "flet_anim/pet/manager.py",
             "flet_anim/pet/controller.py",
             "flet_anim/pet/_profile.py",
-            "flet_anim/spine/native/bridge.cpp",
-            "flet_anim/spine/native/CMakeLists.txt",
-            "flet_anim/live2d/native/core.cpp",
-            "flet_anim/live2d/native/bridge.hpp",
-            "flet_anim/live2d/native/bridge.cpp",
-            "flet_anim/live2d/native/CMakeLists.txt",
-            "flet_anim/live2d/native/GL/gl.h",
-            "flet_anim/live2d/native/GL/glew.h",
+            *NATIVE_SOURCES,
             "flet_anim/py.typed",
             "flet_anim/actions.py",
             "flet_anim/examples.py",

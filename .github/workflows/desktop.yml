@@ -32,8 +32,9 @@ jobs:
       FLET_DESKTOP_FLAVOR: full
       FLET_ANIM_LIVE2D_HOME: ${{ github.workspace }}/.native/cubism-host
       # The repository owner sets this variable after accepting the Live2D licenses.
-      # Without it, the Live2D bridge is not built and its native checks are skipped.
-      REQUIRE_LIVE2D: ${{ vars.CUBISM_LICENSE_ACCEPTED == 'true' && '1' || '' }}
+      # A PR cannot read the approved archive URL. If that archive is required,
+      # leave its native tests to a trusted run instead of fetching an unpinned SDK.
+      REQUIRE_LIVE2D: ${{ vars.CUBISM_LICENSE_ACCEPTED == 'true' && (github.event_name != 'pull_request' || vars.CUBISM_SDK_SHA256 == '') && '1' || '' }}
       FLET_ANIM_TEST_TIMEOUT: "45"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -47,10 +48,10 @@ jobs:
       - name: Set up Linux desktop
         if: runner.os == 'Linux'
         run: |
-          packages="xvfb xauth weston shared-mime-info libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11"
+          packages=(xvfb xauth weston shared-mime-info libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libegl-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libmpv2 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64 dbus-x11)
           fetch() {
             sudo timeout 240 apt-get update -qq &&
-              sudo timeout 240 apt-get install -y --no-install-recommends --download-only $packages
+              sudo timeout 240 apt-get install -y --no-install-recommends --download-only "${packages[@]}"
           }
           # The mirror of the runner can drop to a few kilobytes per second.
           # Packages that were fetched already are kept for the second try.
@@ -58,22 +59,18 @@ jobs:
             sudo grep -rl azure.archive.ubuntu.com /etc/apt | xargs -r sudo sed -i s/azure.archive.ubuntu.com/archive.ubuntu.com/g
             fetch
           fi
-          sudo apt-get install -y --no-install-recommends $packages
-          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
-          echo "GTK_A11Y=none" >> "$GITHUB_ENV"
-          echo "GDK_BACKEND=x11" >> "$GITHUB_ENV"
-          echo "DISPLAY=:97" >> "$GITHUB_ENV"
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          {
+            echo "LIBGL_ALWAYS_SOFTWARE=1"
+            echo "GTK_A11Y=none"
+            echo "GDK_BACKEND=x11"
+            echo "DISPLAY=:97"
+          } >> "$GITHUB_ENV"
           Xvfb :97 -screen 0 1360x900x24 +extension GLX -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
       - name: Install Mesa software OpenGL for the hosted Windows runner
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP mesa.7z
-          Invoke-WebRequest -Uri https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12') { throw 'Unexpected Mesa checksum' }
-          7z x $archive "-o$env:pythonLocation" opengl32.dll libEGL.dll -y
-          if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa' }
-          "SOFTWARE_OPENGL=$env:pythonLocation\opengl32.dll" >> $env:GITHUB_ENV
+        run: ./scripts/tools/install_mesa.ps1
       - name: Install the extension and tools
         run: python -m pip install -e ".[all]" "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling ruff mypy==2.4.1 twine==7.0.0
       - name: Install the locked macOS environment
@@ -89,9 +86,16 @@ jobs:
         if: runner.os == 'macOS' && github.event_name != 'workflow_dispatch'
         run: |
           pixi run --locked native --jobs 3
+      - name: Verify the configured Cubism SDK archive
+        if: env.REQUIRE_LIVE2D == '1' && github.event_name != 'pull_request' && vars.CUBISM_SDK_SHA256 != ''
+        env:
+          SDK_URL: ${{ secrets.CUBISM_SDK_URL }}
+          SDK_SHA256: ${{ vars.CUBISM_SDK_SHA256 }}
+        shell: bash
+        run: bash scripts/tools/ci_sdk.sh
       - name: Build the Live2D bridge with the official Cubism SDK
         if: env.REQUIRE_LIVE2D == '1'
-        run: python -m flet_anim build-live2d --accept-license --jobs 3
+        run: python -m flet_anim build-live2d --jobs 3
       - name: Verify the complete Apple Silicon source checkout
         if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
         run: bash scripts/tools/verify_mac.sh
@@ -116,6 +120,13 @@ jobs:
         run: |
           python scripts/tools/check_pypi.py
           python -m twine check --strict dist/flet_anim_spine_runtime-*.whl
+      - name: Verify an integrated desktop install without publishing the wheel
+        if: env.REQUIRE_LIVE2D == '1'
+        shell: bash
+        run: |
+          python scripts/tools/build_desktop.py
+          python -m twine check --strict dist/desktop/*.whl
+          python scripts/tools/check_desktop_wheel.py
       - name: Check independent installs, package ownership and README examples
         if: runner.os == 'Linux' || github.event_name == 'workflow_dispatch'
         run: |

@@ -6,8 +6,12 @@
 
 使用 64 位 CPython 3.11 至 3.14。先运行 `python -m venv .venv`，在 macOS 或 Linux 上用 `source .venv/bin/activate` 激活环境，Windows PowerShell 用 `.\.venv\Scripts\Activate.ps1`。
 
+**使用桌面包**时，请先阅读[桌面包的下载条款与安装步骤](installation.md#安装桌面-wheel)。在支持的系统上运行 `python -m pip install flet-anim`，安装后直接运行 `python -m flet_anim play --sample spine`，或跳到第 3 步中验证自己的模型。桌面包内置了全部 12 种示例素材和各格式所需的 Python 依赖。
+
+**从 PyPI 安装通用包**时，运行以下命令。
+
 ```bash
-python -m pip install flet-anim "flet[desktop]==1.1.4"
+python -m pip install --no-binary=flet-anim flet-anim "flet[desktop]==1.1.4"
 python -m flet_anim doctor --backend gif --strict
 ```
 
@@ -61,6 +65,8 @@ if __name__ == "__main__":
 
 按模型选择一组命令即可。本地编译需要 CMake 3.20+ 和 C++17 编译器。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio 的 C++ 工具。首次构建需要联网。
 
+以下两组安装与编译命令仅适用于通用包。
+
 **Spine** 的运行时版本要与模型的导出版本一致。以下用 Lumi 示例验证 4.2，使用自己的文件时可省略最后两条。
 
 ```bash
@@ -70,7 +76,7 @@ python -m flet_anim examples fetch spine
 python -m flet_anim validate --sample spine --runtime --render
 ```
 
-**Live2D** 需要先下载官方 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本。将下面的路径换成实际文件。构建命令会请你阅读并接受协议。
+**Live2D** 需要先下载官方 [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) 5-r.5 或更新版本。将下面的路径换成实际文件。下载、安装或使用相应组件即表示接受[适用协议](../project/distribution.md#live2d)。新版构建命令显示协议链接后直接执行。
 
 ```bash
 python -m pip install "flet-anim[live2d]"
@@ -154,7 +160,11 @@ ft.run(lambda page: page.render(Hero))
 
 ## 5. 放到桌面上
 
-在异步事件中召唤桌宠。左键拖动，滚轮缩放，右键收回。
+让桌面图标和普通应用留在角色前面，可以先试 `flet-anim play --wallpaper --sample spine`。加 `--add ./character.model3.json` 可一起播放第二个模型。查看[壁纸模式](wallpaper.md)了解平台限制和退出方法。Android 可用[独立动态壁纸](../../android/wallpaper/README.md)。
+
+安装桌面包后，运行 `flet-anim play --desktop --sample spine --tap-action 1` 即可让 Lumi 在右下角待机，点击角色会挥手。播放自己的模型时使用 `flet-anim play --desktop ./character.model3.json`。左键拖动，滚轮缩放，右键关闭。需要保持置顶可加 `--topmost`。
+
+独立脚本在 `if __name__ == "__main__":` 下调用 `anim.play_desktop("animation.gif")` 即可。在已有的 Flet 应用中，可以从异步事件直接打开桌面窗口。
 
 ```python
 import flet as ft
@@ -165,7 +175,7 @@ def main(page: ft.Page) -> None:
     actor = anim.Player("animation.gif", width=240, height=240)
 
     async def show(e) -> None:
-        await anim.summon("animation.gif", page=page, width=240, height=240)
+        await anim.summon("animation.gif", mode="desktop", page=page, width=240, height=240)
 
     page.add(actor, ft.Button("召唤", on_click=show))
 
@@ -174,7 +184,7 @@ if __name__ == "__main__":
     anim.run_desktop(main)
 ```
 
-也可以不写代码，直接运行 `python -m flet_anim pet ./character.model3.json`。窗口模式、布局保存和平台差异见[桌宠](pets.md)。
+`flet-anim pet ./character.model3.json` 和省略 `mode` 的 `summon` 默认置顶。窗口模式、布局保存和平台差异见[桌面播放与透明桌宠](pets.md)。
 
 ## 6. 网页与导出
 
@@ -197,14 +207,52 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+### 截取片段与当前画面
+
+对于有时长、可定位的动作，`start` 和 `duration` 均使用原动作的秒数。例如下面的片段从 0.5 秒开始，截取 1 秒，按半速播放约 2 秒。
+
+```python
+import flet_anim as anim
+
+
+async def save_clip(player: anim.Live2D) -> None:
+    await player.export(
+        "clip.webp", start=0.5, duration=1, speed=0.5, size=(768, 1024), current=True
+    )
+```
+
+`size` 按输出像素指定宽高，每边为 1 至 4096 的整数。渲染器按这个尺寸重新绘制，不改变窗口中的预览。省略时沿用 `player.render_size`。
+
+`start` 必须小于动作时长。省略 `duration` 时，导出到当前动作结尾。`current=True` 会带上持久的外观、动作和视角，起点仍由 `start` 决定。物理和随机效果在独立渲染器中重新计算。
+
+播放器已挂载且画面已经显示时，用 `await player.save_frame("pose.png")` 直接保存单帧。`player.render_size` 给出实际像素宽高，已计入 `pixel_ratio`。如果希望文件选择框打开期间仍能继续播放，先用 `capture()` 保留点击时的图像。
+
+```python
+import flet as ft
+import flet_anim as anim
+
+
+async def save_pose(player: anim.Live2D) -> None:
+    snapshot = await player.capture()
+    target = await ft.FilePicker().save_file(file_name="pose.png")
+    if target:
+        await player.save_frame(target, snapshot=snapshot)
+```
+
+需要透明贴纸时，给 `save_frame()` 加上 `trim=True`。完全透明的边距会被裁掉，半透明像素保留。若没有可见像素，方法抛出 `ValueError` 并保留已有文件。
+
+在按钮事件中可先用 `await player.flush()` 等待刚提交的修改生效。播放器自身的回调中不能等待 `flush()`。保存单帧和动画都默认拒绝覆盖现有文件。传入 `overwrite=True` 允许替换结果文件，仍会保护模型使用的素材。
+
+`player.export(..., on_progress=callback)` 会在事件循环中传入 0 至 1 的进度，完成写入后才报告 1。长任务可用 `asyncio.create_task()` 启动，调用任务的 `cancel()` 取消。若编码已经开始，请等待任务结束，临时文件会在返回前清理。
+
 ## 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
 | 提示缺少运行时或依赖 | 运行 `python -m flet_anim doctor --probe`，按输出中的 `hint` 处理 |
 | `Unsupported Spine version` | 目前支持 3.8、4.0、4.1、4.2 和 4.3。请用 Spine 编辑器导出受支持的版本 |
-| 提示缺少 Live2D 桥接库或 Cubism Core | 在同一个虚拟环境中运行 `python -m flet_anim build-live2d` |
-| 提示 Live2D 需要同意协议 | 运行上面的命令，或在应用中调用 `await anim.setup_live2d(page)`，由使用者本人[阅读并接受](installation.md#编译-live2d-桥接库) |
+| 提示缺少 Live2D 桥接库或 Cubism Core | 先检查 `doctor` 输出的路径和环境变量。使用桌面包时重装相应 wheel，使用通用包时在同一个虚拟环境中运行 `python -m flet_anim build-live2d` |
+| 安装后仍提示确认 Live2D 协议 | 检查解释器和包路径。0.8.0 通用包使用旧流程，升级请参阅[桌面 wheel 安装说明](installation.md#安装桌面-wheel) |
 | 提示 Cubism 2 不受支持 | 用 Cubism Editor 打开工程，重新导出为 Cubism 3 或更新的 `.model3.json` |
 | 窗口空白 | 先用 `validate PATH --runtime --render` 判断是模型问题还是界面问题 |
 | `sample()` 找不到文件 | 运行 `python -m flet_anim examples fetch gif`，将 `gif` 换成缺少的示例名 |

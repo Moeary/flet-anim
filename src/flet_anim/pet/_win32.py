@@ -14,6 +14,7 @@ from PIL import Image
 
 from ..core.session import Frame
 from . import _user32 as api
+from ._explorer import DesktopHost, desktop_host
 from ._window import Notify, PetMode, PetSettings, Point, position
 
 if sys.platform != "win32":
@@ -22,6 +23,7 @@ if sys.platform != "win32":
 log = logging.getLogger(__name__)
 # Window styles and message constants from WinUser.h.
 _POPUP = 0x80000000
+_CHILD = 0x40000000
 _TOOL = 0x80 | 0x08000000  # WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
 _LAYER = 0x80000
 _THROUGH = 0x20
@@ -53,7 +55,7 @@ def _pixels(frame: Frame, size: Point, settings: PetSettings) -> bytes:
     return image.tobytes("raw", "BGRa")
 
 
-def _work(settings: PetSettings, size: Point) -> PetSettings:
+def _work(settings: PetSettings, size: Point) -> tuple[PetSettings, tuple[int, int, int, int]]:
     rect = w.RECT()
     if settings.x is not None and settings.y is not None:
         rect = w.RECT(settings.x, settings.y, settings.x + size[0], settings.y + size[1])
@@ -61,8 +63,9 @@ def _work(settings: PetSettings, size: Point) -> PetSettings:
     screen = api.monitor(c.byref(rect), 2 if settings.x is not None else 1)
     api.check(api.monitor_info(screen, c.byref(info)))
     area = info.work
-    x, y = position((area.left, area.top, area.right, area.bottom), size, settings.x, settings.y)
-    return replace(settings, x=x, y=y)
+    bounds = (area.left, area.top, area.right, area.bottom)
+    x, y = position(bounds, size, settings.x, settings.y)
+    return replace(settings, x=x, y=y), bounds
 
 
 class LayeredWindow:
@@ -84,6 +87,7 @@ class LayeredWindow:
         self._dimensions = (0, 0)
         self._frame: Frame | None = None
         self._shown = False
+        self._desktop: DesktopHost | None = None
         self._down: Point | None = None
         self._moved = False
 
@@ -134,17 +138,20 @@ class LayeredWindow:
             atom = api.check(api.register(c.byref(wc)))
             self._dc = api.check(api.dc(None))
             size = self._options.size(self._logical)
-            options = _work(self._options, size)
+            options, self.workarea = _work(self._options, size)
+            if options.mode == PetMode.WALLPAPER:
+                self._desktop = desktop_host(api)
+                self.name = "explorer-wallpaper"
             self.handle = api.check(
                 api.create(
-                    _TOOL | _LAYER,
+                    _TOOL | _LAYER | (_THROUGH if self._desktop else 0),
                     name,
                     "FletAnim",
-                    _POPUP,
+                    _CHILD if self._desktop else _POPUP,
                     options.x,
                     options.y,
                     *size,
-                    None,
+                    self._desktop.parent if self._desktop else None,
                     None,
                     instance,
                     None,
@@ -224,7 +231,7 @@ class LayeredWindow:
                 api.layered(
                     self.handle,
                     None,
-                    c.byref(point),
+                    None if self._desktop else c.byref(point),
                     c.byref(dimensions),
                     self._dc,
                     c.byref(origin),
@@ -235,14 +242,23 @@ class LayeredWindow:
             )
         if opts.visible and not self._shown:
             api.show(self.handle, 4)  # SW_SHOWNOACTIVATE
+            if self._desktop:
+                self._place_desktop(opts, size)
             if opts.pinned:
                 api.check(api.position(self.handle, -1, 0, 0, 0, 0, _NOACTIVATE | _NOSIZE | 2))
             self._shown = True
 
+    def _place_desktop(self, opts: PetSettings, size: Point):
+        assert self._desktop and self.handle
+        x, y = self._desktop.origin(api, self.handle, opts.x or 0, opts.y or 0)
+        api.check(api.position(self.handle, self._desktop.after, x, y, *size, _NOACTIVATE))
+        self._desktop.verify(api, self.handle)
+
     def _configure(self, opts: PetSettings, *, first=False):
         old = self._options
         size = opts.size(self._logical)
-        opts = _work(opts, size) if not first else opts
+        if not first:
+            opts, self.workarea = _work(opts, size)
         self._options = opts
         if self._down is not None and (
             opts.click_through or not opts.visible or not opts.draggable
@@ -267,9 +283,12 @@ class LayeredWindow:
                 api.attributes(self.handle, _COLORREF, max(1, round(opts.opacity * 255)), flags)
             )
         flags = _NOACTIVATE if first or opts.pinned != old.pinned else _NOACTIVATE | _NOZORDER
-        api.check(
-            api.position(self.handle, -1 if opts.pinned else -2, opts.x, opts.y, *size, flags)
-        )
+        if self._desktop:
+            self._place_desktop(opts, size)
+        else:
+            api.check(
+                api.position(self.handle, -1 if opts.pinned else -2, opts.x, opts.y, *size, flags)
+            )
         if self._frame is not None and opts.visible:
             self._write(self._frame)
         return opts

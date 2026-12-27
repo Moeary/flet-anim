@@ -41,7 +41,7 @@ def dependencies(*, environment=None):
             if "pypi" in p
         }
         stack = [
-            Requirement("flet-anim[live2d,spine,lottie,rive]"),
+            Requirement("flet-anim[live2d,spine,lottie,rive,wallpaper]"),
             Requirement("flet[desktop]==" + FLET_VERSION),
         ]
         seen = set()
@@ -56,7 +56,15 @@ def dependencies(*, environment=None):
                     continue
                 seen.add((key, extra))
                 context = default_environment()
-                context.update(python_version=minor, python_full_version=minor + ".0", extra=extra)
+                context.update(
+                    python_version=minor,
+                    python_full_version=minor + ".0",
+                    sys_platform="win32",
+                    platform_system="Windows",
+                    platform_machine="AMD64",
+                    os_name="nt",
+                    extra=extra,
+                )
                 for item in pkg.get("requires_dist", []):
                     sub = Requirement(item)
                     if sub.marker is None or sub.marker.evaluate(context):

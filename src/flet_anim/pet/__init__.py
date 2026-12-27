@@ -8,13 +8,15 @@ import logging
 import math
 import sys
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Generic, Self, TypeVar, Unpack, overload
+from typing import Any, Generic, Literal, Self, TypeVar, Unpack, overload
 
 import flet as ft
 
+from .._python import mobile_host
+from ..actions import ActionRef
 from ..core.session import Frame, finish_cleanup
 from ..core.view import AnimationView
 from ..live2d import Live2D
@@ -30,10 +32,19 @@ from ._window import (
     PetSettings,
     Point,
     Surface,
+    beside,
     model_point,
 )
 
-__all__ = ["DesktopPet", "PetCloseError", "PetMode", "PetSettings", "summon"]
+__all__ = [
+    "DesktopPet",
+    "PetCloseError",
+    "PetMode",
+    "PetSettings",
+    "play_desktop",
+    "play_wallpaper",
+    "summon",
+]
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=AnimationView)
@@ -47,12 +58,22 @@ def _desktop_page(page: ft.Page | None) -> ft.Page | None:
         context = ft.context.page
     if sys.platform == "emscripten" or any(p is not None and p.web for p in (page, context)):
         raise RuntimeError("Desktop pets require a local desktop application, not a web session")
-    if sys.platform not in ("linux", "darwin", "win32"):
+    if mobile_host() or sys.platform not in ("linux", "darwin", "win32"):
         raise RuntimeError("Desktop pets support Windows, macOS and Linux")
     return page if page is not None else context
 
 
-def _surface(backend: Backend, logical: Point, notify: Notify) -> Surface:
+def _surface(backend: Backend | Literal["wallpaper"], logical: Point, notify: Notify) -> Surface:
+    if backend == "wallpaper":
+        if sys.platform == "darwin":
+            from ._mac_wallpaper import MacWallpaper
+
+            return MacWallpaper(logical, notify)
+        if sys.platform == "linux":
+            from ._linux_wallpaper import LinuxWallpaper
+
+            return LinuxWallpaper(logical, notify)
+        backend = "win32"
     if backend not in ("auto", "win32", "flet"):
         raise ValueError("backend must be 'auto', 'win32' or 'flet'")
     if backend == "win32" or (backend == "auto" and sys.platform == "win32"):
@@ -96,6 +117,7 @@ class DesktopPet(Generic[T]):
         self._owner = owner
         self._on_close = on_close
         self._settings = settings
+        self._interaction = (False, True)
         # A MOVED event from AppKit reports the geometry of a bottom-right
         # alignment. It is not an explicit request to zoom about the center.
         self._auto_corner = sys.platform == "darwin" and settings.x is None
@@ -105,7 +127,9 @@ class DesktopPet(Generic[T]):
             round(player.height or player._size[1]),
         )
         settings.size(self._logical)
-        self._surface = _surface(backend, self._logical, self._post)
+        self._backend = backend
+        self._surface = self._make_surface(settings)
+        self._suspended = False
         self._lock = asyncio.Lock()
         self._error: str | None = None
         self._failures: tuple[Exception, ...] = ()
@@ -113,6 +137,22 @@ class DesktopPet(Generic[T]):
         self._lifetime: asyncio.Task[None] | None = None
         self._scroll: asyncio.Task[None] | None = None
         self._steps = 0
+
+    def _make_surface(self, settings: PetSettings) -> Surface:
+        def notify(kind: str, x: int = 0, y: int = 0) -> None:
+            self._post(kind, x, y, sender=surface)
+
+        if self._backend not in ("auto", "win32", "flet"):
+            raise ValueError("backend must be 'auto', 'win32' or 'flet'")
+        wallpaper = settings.mode == PetMode.WALLPAPER
+        if (
+            wallpaper
+            and self._backend != "auto"
+            and not (self._backend == "win32" and sys.platform == "win32")
+        ):
+            raise ValueError("Wallpaper playback needs the native backend. Use backend='auto'.")
+        surface = _surface("wallpaper" if wallpaper else self._backend, self._logical, notify)
+        return surface
 
     @property
     def settings(self) -> PetSettings:
@@ -145,9 +185,9 @@ class DesktopPet(Generic[T]):
                 self._settings = await self._surface.open(self._settings)
                 if self._closing.is_set():
                     raise RuntimeError("Desktop window closed while starting")
-                if self._settings.visible:
+                if self._settings.visible and not self._suspended:
                     self.showing.set()
-                self.player._attach_output(self)
+                self.player._attach_output(self, timeout=timeout)
                 _active.add(self)
                 self._lifetime = asyncio.create_task(self._watch(), name="flet-anim-pet")
                 await self.player.flush(timeout=timeout)
@@ -227,16 +267,22 @@ class DesktopPet(Generic[T]):
                         log.exception("Error in desktop pet close handler")
 
     async def present(self, frame: Frame) -> None:
-        await self._surface.draw(frame)
+        async with self._lock:
+            await self._surface.draw(frame)
 
     def playback_ended(self, error: str | None) -> None:
         self._error = error
         self._closing.set()
 
-    def _post(self, kind: str, x: int = 0, y: int = 0) -> None:
+    def _post(self, kind: str, x: int = 0, y: int = 0, *, sender: Surface | None = None) -> None:
+        # Retiring a window after a mode switch may post a late close event.
+        def deliver():
+            if sender is None or self._surface is sender:
+                self._handle(kind, x, y)
+
         if not self.loop.is_closed():
             with suppress(RuntimeError):
-                self.loop.call_soon_threadsafe(self._handle, kind, x, y)
+                self.loop.call_soon_threadsafe(deliver)
 
     def _handle(self, kind: str, x: int, y: int) -> None:
         if self._closing.is_set():
@@ -247,6 +293,13 @@ class DesktopPet(Generic[T]):
             return
         if kind == "close":
             self._closing.set()
+            return
+        if kind == "suspend":
+            self._suspended = bool(x)
+            if self._suspended:
+                self.showing.clear()
+            elif self.settings.visible:
+                self.showing.set()
             return
         if kind == "drag_start":
             self._auto_corner = False
@@ -292,10 +345,34 @@ class DesktopPet(Generic[T]):
         if self._closing.is_set():
             raise RuntimeError("This desktop pet is closed")
 
+    async def _switch_host(self, settings: PetSettings) -> Surface:
+        """Keep the same renderer and retire the old window only after a successful draw."""
+        host = self._make_surface(settings)
+        try:
+            async with asyncio.timeout(30):
+                resolved = await host.open(settings)
+                if self.player._latest is not None:
+                    await host.draw(self.player._latest)
+                self._check()
+        except BaseException:
+            await finish_cleanup(asyncio.create_task(host.close()))
+            raise
+        old, self._surface = self._surface, host
+        self._settings = resolved
+        self._suspended = bool(getattr(host, "suspended", False))
+        return old
+
     async def configure(self, **changes: Unpack[Changes]) -> None:
         """Apply a group of window changes without restarting the model or clock."""
         async with self._lock:
             self._check()
+            was_wallpaper = self.settings.mode == PetMode.WALLPAPER
+            if "mode" in changes and changes["mode"] != self.settings.mode:
+                if was_wallpaper:
+                    changes.setdefault("click_through", self._interaction[0])
+                    changes.setdefault("draggable", self._interaction[1])
+                if changes["mode"] == PetMode.WALLPAPER:
+                    changes.setdefault("topmost", None)
             settings = replace(self._settings, **changes)
             width, height = settings.size(self._logical)
             corner = self._corner_limit
@@ -324,16 +401,25 @@ class DesktopPet(Generic[T]):
                     )
             if settings == self._settings and "x" not in changes:
                 return
-            self._settings = await self._surface.apply(settings)
+            old = None
+            if (settings.mode == PetMode.WALLPAPER) != was_wallpaper:
+                interaction = self.settings.click_through, self.settings.draggable
+                old = await self._switch_host(settings)
+                if not was_wallpaper:
+                    self._interaction = interaction
+            else:
+                self._settings = await self._surface.apply(settings)
             if "x" in changes:
                 self._auto_corner = sys.platform == "darwin" and changes["x"] is None
                 self._corner_limit = None
             else:
                 self._corner_limit = corner
-            if settings.visible:
+            if settings.visible and not self._suspended:
                 self.showing.set()
             else:
                 self.showing.clear()
+            if old is not None:
+                await finish_cleanup(asyncio.create_task(old.close()))
 
     async def move_to(self, x: int, y: int) -> None:
         await self.configure(x=x, y=y)
@@ -477,7 +563,8 @@ async def summon(
     Pass an unmounted player to keep its typed control methods, or a trusted local path
     plus Player options. Already mounted Spine and Live2D players are cloned without
     callbacks. Awaiting this call waits for the first frame. A right click
-    dismisses the pet. Set visible=False to prime the first frame and park it.
+    dismisses interactive pets. Wallpapers always pass clicks through.
+    Set visible=False to prime the first frame and park it.
     Browser sessions cannot spawn windows on the server.
     """
     context = _desktop_page(page)
@@ -510,6 +597,14 @@ async def summon(
     elif isinstance(source, (str, Path, Model)):
         player_options.setdefault("width", 320)
         player_options.setdefault("height", 320)
+        if options.mode == PetMode.WALLPAPER:
+            player_options.setdefault("fps", 24)
+            if sys.platform == "darwin" and "pixel_ratio" not in player_options:
+                # Render small panels at Retina resolution, capping automatic
+                # supersampling at 640 pixels to keep several players affordable.
+                side = max(player_options["width"], player_options["height"])
+                if 0 < side < 640:
+                    player_options["pixel_ratio"] = min(2, 640 / side)
         view = (
             source.player(**player_options)
             if isinstance(source, Model)
@@ -519,9 +614,143 @@ async def summon(
             raise TypeError("Rive requires a Flutter artboard. Use a frame-based player.")
         if not view.visible:
             raise ValueError("A new desktop pet must be visible")
+        if (
+            options.mode in (PetMode.DESKTOP, PetMode.WALLPAPER)
+            and isinstance(view, Live2D)
+            and not {"motion", "action", "shuffle", "behavior"}.intersection(player_options)
+        ):
+            # Queue this before mounting so the very first pose has a track.
+            # Never override an existing player's own playback decisions.
+            from ..live2d.resources import desktop_motion
+
+            if idle := desktop_motion(Path(view.src)):
+                view.play_motion(*idle, loop=player_options.get("loop", True))
         player = view
     else:
         raise TypeError("Provide an unmounted animation player or a local model path")
     pet = DesktopPet(player, options, backend, context, on_close)
     await pet._open(timeout)
     return pet
+
+
+async def _play_until_closed(
+    source: AnimationView | str | Path | Model,
+    *,
+    seconds: float | None = None,
+    tap_action: ActionRef | None = None,
+    ready: Callable[[DesktopPet[Any]], None] | None = None,
+    companions: tuple[AnimationView | str | Path | Model, ...] = (),
+    **options: Any,
+) -> None:
+    if seconds is not None and (not math.isfinite(seconds) or seconds <= 0):
+        raise ValueError("seconds must be finite and positive")
+    if not options.get("visible", True):
+        raise ValueError("Use await summon() to start a hidden desktop player")
+    if tap_action is not None and options.get("click_through"):
+        raise ValueError("A click-through window cannot receive tap actions")
+    options.setdefault("mode", PetMode.DESKTOP)
+    if options["mode"] == PetMode.WALLPAPER:
+        if tap_action is not None:
+            raise ValueError("Wallpaper windows pass clicks through and cannot receive tap actions")
+    elif companions:
+        raise ValueError("Additional animations require wallpaper mode")
+    if not isinstance(source, AnimationView) and (
+        options.get("motion") is not None or options.get("action") is not None
+    ):
+        options.setdefault("loop", True)
+    async with AsyncExitStack() as stack:
+        pet = await stack.enter_async_context(await summon(source, **options))
+        pets = [pet]
+        for other in companions:
+            # Prime each companion offscreen. Its logical dimensions may
+            # differ from the previous player's, especially for existing views.
+            common = {"mode", "backend", "scale", "opacity", "mirror", "timeout"}
+            if not isinstance(other, AnimationView):
+                common.update(("width", "height", "fps", "pixel_ratio"))
+            extra = {key: options[key] for key in common if key in options}
+            item = await stack.enter_async_context(await summon(other, visible=False, **extra))
+            occupied = []
+            for placed in pets:
+                px, py = placed.settings.x or 0, placed.settings.y or 0
+                occupied.append((px, py, px + placed.size[0], py + placed.size[1]))
+            bounds = getattr(pet._surface, "workarea", None)
+            if bounds is None:
+                bounds = (
+                    0,
+                    0,
+                    (item.settings.x or 0) + item.size[0] + CORNER_MARGIN,
+                    (item.settings.y or 0) + item.size[1] + CORNER_MARGIN,
+                )
+            x, y = beside(bounds, occupied, item.size)
+            await item.configure(x=x, y=y, visible=True)
+            pets.append(item)
+        if tap_action is not None:
+            actor = pet.player
+            if not isinstance(actor, (Spine, Live2D)):
+                raise ValueError("Tap actions apply to Live2D and Spine")
+            try:
+                actor.on_tap("*", motion=actor.actions.resolve(tap_action))
+            except (KeyError, IndexError) as exc:
+                raise ValueError(f"Unknown tap action {tap_action!r}") from exc
+        if ready is not None:
+            for item in pets:
+                ready(item)
+        waiters = [asyncio.create_task(item.wait_closed()) for item in pets]
+        try:
+            done, _ = await asyncio.wait(
+                waiters, timeout=seconds, return_when=asyncio.FIRST_COMPLETED
+            )
+            for waiter in done:
+                waiter.result()
+            for item in pets:
+                if item.last_error:
+                    raise RuntimeError(item.last_error)
+        finally:
+            for waiter in waiters:
+                waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+
+
+def play_desktop(
+    source: AnimationView | str | Path | Model,
+    *,
+    seconds: float | None = None,
+    tap_action: ActionRef | None = None,
+    **options: Any,
+) -> None:
+    """Play directly in a transparent desktop window until dismissed.
+
+    For standalone scripts. The window starts at the bottom right, behind
+    other apps when they cover it. Pass topmost=True to keep it in front.
+    Options are forwarded to summon(). In an async app, await summon()
+    directly to retain the player handle and control its lifetime.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        mode = options.get("mode", PetMode.DESKTOP)
+        raise RuntimeError(f'Inside an event loop, use await summon(source, mode="{mode}")')
+    try:
+        asyncio.run(_play_until_closed(source, seconds=seconds, tap_action=tap_action, **options))
+    except KeyboardInterrupt:
+        pass
+
+
+def play_wallpaper(
+    source: AnimationView | str | Path | Model,
+    *others: AnimationView | str | Path | Model,
+    seconds: float | None = None,
+    **options: Any,
+) -> None:
+    """Play one or more local animations behind apps until closed or interrupted.
+
+    Run on the main thread. The original desktop image stays in place. Window
+    options such as x, y, scale and opacity follow summon(). Extra players
+    prefer the left side, wrapping when needed. In an async desktop application,
+    use await summon(source, mode="wallpaper") to manage each handle directly.
+    """
+    if "mode" in options:
+        raise TypeError("play_wallpaper already selects wallpaper mode")
+    play_desktop(source, seconds=seconds, mode=PetMode.WALLPAPER, companions=others, **options)

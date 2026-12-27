@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.9.0 · Desktop runtimes and live wallpapers
+
+Install with `python -m pip install --upgrade flet-anim`. On supported systems, pip selects a desktop wheel containing the native runtimes and sample assets. Try `flet-anim play --wallpaper --sample spine`. Press Ctrl+C to stop.
+
+**Review the [third-party terms](https://github.com/Moeary/flet-anim/blob/v0.9.0/THIRD_PARTY.md) before downloading.** Users and developers who download, install or use the bundled components agree to their applicable licenses. Developers remain responsible for any required editor and publication licenses.
+
+### Desktop, web and Android
+
+- Add real-time wallpaper playback with `play --wallpaper`, `--add`, `anim.play_wallpaper(...)` and `PetMode.WALLPAPER`. Use AppKit on macOS, an Explorer desktop host on Windows, and GTK on X11 or Wayland layer-shell. Switch between wallpaper and desktop windows while retaining the running player.
+- Add an experimental Android live wallpaper app with an offline Lumi sample, local ZIP import for Live2D and Spine, size and height controls, and Android's wallpaper picker. Build it separately with `pixi run --locked -e platforms android-wallpaper --sdk PATH`.
+
+- Let Studio add a preview to the wallpaper layer and restore its layout. Set `--timeout` to allow slower renderers more time to load a desktop model without changing the deadline for later frames.
+- Play an animation directly in a transparent corner window with `flet-anim play --desktop` or `anim.play_desktop(path)`. Live2D starts an available idle motion automatically. Use `--tap-action` with Live2D or Spine to play a reaction and resume the loop.
+- Open one animation from a phone with `play --web` on the computer. Each browser tab gets its own timeline and touch controls. Embedded Android and iOS hosts now report unsupported desktop renderers before trying to spawn a process.
+
+### Installation and packaging
+
+- Let pip select a desktop wheel by name on Windows x64, glibc Linux x86_64 and ARM64, and macOS 26+ on Apple Silicon and Intel. Check `doctor` for the installed `wheel_tag`. Other platforms can fall back to the portable distribution.
+- Add `platform-wheels` and `platform-check` to the locked Pixi `platforms` environment. Check binary architecture, library dependencies, notices and pip selection for Python 3.11–3.14. Platform release jobs are opt-in and test the staged wheels on each target before publication.
+
+- Build an integrated desktop wheel with `pixi run --locked desktop-wheel`. It includes five Spine families, the Cubism bridge and Core, native notices and all 12 sample sets. pip installs the desktop, graphics, Lottie and Rive dependencies. The portable wheel and sdist stay separate.
+- Show applicable Live2D and Spine terms before download and with `python -m flet_anim licenses`. Downloading, installing or using the respective runtime constitutes acceptance. Builds and playback no longer require a checkbox, terminal input or per-account file. Existing `--accept-license` invocations still work.
+- Report resolved Live2D libraries and bundled samples in `doctor`. Validate the active CPU slice of universal macOS Core libraries.
+### Model playback
+
+- Read Spine animation inputs with `await actor.get_local_pose(deform=True)`. The optional bridge query returns local bone transforms, constraints and slots in draw order. Check `info.get("local_pose")` after startup.
+- Seek selected Spine overlays and the main track together with `actor.seek(t, overlays={1: t1})`. Check `info.get("seek_overlays")` for runtime support.
+- Rewind the Cubism clock, breathing and physics on Live2D seeks and restarts with the updated ABI 1 bridge. Use `reset_dynamics()` independently when `info.get("reset_dynamics")` is true. Replacing a physics rig or pose releases the old one.
+- Render Live2D model opacity on the finished frame, and apply standalone part curves alongside native pose groups. Read the active motion's opacity with `actor.model_opacity`.
+- Play single-key Live2D curves as constant tracks. Group model, parameter and part opacity curves in runtime order and report incomplete segments before native playback. Motion files on disk stay unchanged.
+### Studio and controls
+
+- Inspect transparent PNG crops and animation first frames in Studio. Zoom, pan or play a short loop in the export dialog without changing the saved composition.
+- Use `export_frame_durations()` to calculate the sample count and encoded timing before rendering. Studio uses the same calculation to estimate memory and output length.
+- Preview frames while dragging `AnimationTimeline` and restore playback on release. Set `live_scrub=False` to seek only at the end of the drag.
+- Step to adjacent frame boundaries with `AnimationTimeline.step(±1)`. Live2D uses the active motion's `motion_fps` when available.
+- Search Live2D parameters by label or ID, enter precise values, inspect holds and release them together in `ParameterEditor`. Studio also follows the current pose, mirrors models and exports stills or clips.
+- Render at independent pixel dimensions using `session(size=...)` or `export(size=...)`. Save the displayed PNG with `save_frame()`, optionally trim transparent margins and report animation export progress through `on_progress`. A cancelled encoding task now discards its staged file before it can replace an existing export.
+- Apply Live2D expression changes immediately on paused frames. Anchor motion and face transitions before the first nonzero time step. Preserve pending appearance changes and explicit lip-sync values when cloning.
+- Start an export at an absolute position with `export(start=...)`. Expose the actual pixel dimensions as `render_size`. Allow exports next to an explicit list of image frames while protecting the original files.
+- Search action keys and labels with `ActionCatalog.search()` or `actions --search`. Results retain their playback indices. Rebinding a motion picker refreshes labels even when group indices match.
+- Preserve distinct Live2D expressions with the same file stem during discovery and recognize mixed-case extensions.
+- Resolve a shared Spine atlas for `-pro` and `-ess` exports when the plain atlas and its PMA variant are both present.
+- Release players mounted by `page.render()` in `close_desktop()`. Abort exports if a later frame reports a renderer error.
+
 ## 0.8.0 · On-demand examples and model actions
 
 - License FletAnim's own code, documentation and original samples under Apache-2.0.

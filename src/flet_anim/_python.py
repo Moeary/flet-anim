@@ -1,8 +1,19 @@
 """Tell a Python environment from a packaged application, which has no command line."""
 
+import os
 import re
 import sys
 from pathlib import Path
+
+
+def mobile_host() -> str | None:
+    """Detect embedded Python, independent of the device viewing a web page."""
+    if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+        return "Android"
+    if sys.platform == "ios":
+        return "iOS"
+    # Flet's embedded Python can also report linux or darwin.
+    return {"android": "Android", "ios": "iOS"}.get(os.getenv("FLET_PLATFORM", ""))
 
 
 def has_python() -> bool:

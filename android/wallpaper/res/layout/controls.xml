@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp"
+        android:layout_marginTop="8dp" android:gravity="center_vertical">
+        <TextView style="@style/Label" android:text="@string/zoom" android:labelFor="@id/zoom" />
+        <SeekBar android:id="@+id/zoom" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:min="25" android:max="125" />
+        <TextView android:id="@+id/percent" android:layout_width="48dp"
+            android:layout_height="wrap_content" android:gravity="end"
+            android:textSize="14sp" android:textColor="#ABF5E9" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp"
+        android:gravity="center_vertical">
+        <TextView style="@style/Label" android:text="@string/offset" android:labelFor="@id/offset" />
+        <SeekBar android:id="@+id/offset" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:max="100" />
+        <TextView android:id="@+id/vertical" android:layout_width="48dp"
+            android:layout_height="wrap_content" android:gravity="end"
+            android:textSize="14sp" android:textColor="#ABF5E9" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp">
+        <Button android:id="@+id/choose" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:text="@string/import_zip" style="@style/Action"/>
+        <Button android:id="@+id/reset" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:text="@string/reset" style="@style/Action"/>
+    </LinearLayout>
+    <Button android:id="@+id/apply" android:layout_width="match_parent"
+        android:layout_height="56dp" android:text="@string/apply" android:enabled="false"
+        style="@style/Action" android:backgroundTint="#79E2D5" android:textColor="#092139" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:textSize="13sp" android:textColor="#96AEC7"
+        android:lineSpacingExtra="2dp" android:text="@string/tip" />
+</LinearLayout>

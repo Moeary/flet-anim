@@ -209,6 +209,8 @@ class Renderer:
                 "pages": len(self.textures),
                 "binary": source.binary,
                 "controls": sk.can_control,
+                "seek_overlays": sk.can_seek_tracks,
+                "local_pose": sk.can_read_locals,
                 "events": sk.event_names,
                 "constraints": sk.constraints,
             }
@@ -336,6 +338,16 @@ class Renderer:
             track, animation, loop, mix, alpha, *options = args
             if options:
                 self.skeleton.require_control()
+            if (
+                self.skeleton.family == "3.8"
+                and not self.skeleton.can_seek_tracks
+                and self.skeleton.can_control
+                and track in self.overlays
+                and not mix
+                and (animation is None or animation in self.skeleton.animations)
+            ):
+                # The old 3.8 entry pool did not reset the previous blend mode.
+                self.skeleton.set_track(track, "additive", False)
             if animation is None:
                 self.skeleton.clear_overlay(track, mix)
                 self.overlays.pop(track, None)
@@ -399,6 +411,15 @@ class Renderer:
                 raise ValueError("Cannot seek without an animation")
             if not math.isfinite(args[0]) or args[0] < 0:
                 raise ValueError("Time must be finite and non-negative")
+            positions = args[1] if len(args) > 1 else ()
+            if positions:
+                if not self.skeleton.can_seek_tracks:
+                    raise ValueError("Update the Spine bridge for multi-track seeking")
+                for track, time in positions:
+                    if type(track) is not int or track not in self.overlays:
+                        raise ValueError(f"No active overlay on track {track}")
+                    if type(time) not in (float, int) or not 0 <= time <= 3.40282346e38:
+                        raise ValueError("Invalid overlay time")
             # Changing track time alone keeps the old mix weight. At delta=0
             # that can leave the previous pose visible for every scrub position.
             # Reset track zero only, retaining overlays and the Python queue.
@@ -411,8 +432,9 @@ class Renderer:
                     pass
                 self._set_rate(self.rate, self.reverse)
                 self._base_mixed = False
-            self.time = self._track_time(args[0])
-            self.skeleton.seek(self.time)
+            target = self._track_time(args[0])
+            self.skeleton.seek(target, positions)
+            self.time = target
         elif name == "view":
             self.view = args
         elif name == "mirror":
@@ -552,6 +574,9 @@ class Renderer:
         # swallow it. Keep it for the next step that advances.
         dx, dy = self._shove
         self._shove = dx + x1 - x0, dy + y1 - y0
+
+    def get_local_pose(self, *, deform=False):
+        return self.skeleton.local_pose(deform=deform)
 
     def get_shapes(self):
         if not self.projection:

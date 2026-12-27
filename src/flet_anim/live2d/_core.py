@@ -1,7 +1,7 @@
 """Read access to the proprietary Cubism Core through its public C functions.
 
-The library is the one named by the application or installed by build-live2d,
-never one supplied by a model. FletAnim does not distribute it.
+The library comes from the application, the desktop wheel or a local build.
+Model directories are never searched for native code.
 """
 
 import ctypes as c

@@ -29,7 +29,7 @@ from .desktop import close_desktop, run_desktop
 from .diagnostics import probe
 from .dragonbones import DragonBones
 from .examples import example_status, fetch_examples
-from .export import export_animation
+from .export import export_animation, export_frame_durations
 from .images import AnimatedImage, Gif, ImageSequence, SpriteSheet
 from .inspection import inspect_model
 from .inspector import ModelInspector
@@ -46,7 +46,15 @@ from .model import (
     probe_model,
     validate_model,
 )
-from .pet import DesktopPet, PetCloseError, PetMode, PetSettings, summon
+from .pet import (
+    DesktopPet,
+    PetCloseError,
+    PetMode,
+    PetSettings,
+    play_desktop,
+    play_wallpaper,
+    summon,
+)
 from .pet.controller import PetController
 from .pet.manager import PetManager
 from .player import Player, detect
@@ -61,6 +69,10 @@ from .structure import (
     Layer,
     LayerMesh,
     LayerPose,
+    LocalBone,
+    LocalConstraint,
+    LocalPose,
+    LocalSlot,
     ModelPose,
     ModelStructure,
     Parameter,
@@ -71,7 +83,7 @@ from .structure import (
 from .web import run_web, web_app
 from .widgets import AnimationTimeline, MotionPlayer, ParameterEditor, SkinSelector
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 __all__ = [
     "Action",
     "ActionCatalog",
@@ -95,6 +107,10 @@ __all__ = [
     "Layer",
     "LayerMesh",
     "LayerPose",
+    "LocalBone",
+    "LocalConstraint",
+    "LocalPose",
+    "LocalSlot",
     "Live2D",
     "Model",
     "ModelBehavior",
@@ -137,6 +153,8 @@ __all__ = [
     "check_backend",
     "close_desktop",
     "probe",
+    "play_desktop",
+    "play_wallpaper",
     "detect",
     "run_desktop",
     "setup_live2d",
@@ -149,6 +167,7 @@ __all__ = [
     "web_app",
     "validate_model",
     "export_animation",
+    "export_frame_durations",
     "find_models",
     "inspect_model",
 ]

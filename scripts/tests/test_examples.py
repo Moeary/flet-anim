@@ -26,6 +26,21 @@ def offline_env(tmp_path, monkeypatch):
     return root
 
 
+def committed_examples(tmp_path):
+    """Check all packaged hashes against the committed examples, even during Studio edits."""
+    if not (SOURCE.parent / ".git").exists():
+        return SOURCE
+    archive = tmp_path / "checkout.zip"
+    # HEAD is also present in shallow CI clones. A commit without its follow-up
+    # pin still fails the full import, just like a downloaded source archive.
+    subprocess.run(
+        ["git", "archive", "--format=zip", "-o", str(archive), "HEAD", "examples"],
+        cwd=SOURCE.parent,
+        check=True,
+    )
+    return archive
+
+
 async def test_missing_examples_never_fetch_or_change_diagnostics(tmp_path, monkeypatch):
     root = offline_env(tmp_path, monkeypatch)
     assert anim.examples_dir() == root
@@ -56,12 +71,23 @@ def test_requested_components_only_and_no_import_side_effects(tmp_path, monkeypa
     examples._download.assert_not_called()
     with pytest.raises(FileNotFoundError, match="fetch gif"):
         anim.sample("gif")
-    anim.fetch_examples(source=SOURCE)
+    anim.fetch_examples(source=committed_examples(tmp_path))
     index = anim.example_status()
     assert all(part["ready"] for part in index["components"].values())
     assert not index["changed"] and len(index["revision"]) == 40
     assert len(list(anim.sample("sequence").glob("*.png"))) == 24
     assert anim.sample("spine", root=SOURCE).is_file()
+
+
+def test_unpinned_local_script_cannot_be_installed(tmp_path, monkeypatch):
+    root = offline_env(tmp_path, monkeypatch)
+    source = tmp_path / "working"
+    source.mkdir()
+    (source / "minimal.py").write_bytes((SOURCE / "minimal.py").read_bytes() + b"\n# edit\n")
+    with pytest.raises(ValueError, match="checksum mismatch: minimal.py"):
+        anim.fetch_examples("minimal", source=source)
+    assert not root.exists()
+    examples._download.assert_not_called()
 
 
 def test_bad_remote_content_cannot_partially_install_or_run(tmp_path, monkeypatch):

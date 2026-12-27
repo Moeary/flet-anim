@@ -86,6 +86,17 @@ create = _bind(
     user, "CreateWindowExW", H, D, w.LPCWSTR, w.LPCWSTR, D, INT, INT, INT, INT, H, H, H, P
 )
 destroy = _bind(user, "DestroyWindow", w.BOOL, H)
+shell = _bind(user, "GetShellWindow", H)
+find_ex = _bind(user, "FindWindowExW", H, H, H, w.LPCWSTR, w.LPCWSTR)
+process = _bind(user, "GetWindowThreadProcessId", D, H, P)
+is_visible = _bind(user, "IsWindowVisible", w.BOOL, H)
+is_window = _bind(user, "IsWindow", w.BOOL, H)
+get_window = _bind(user, "GetWindow", H, H, w.UINT)
+parent = _bind(user, "GetParent", H, H)
+screen_to_client = _bind(user, "ScreenToClient", w.BOOL, H, P)
+send_timeout = _bind(
+    user, "SendMessageTimeoutW", S, H, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, P
+)
 position = _bind(user, "SetWindowPos", w.BOOL, H, H, INT, INT, INT, INT, w.UINT)
 show = _bind(user, "ShowWindow", w.BOOL, H, INT)
 style = _bind(user, "SetWindowLongPtrW" if c.sizeof(H) == 8 else "SetWindowLongW", S, H, INT, S)

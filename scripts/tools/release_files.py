@@ -23,6 +23,17 @@ if VERSION != _version(ROOT / "runtime"):
 STUDIO = ROOT / "build" / f"desktop-{VERSION}"
 MAIN_WHEEL = DIST / f"flet_anim-{VERSION}-py3-none-any.whl"
 SDIST = DIST / f"flet_anim-{VERSION}.tar.gz"
+# Project-owned bridge sources only. A vendor SDK copied under native/ is not an input.
+NATIVE_SOURCES = (
+    "flet_anim/spine/native/bridge.cpp",
+    "flet_anim/spine/native/CMakeLists.txt",
+    "flet_anim/live2d/native/core.cpp",
+    "flet_anim/live2d/native/bridge.hpp",
+    "flet_anim/live2d/native/bridge.cpp",
+    "flet_anim/live2d/native/CMakeLists.txt",
+    "flet_anim/live2d/native/GL/gl.h",
+    "flet_anim/live2d/native/GL/glew.h",
+)
 
 
 def runtime_wheel():

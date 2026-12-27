@@ -1,29 +1,22 @@
 """Opt-in, hash-checked local build. Neither importing nor mounting downloads code."""
 
 import argparse
-import hashlib
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import urllib.request
 from pathlib import Path, PurePosixPath
 
 from .platforms import (
-    architecture,
+    BuildTarget,
+    bridge_record,
     build_errors,
-    check_library,
-    deployment_target,
+    digest,
     open_archive,
     require_cmake,
 )
-from .runtime import ABI, LIBRARY, PINS, runtime_home
-
-
-def _digest(archive: Path) -> str:
-    with archive.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+from .runtime import ABI, NOTICE, PINS, runtime_home
 
 
 def fetch(family: str, cache: Path, offline: bool) -> Path:
@@ -39,10 +32,10 @@ def fetch(family: str, cache: Path, offline: bool) -> Path:
             part = Path(tmp) / "source.zip"
             with urllib.request.urlopen(url, timeout=120) as src, part.open("wb") as dst:
                 shutil.copyfileobj(src, dst, 1024 * 1024)
-            if _digest(part) != expected:
+            if digest(part) != expected:
                 raise ValueError(f"Unexpected SHA256 for {url}")
             part.replace(archive)
-    elif _digest(archive) != expected:
+    elif digest(archive) != expected:
         raise ValueError(f"{archive} is damaged. Delete it and try again")
     return archive
 
@@ -71,8 +64,17 @@ def unpack(archive: Path, root: Path) -> None:
         raise ValueError("Missing Spine runtime notice")
 
 
-def build(family: str, cache: Path, offline: bool, jobs: int) -> Path:
-    dest = runtime_home() / f"abi{ABI}" / family
+def build(
+    family: str,
+    cache: Path,
+    offline: bool,
+    jobs: int,
+    *,
+    target: BuildTarget | None = None,
+    home: Path | None = None,
+) -> Path:
+    target = target or BuildTarget()
+    dest = (home or runtime_home()) / f"abi{ABI}" / family
     require_cmake()
     archive = fetch(family, cache, offline)
     native = Path(__file__).resolve().parent / "native"
@@ -81,57 +83,33 @@ def build(family: str, cache: Path, offline: bool, jobs: int) -> Path:
         root = Path(tmp)
         src = root / "source"
         unpack(archive, src)
-        generator = []
-        if not os.getenv("CMAKE_GENERATOR") and os.name == "nt" and shutil.which("mingw32-make"):
-            generator = ["-G", "MinGW Makefiles"]
-        if sys.platform == "darwin":
-            generator.extend(
-                [
-                    f"-DCMAKE_OSX_ARCHITECTURES={architecture()}",
-                    f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment_target()}",
-                ]
-            )
-        out = root / "build"
-        subprocess.run(
-            [
-                "cmake",
-                "-S",
-                native,
-                "-B",
-                out,
-                *generator,
-                "-DCMAKE_BUILD_TYPE=Release",
-                f"-DFAMILY={family.replace('.', '')}",
-                f"-DSPINE_ROOT={src.as_posix()}",
-            ],
-            check=True,
+        bridge = target.compile(
+            native,
+            root,
+            "flet_spine",
+            jobs,
+            f"-DFAMILY={family.replace('.', '')}",
+            f"-DSPINE_ROOT={src.as_posix()}",
         )
-        subprocess.run(
-            ["cmake", "--build", out, "--config", "Release", "--parallel", str(jobs)], check=True
-        )
-        subprocess.run(
-            ["cmake", "--install", out, "--config", "Release", "--prefix", root / "stage"],
-            check=True,
-        )
-        check_library(root / "stage" / LIBRARY)
-        shutil.copy2(src / "LICENSE.spine-runtimes", dest)
+        notice = src / "LICENSE.spine-runtimes"
+        record = bridge_record(native, bridge, {notice.name: notice})
+        shutil.copy2(notice, dest)
         (dest / "source.txt").write_text(
-            "https://github.com/EsotericSoftware/spine-runtimes/commit/"
-            + PINS[family][0]
-            + "\nSHA256 "
-            + PINS[family][1]
-            + "\n",
+            f"https://github.com/EsotericSoftware/spine-runtimes/commit/{PINS[family][0]}\n"
+            f"SHA256 {PINS[family][1]}\n{record}",
             encoding="utf-8",
         )
         with tempfile.TemporaryDirectory(dir=dest) as staging:
-            output = Path(staging) / LIBRARY
-            shutil.copy2(root / "stage" / LIBRARY, output)
-            output.replace(dest / LIBRARY)
-    return dest / LIBRARY
+            output = Path(staging) / bridge.name
+            shutil.copy2(bridge, output)
+            output.replace(dest / bridge.name)
+    return dest / bridge.name
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="flet_anim build-spine", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="flet_anim build-spine", description=__doc__, epilog=NOTICE
+    )
     parser.add_argument("family", choices=[*PINS, "all"])
     parser.add_argument("--cache", type=Path, default=runtime_home() / "cache")
     parser.add_argument("--offline", action="store_true")
@@ -139,6 +117,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    print(NOTICE, file=sys.stderr, flush=True)
     for family in PINS if args.family == "all" else [args.family]:
         with build_errors(f"Spine {family}"):
             print(build(family, args.cache, args.offline, args.jobs))

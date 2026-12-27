@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+        android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="@string/title"
+            android:fontFamily="sans-serif-medium" android:textSize="24sp"
+            android:textColor="#EFF7FF" />
+        <Button android:id="@+id/notices" android:layout_width="wrap_content"
+            android:layout_height="48dp" android:text="@string/notices"
+            style="@android:style/Widget.Material.Button.Borderless"
+            android:textColor="#90DDD8" android:textAllCaps="false" />
+    </LinearLayout>
+    <SurfaceView android:id="@+id/preview"
+        android:layout_width="match_parent" android:layout_height="180dp"
+        android:layout_weight="1" android:contentDescription="@string/description" />
+    <TextView android:id="@+id/current" android:layout_width="match_parent"
+        android:layout_height="36dp" android:background="#101F35" android:maxLines="1"
+        android:ellipsize="middle" android:gravity="center" android:paddingHorizontal="8dp"
+        android:text="@string/loading" android:textSize="14sp" android:textColor="#ADDEED" />
+</LinearLayout>

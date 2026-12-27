@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import samples
 from .samples import SAMPLES, _cache, examples_dir
 
 # Names here are a closed list. Never treat a command argument as a URL or an archive path.
@@ -256,10 +257,15 @@ def fetch_examples(
         pending = _archive(base, missing)
     else:
         download = _github_file if github_auth else _download
-        pending = {
-            name: (_read(base, name) if base else _checked(name, download(name, timeout)))
-            for name in missing
-        }
+        bundled = _selection(tuple(SAMPLES))
+        pending = {}
+        for name in missing:
+            if base:
+                pending[name] = _read(base, name)
+            elif name in bundled and (samples._BUNDLED / name).is_file():
+                pending[name] = _read(samples._BUNDLED, name)
+            else:
+                pending[name] = _checked(name, download(name, timeout))
     for name, content in pending.items():
         target = _target(root, name)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -285,12 +291,28 @@ def example_status(*, root: str | Path | None = None) -> dict[str, Any]:
             changed.append(name)
         else:
             present.add(name)
+    bundled: set[str] = set()
+    if root is None and not os.getenv("FLET_ANIM_EXAMPLES"):
+        for key in samples.bundled_samples():
+            if (base / SAMPLES[key]).exists():
+                continue
+            try:
+                for name in _ASSETS[key]:
+                    _read(samples._BUNDLED, name)
+            except (ValueError, OSError):
+                changed.append(name)
+            else:
+                bundled.add(key)
     return {
         "directory": str(base),
         "changed": changed,
         "revision": _manifest()["revision"],
         "components": {
-            key: {"ready": all(p in present for p in group), "files": len(set(group))}
+            key: {
+                "ready": key in bundled or all(p in present for p in group),
+                "files": len(set(group)),
+                "bundled": key in bundled,
+            }
             for key, group in _GROUPS.items()
         },
     }

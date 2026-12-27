@@ -52,6 +52,10 @@ def is_source(file: Path, source: Path, options: dict[str, Any]) -> bool:
             if path.samefile(file):
                 return True
     if source.is_dir():
+        # An explicit sequence uses the first file's parent as its source.
+        # Only the files checked above belong to it, not every sibling.
+        if options.get("files"):
+            return False
         with suppress(*_READ_ERRORS, NotImplementedError):
             return any(same(path) for path in source.glob(options.get("pattern") or "*"))
         return False

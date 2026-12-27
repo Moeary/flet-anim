@@ -55,7 +55,8 @@ async def close_desktop(
         for player in players:
             if player is not None:
                 player.pause()
-        page.controls.clear()
+        # page.render() installs a root component instead of a mutable list.
+        page.controls = []
         # GTK can abort while disposing a view that is still displaying a
         # streamed texture. Wait for an empty Flutter frame before teardown.
         linux = sys.platform.startswith("linux")

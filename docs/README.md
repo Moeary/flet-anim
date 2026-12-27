@@ -11,9 +11,11 @@
 | [平台说明](guide/platforms.md) | Windows、macOS、Linux 的系统要求与已知限制 |
 | [动作表](guide/actions.md) | 按下标、名称或键选择模型动作 |
 | [模型控制](guide/model-controls.md) | 事件、换装、染色、口型、骨骼、物理和时间轴 |
-| [透明桌宠](guide/pets.md) | 独立窗口、点击反应、多窗口管理和布局 |
+| [桌面播放与透明桌宠](guide/pets.md) | `play --desktop` 自动落位、点击反应、多窗口管理和布局 |
+| [实时壁纸](guide/wallpaper.md) | 在应用下方播放多个角色，按平台检查图层，切换和退出 |
+| [Android 动态壁纸](../android/wallpaper/README.md) | 预览、导入本地模型、应用到主屏幕和构建测试 APK |
 | [模型结构](guide/inspection.md) | 图层、骨骼、网格和实时姿态 |
-| [网页](guide/web.md) | 动态网页和静态 Pyodide 站点 |
+| [网页](guide/web.md) | 手机触控预览、动态网页和静态 Pyodide 站点 |
 | [打包成程序](guide/packaging.md) | PyInstaller、`flet pack` 与运行时的收集 |
 | [示例](guide/examples.md) | 按需获取示例程序和素材 |
 

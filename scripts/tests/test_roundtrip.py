@@ -28,7 +28,9 @@ async def test_export_preserves_opaque_tiles_and_clear_margins(tmp_path, fmt):
     for image, src in zip(images, sources, strict=True):
         image.save(src)
     player = anim.ImageSequence(sources, width=64, height=64, loop=False, frame_rate=10)
-    output = await player.export(tmp_path / f"result.{fmt}", fps=10)
+    progress = []
+    output = await player.export(tmp_path / f"result.{fmt}", fps=10, on_progress=progress.append)
+    assert progress[0] == 0 and progress[-1] == 1 and progress == sorted(progress)
     # Check both a third-party decode and the library's own path.
     with Image.open(output) as image:
         assert image.n_frames == len(images)
@@ -39,6 +41,53 @@ async def test_export_preserves_opaque_tiles_and_clear_margins(tmp_path, fmt):
         for i, original in enumerate(images):
             frame = await s.frame(0 if i == 0 else 0.1)
             assert frame.image().tobytes() == original.tobytes()
+
+
+def test_export_sample_plan_respects_format_clocks_and_preallocation_limit():
+    for gif, limit, tick in ((True, 50, 10), (False, 90, 1)):
+        durations = anim.export_frame_durations(2, 120, gif=gif)
+        assert len(durations) == 2 * limit
+        assert min(durations) > 10 and sum(durations) == 2000
+        assert all(delay % tick == 0 for delay in durations)
+    assert anim.export_frame_durations(0.39, 25) == [39] * 10
+    for length in (-1, 0, float("nan"), float("inf"), 1e300):
+        with pytest.raises(ValueError):
+            anim.export_frame_durations(length)
+
+
+@pytest.mark.parametrize(("fmt", "delays"), [("gif", [40, 40]), ("webp", [38, 37])])
+async def test_short_clip_duration_is_stable_across_time_offsets(tmp_path, fmt, delays):
+    images = moving_tiles()
+    sources = [tmp_path / f"{i}.png" for i in range(len(images))]
+    for image, src in zip(images, sources, strict=True):
+        image.save(src)
+    player = anim.ImageSequence(sources, width=64, height=64, frame_rate=30, loop=True)
+    for index, seconds in enumerate((0.075, 0.725 - 0.65)):
+        output = await player.export(tmp_path / f"short-{index}.{fmt}", duration=seconds, fps=25)
+        with Image.open(output) as decoded:
+            assert decoded.n_frames == 2
+            for i, expected in enumerate(delays):
+                decoded.seek(i)
+                decoded.load()
+                assert decoded.info["duration"] == expected
+
+
+async def test_export_from_offset_defaults_to_remaining_track(tmp_path):
+    images = moving_tiles()
+    sources = [tmp_path / f"{i}.png" for i in range(len(images))]
+    for image, src in zip(images, sources, strict=True):
+        image.save(src)
+    player = anim.ImageSequence(sources, width=64, height=64, frame_rate=10, loop=True)
+    output = await player.export(tmp_path / "tail.apng", start=0.2, fps=10)
+    with Image.open(output) as decoded:
+        assert decoded.n_frames == 2
+        for index in range(2):
+            decoded.seek(index)
+            assert decoded.convert("RGBA").tobytes() == images[index + 2].tobytes()
+    original = output.read_bytes()
+    with pytest.raises(ValueError, match="Start"):
+        await player.export(output, start=0.4, duration=0.1, overwrite=True)
+    assert output.read_bytes() == original
 
 
 async def test_import_webp_cropped_frames_does_not_modify_source(tmp_path):

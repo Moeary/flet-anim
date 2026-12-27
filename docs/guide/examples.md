@@ -1,16 +1,18 @@
 # 按需获取示例
 
-使用自己的文件时，直接传入路径即可。0.8 的通用 wheel 和源码发行包不包含演示应用、模型或媒体。桌宠窗口、动作选择器、模型检查和导出接口仍可直接导入。诊断会在临时目录中生成微型测试图。安装库、`import flet_anim`、`doctor`、`sample()` 和 `examples list` 均不会为示例访问网络。
+使用自己的文件时，直接传入路径即可。0.9 的通用 wheel 和源码发行包不包含演示应用、模型或媒体。桌宠窗口、动作选择器、模型检查和导出接口仍可直接导入。诊断会在临时目录中生成微型测试图。安装库、`import flet_anim`、`doctor`、`sample()` 和 `examples list` 均不会为示例访问网络。
+
+[桌面 wheel](installation.md#安装桌面-wheel) 内置全部 12 种示例素材，示例脚本按需获取。可以直接使用 `anim.sample()` 或 `python -m flet_anim play --sample spine`。默认先读取本地缓存，缺少入口文件时使用包内副本。`examples list` 的 `bundled` 表示当前使用包内素材。显式指定 `root=`、`--root` 或 `FLET_ANIM_EXAMPLES` 后只查询指定目录。执行 `fetch` 时，若未指定本地来源，随包已有的文件会经过校验并复制到目标目录。
 
 ## 从示例 ZIP 或本地源码开始
 
-在 [GitHub Releases](https://github.com/Moeary/flet-anim/releases) 选择与安装版本一致的示例 ZIP 和 `.zip.sha256` 校验文件。下文假设把这两个文件放在 `dist/` 中。使用 `python -m pip hash ./dist/FletAnim-Examples-0.8.0.zip` 计算 SHA-256 并与校验文件比对。ZIP 根目录附有 `LICENSE` 和 `SOURCE.txt`，示例程序位于 `examples/` 下。若只需一个组件，可以跳到[从 GitHub 获取指定组件](#从-github-获取指定组件)。
+在 [GitHub Releases](https://github.com/Moeary/flet-anim/releases) 选择与安装版本一致的示例 ZIP 和 `.zip.sha256` 校验文件。下文假设把这两个文件放在 `dist/` 中。使用 `python -m pip hash ./dist/FletAnim-Examples-0.9.0.zip` 计算 SHA-256 并与校验文件比对。ZIP 根目录附有 `LICENSE` 和 `SOURCE.txt`，示例程序位于 `examples/` 下。若只需一个组件，可以跳到[从 GitHub 获取指定组件](#从-github-获取指定组件)。
 
 从源码检出目录运行 `pixi run --locked actions` 可直接打开[动作浏览器](actions.md)。若只拿到 wheel，请先[安装所需后端](installation.md)，再选择以下任一来源。
 
 ```bash
 python -m flet_anim examples list
-python -m flet_anim examples fetch actions --source ./dist/FletAnim-Examples-0.8.0.zip
+python -m flet_anim examples fetch actions --source ./dist/FletAnim-Examples-0.9.0.zip
 python -m flet_anim examples run actions
 ```
 
@@ -18,7 +20,7 @@ python -m flet_anim examples run actions
 
 ## 从 GitHub 获取指定组件
 
-不指定来源时，从公开的 [GitHub 仓库](https://github.com/Moeary/flet-anim)匿名读取固定提交中的文件，无需登录。
+不指定来源时，随包提供的示例素材从本地复制，其余文件从公开的 [GitHub 仓库](https://github.com/Moeary/flet-anim)匿名读取固定提交中的文件，无需登录。
 
 ```bash
 python -m flet_anim examples fetch minimal
@@ -73,10 +75,10 @@ assert anim.example_status(root=base)["components"]["gif"]["ready"]
 print(anim.sample("gif", root=base))
 ```
 
-- `anim.example_status()` 和 `examples list` 报告根目录、固定的 Git 提交、组件文件数、是否齐全和已改动的文件。项目安装目录只有校验清单。
-- `sample(name, root=...)` 优先使用明确指定的目录。省略时，依次考虑 `FLET_ANIM_EXAMPLES`、可编辑源码树、当前版本缓存。缺少文件会报 `FileNotFoundError`。`sample()` 默认查找 Spine 示例。
+- `anim.example_status()` 和 `examples list` 报告根目录、固定的 Git 提交、组件文件数、是否齐全和已改动的文件。通用包中只存校验清单，桌面包另有内置素材。
+- `sample(name, root=...)` 优先使用明确指定的目录。省略时，若设有 `FLET_ANIM_EXAMPLES`，只查该目录。否则先查可编辑源码树或当前版本缓存，缺少入口时查桌面包的内置副本。仍缺少文件会报 `FileNotFoundError`。`sample()` 默认查找 Spine 示例。
 - `fetch_examples()` 优先写入 `destination`、`FLET_ANIM_EXAMPLES` 或版本缓存。缓存默认位于 Windows 的 `%LOCALAPPDATA%\flet-anim`、macOS 的 `~/Library/Caches/flet-anim` 或 Linux 的 XDG 缓存目录下。可用 `FLET_ANIM_CACHE_DIR` 覆盖父目录，实际文件位于其下的 `examples/版本号`。
-- 升级 0.7 后，原来依赖示例名称的脚本和布局要先获取对应样例。自有项目可改成传入自己的资源路径。卸载主包不会删除已获取的示例和自己的修改。
+- 从 0.7 升级到通用包后，原来依赖示例名称的脚本和布局要先获取对应样例。自有项目可改成传入自己的资源路径。卸载主包不会删除已获取的示例和自己的修改。
 
 ## 维护示例版本
 

@@ -1,4 +1,4 @@
-"""A dialog that lets the user accept the Live2D agreements and install the runtime."""
+"""Optional progress and error UI for installing a missing Live2D runtime."""
 
 import asyncio
 import os
@@ -9,20 +9,15 @@ from pathlib import Path
 import flet as ft
 
 from .._python import has_python
-from ..capabilities import missing_dependencies
+from ..capabilities import check_backend
 from . import license as terms
 from .build import SDK_PAGE
-from .runtime import runtime_installed
+from .runtime import core_library, uses_bundled
 
 _TEXT = {
     "en": {
         "title": "Enable Live2D",
-        "intro": "Live2D support uses software that Live2D Inc. licenses to you directly. "
-        "Read both agreements before you continue.",
-        "publish": "Publishing an application can need a separate license",
-        "check": "I have read and accept both agreements",
-        "accept": "Accept and continue",
-        "decline": "Decline",
+        "notice": terms.NOTICE,
         "close": "Close",
         "build": "Downloading the official SDK and compiling. This can take several minutes.",
         "local": "Compiling the bridge with your SDK. This can take several minutes.",
@@ -32,11 +27,7 @@ _TEXT = {
     },
     "zh": {
         "title": "启用 Live2D",
-        "intro": "Live2D 功能使用由 Live2D Inc. 直接授权给你的软件。继续之前请阅读两份协议。",
-        "publish": "发布应用可能另需许可",
-        "check": "我已阅读并接受两份协议",
-        "accept": "接受并继续",
-        "decline": "不接受",
+        "notice": "下载、安装或使用 Live2D 组件即表示接受相应的 Live2D 协议。",
         "close": "关闭",
         "build": "正在下载官方 SDK 并编译，可能需要几分钟。",
         "local": "正在用你的 SDK 编译桥接库，可能需要几分钟。",
@@ -73,61 +64,43 @@ class _Setup:
     def __init__(self, page: ft.Page, sdk: str | Path | None, language: str):
         self.page, self.sdk = page, sdk
         self.text = _TEXT[language]
-        self.answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-        self.check = ft.Checkbox(label=self.text["check"], value=False, on_change=self._checked)
-        self.accept = ft.FilledButton(
-            self.text["accept"], disabled=True, on_click=lambda _: self._reply(True)
-        )
-        self.decline = ft.TextButton(self.text["decline"], on_click=lambda _: self._reply(False))
+        self.closed = asyncio.Event()
         self.body = ft.Column(tight=True, width=440, spacing=12)
         self.dialog = ft.AlertDialog(
             modal=True, title=ft.Text(self.text["title"]), content=self.body
         )
-
-    def _checked(self, event) -> None:
-        self.accept.disabled = not self.check.value
-        self.page.update()
-
-    def _reply(self, value: bool) -> None:
-        # The button is disabled in the client. Do not rely on that alone.
-        if not self.answer.done() and (not value or self.check.value):
-            self.answer.set_result(value)
-
-    async def _wait(self) -> bool:
-        self.answer = asyncio.get_running_loop().create_future()
-        self.page.update()
-        return await self.answer
-
-    async def ask(self) -> bool:
-        self.body.controls = [
-            ft.Text(self.text["intro"]),
-            *(ft.TextButton(name, url=url) for name, url in terms.AGREEMENTS.items()),
-            ft.TextButton(self.text["publish"], url=terms.PUBLISHING),
-            self.check,
-        ]
-        self.dialog.actions = [self.decline, self.accept]
-        return await self._wait()
 
     async def fail(self, message: str, *, link: bool = False) -> None:
         self.body.controls = [ft.Text(message, selectable=True, size=12)]
         if link:
             self.body.controls.append(ft.TextButton(self.text["sdk"], url=SDK_PAGE))
         self.dialog.title = ft.Text(self.text["failed"])
-        self.decline.content = self.text["close"]
-        self.dialog.actions = [self.decline]
-        await self._wait()
+        self.dialog.actions = [
+            ft.TextButton(self.text["close"], on_click=lambda _: self.closed.set())
+        ]
+        self.page.update()
+        await self.closed.wait()
 
     async def install(self) -> bool:
         if not has_python():
             await self.fail(self.text["packaged"])
             return False
         sdk = self.sdk or os.environ.get("CUBISM_SDK")
-        self.body.controls = [ft.Text(self.text["local" if sdk else "build"]), ft.ProgressBar()]
-        self.dialog.actions = []
+        self.body.controls = [
+            ft.Text(self.text["local" if sdk else "build"]),
+            ft.ProgressBar(),
+            ft.Text(self.text["notice"]),
+            *(ft.TextButton(name, url=url) for name, url in terms.AGREEMENTS.items()),
+        ]
         self.page.update()
-        error = await _build(self.sdk)
-        if error is None and not runtime_installed():
-            error = "build-live2d finished without installing the runtime"
+        try:
+            error = await _build(self.sdk)
+        except OSError as exc:
+            error = str(exc)
+        if error is None:
+            check = check_backend("live2d")
+            if not check.ready:
+                error = f"{check.message} {check.hint}"
         if error is not None:
             await self.fail(error, link=not sdk)
             return False
@@ -136,11 +109,7 @@ class _Setup:
     async def run(self) -> bool:
         self.page.show_dialog(self.dialog)
         try:
-            if not terms.accepted():
-                if not await self.ask():
-                    return False
-                terms.accept()
-            return runtime_installed() or await self.install()
+            return await self.install()
         finally:
             self.page.pop_dialog()
 
@@ -148,22 +117,25 @@ class _Setup:
 async def setup_live2d(
     page: ft.Page, *, sdk: str | Path | None = None, language: str = "en"
 ) -> bool:
-    """Make Live2D usable, asking the user for everything that only they may decide.
+    """Return immediately if the runtime is present, otherwise install it on desktop.
 
-    Shows the Live2D agreements with an empty check box. After the user accepts
-    them, installs a missing runtime from an SDK folder or ZIP, or from Live2D's
-    website. Returns True once models can play and False if the user declined or
-    the installation failed. Returns at once when Live2D is already set up.
-
-    Call it from a desktop app before creating a Live2D control. Visitors of a
-    website cannot accept for its server. The operator runs build-live2d there.
+    Calling this function with a missing runtime starts a local build and may
+    download the SDK and Framework. Show progress and return False on failure.
+    A damaged desktop wheel or invalid Core override needs repair in place.
+    On a web server, install the runtime on the host before serving requests.
     """
     if language not in _TEXT:
         raise ValueError("language must be en or zh")
-    if missing := missing_dependencies("live2d"):
-        raise RuntimeError(f"Missing {', '.join(missing)}. Install flet-anim[live2d]")
-    if terms.accepted() and runtime_installed():
+    check = check_backend("live2d")
+    if check.ready:
         return True
+    core = core_library()
+    if (
+        check.code != "live2d_runtime_missing"
+        or uses_bundled()
+        or (core is not None and not core.is_file())
+    ):
+        raise RuntimeError(f"{check.message}. {check.hint}")
     if page.web:
         raise RuntimeError("Run python -m flet_anim build-live2d on the server instead")
     return await _Setup(page, sdk, language).run()

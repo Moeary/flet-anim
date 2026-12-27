@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, TypeVar
 
 from PIL import Image
 
-from .._python import remedy
+from .._python import mobile_host, remedy
 from ..capabilities import check_backend, missing_dependencies
 from ._threads import in_thread
 
@@ -193,7 +193,7 @@ class RenderSession:
             raise RuntimeError("Create a new session for each mount")
         self._started = True
         extra = self.module.split(".")[1]
-        if sys.platform == "emscripten":
+        if sys.platform == "emscripten" or mobile_host():
             check = check_backend(extra)
             raise RenderError(f"{check.message} {check.hint}")
 

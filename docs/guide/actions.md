@@ -1,6 +1,6 @@
 # 从模型直接选择动作
 
-在其他项目中使用时，把模型入口文件传给 `anim.list_actions(path)`。Live2D 请选择模型配置，Spine 可选择 JSON、二进制骨架或受支持的 ViewerEX 入口。读取动作不需要创建 Flet 页面。可选示例里的 Lumi 用来演示相同的接口。使用 wheel 时，先按[示例指南](examples.md)获取 `spine` 或 `actions` 组件。
+在其他项目中使用时，把模型入口文件传给 `anim.list_actions(path)`。Live2D 请选择模型配置，Spine 可选择 JSON、二进制骨架或受支持的 ViewerEX 入口。读取动作不需要创建 Flet 页面。可选示例里的 Lumi 用来演示相同的接口。桌面 wheel 已内置 Lumi。使用通用包时，先按[示例指南](examples.md)获取 `spine` 或 `actions` 组件。
 
 ![Flet 动作浏览器中的 Lumi，左侧预览，右侧为动作与可复制的 Python 调用](../images/actions.png)
 
@@ -35,6 +35,8 @@ if __name__ == "__main__":
 
 动作名来自文件。Live2D 表中示例只为说明组与序号，不提供 Live2D 角色。无名组第一项的键为 `"[0]"`，原生值是 `("", 0)`。Spine 中名为 `"1"` 的动作与整数下标 `1` 分别查找。
 
+- 可用 `actions.search("tap body")` 搜索动作键和显示名。空格分隔的词须全部命中，顺序不限，忽略大小写。数字也可匹配全局下标，用 `"#12"` 只选下标 12。空查询返回全部，未命中返回空元组。结果保留原顺序与原下标，可用 `actor.play_action(item.index)` 播放。
+- `actions.pairs(query="idle")`、`actions.as_dict(query="idle")` 和 `actions.to_list(query="idle")` 支持同样的筛选。界面另有翻译时，可用 `item.matches(query, alias="点击身体")` 同时匹配译名。
 - `ActionCatalog` 是只读序列。可遍历、取长度、切片和判断空表。`pairs()` 返回元组，`list(actions.pairs())` 可得到列表，`dict(actions.pairs())` 可得到下标到动作值的映射。`as_dict()` 每次返回独立字典。`to_list()` 可直接交给 `json.dumps()`。
 - `Action` 有 `index`、`key`、`motion`、`label`、`group`、`group_index` 和 `duration`。时长单位为秒，未知时为 `None`。挂载后的 Spine 或已打开的会话可提供运行时时长。显示名用于界面，允许重名。
 - 全局下标从 0 开始。Spine 按文件中的动画顺序，Live2D 按配置中的组顺序，再按组内顺序展开。过滤和分页时保留原始 `item.index`。跨重载可保存键并重新查表。模型重新导出或组内重排后需核对键对应的内容。不要将不同模型的下标混用。
@@ -93,6 +95,7 @@ if __name__ == "__main__":
 
 ```bash
 python -m flet_anim actions ./character.model3.json
+python -m flet_anim actions ./character.model3.json --search "tap body" --format dict
 python -m flet_anim actions ./skeleton.json --format dict
 python -m flet_anim actions ./skeleton.skel --format pairs
 python -m flet_anim play ./character.model3.json --action 0

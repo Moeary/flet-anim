@@ -2,7 +2,7 @@
 
 这个包面向 Flet 桌面应用，优先解决模型能否稳定加载、交互何时生效、卸载后能否释放资源三个问题。以下对照以公开接口和本项目实测为依据。
 
-| 参照 | 可借鉴的设计 | FletAnim 0.8 的落实和边界 |
+| 参照 | 可借鉴的设计 | FletAnim 0.9 的落实和边界 |
 | --- | --- | --- |
 | [Spine 动画轨道](https://esotericsoftware.com/spine-applying-animations) 与 [spine-flutter](https://en.esotericsoftware.com/spine-flutter) | 主轨排队、混合、附加轨道和固定构图 | 五个 spine-cpp 版本使用一致的轨道、事件、换装、骨骼和约束接口。用跨越过渡点的帧检查剩余时间，叠加前后对比像素。每个模型保留独立进程，尚无跨实例骨骼共享 |
 | [Cubism Native Framework](https://github.com/Live2D/CubismNativeFramework)、[live2d-py](https://github.com/EasyLive2D/live2d-py) 与 [Cubism 更新顺序](https://docs.live2d.com/en/cubism-sdk-manual/model-param-updater/) | 官方的动作、表情、物理和渲染实现。后者提供了控制接口的参考 | 自己的 C 接口直接使用官方框架，Core 与 OpenGL 在运行时解析。子进程隔离，每个模型独立初始化和释放。口型可由外部强度或 WAV 音量控制，手动参数在物理之前提交。时间轴定位通过重新模拟实现 |

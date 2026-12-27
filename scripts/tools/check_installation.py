@@ -151,7 +151,9 @@ def check(work, previous, desktop):
     )
     assert len(plan["install"]) == 1
     assert plan["install"][0]["download_info"]["url"].endswith(MAIN_WHEEL.name)
-    install(f"flet-anim=={VERSION}")
+    # The same version on PyPI can now include a matching native wheel. These
+    # tests specifically need the portable file selected by the local dry run.
+    install(MAIN_WHEEL)
     run(
         "-c",
         BASE
@@ -228,7 +230,7 @@ assert actor.renderer_pid is None and not anim.examples_dir().exists()
     assert doctor("rive", success=False)["code"] == "rive_extension_missing"
     pip("uninstall", "-y", "flet-anim")
     install(OFFICIAL)
-    install(f"flet-anim[all]=={VERSION}")
+    install(f"flet-anim[all] @ {MAIN_WHEEL.as_uri()}")
     run("-c", OWNERSHIP)
     pip("check")
     assert doctor("rive", success=True)["client_tested"] is False
@@ -264,7 +266,7 @@ assert actor.renderer_pid is None and not anim.examples_dir().exists()
             if not preinstalled:
                 pip("uninstall", "-y", "flet-anim", "flet-rive")
             install("--no-deps", previous)
-            install("--upgrade", f"flet-anim[all]=={VERSION}")
+            install("--upgrade", f"flet-anim[all] @ {MAIN_WHEEL.as_uri()}")
             # The 0.3.0 RECORD owns the same Flutter files. pip can remove them
             # despite the official distribution still satisfying pip check.
             pip("check")

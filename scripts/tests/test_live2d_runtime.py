@@ -6,7 +6,6 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from urllib.error import HTTPError
 
@@ -39,6 +38,7 @@ def make_sdk(root, name=runtime.CORE, header=HEADER):
         core / "dll" / folder / name: "core",
         core / "dll/other" / name: "other",
         core / "LICENSE.md": "license",
+        core / "RedistributableFiles.txt": f"- dll/{folder}/{name}\n",
         core.parent / "Samples/App/main.cpp": "sample",
     }.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +71,14 @@ def test_sdk_archive_only_yields_core_files_for_this_system(tmp_path):
         out.writestr("CubismSdkForNative-5-r.5/Core/dll/elsewhere/Other.dll", "foreign")
     build.unpack(archive, tmp_path / "out", build._core_member)
     found = {p.name for p in (tmp_path / "out").rglob("*") if p.is_file()}
-    assert found == {"Live2DCubismCore.h", runtime.CORE, "LICENSE.md"}
+    assert found == {"Live2DCubismCore.h", runtime.CORE, "LICENSE.md", "RedistributableFiles.txt"}
+    extracted = build.find_core(tmp_path / "out")
+    lib = build.core_binary(extracted)
+    assert "RedistributableFiles.txt: yes" in build._core_provenance(extracted, lib)
+    (extracted / "RedistributableFiles.txt").write_text(f"- dll/other/{runtime.CORE}")
+    assert "RedistributableFiles.txt: no" in build._core_provenance(extracted, lib)
+    (extracted / "RedistributableFiles.txt").unlink()
+    assert "RedistributableFiles.txt: no" in build._core_provenance(extracted, lib)
     assert build.core_binary(build.find_core(tmp_path / "out")).read_text() == "core"
     assert core.is_dir()
     with zipfile.ZipFile(tmp_path / "bad.zip", "w") as out:
@@ -80,43 +87,32 @@ def test_sdk_archive_only_yields_core_files_for_this_system(tmp_path):
         build.unpack(tmp_path / "bad.zip", tmp_path / "out", build._core_member)
 
 
-def test_downloads_are_checked_and_need_consent(tmp_path, home, capsys, monkeypatch):
+def test_downloads_are_checked(tmp_path):
     with pytest.raises(FileNotFoundError):
         build.fetch(build.FRAMEWORK_URL, tmp_path / "a.zip", True, build.FRAMEWORK_SHA256)
     (tmp_path / "a.zip").write_bytes(b"damaged")
     with pytest.raises(ValueError, match="a.zip is damaged. Delete it"):
         build.fetch(build.FRAMEWORK_URL, tmp_path / "a.zip", True, build.FRAMEWORK_SHA256)
-    # Without a terminal nobody can agree, so nothing is fetched or recorded.
-    monkeypatch.setattr(build, "fetch", Mock(side_effect=AssertionError("downloaded")))
-    monkeypatch.setattr(build.sys, "stdin", SimpleNamespace(isatty=lambda: False))
-    with pytest.raises(SystemExit):
-        build.main(["--offline"])
-    assert "--accept-license" in capsys.readouterr().err and not license.accepted()
 
 
-@pytest.mark.parametrize("answer", ["", "yes", "agree"])
-def test_terminal_consent_is_explicit_and_asked_once(home, monkeypatch, capsys, answer):
-    monkeypatch.setattr(build.sys, "stdin", SimpleNamespace(isatty=lambda: True))
-    prompt = Mock(return_value=answer)
-    monkeypatch.setattr("builtins.input", prompt)
+@pytest.mark.parametrize("flags", [[], ["--accept-license"]])
+def test_build_shows_terms_without_input_or_record(home, monkeypatch, capsys, flags):
+    monkeypatch.setattr(build.sys, "stdin", None)
+    monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("prompted")))
+    monkeypatch.setattr(license, "accepted", Mock(side_effect=AssertionError("read record")))
     steps = []
     monkeypatch.setattr(build, "fetch", lambda url, *_: steps.append(url) or home / "sdk.zip")
     monkeypatch.setattr(build, "build", lambda sdk, *_: steps.append(sdk) or home)
-    if answer != "agree":
-        with pytest.raises(SystemExit, match="not accepted"):
-            build.main([])
-        assert not steps and not license.accepted()
-        return
-    build.main([])
+    build.main(flags)
     assert steps == [build.SDK_URL, home / "sdk.zip"]
-    shown = capsys.readouterr().out
+    shown = capsys.readouterr().err
     assert all(url in shown for url in license.AGREEMENTS.values())
-    build.main(["--sdk", "own.zip"])
-    assert prompt.call_count == 1 and steps[2:] == [Path("own.zip")]
+    build.main([*flags, "--sdk", "own.zip"])
+    assert steps[2:] == [Path("own.zip")]
+    assert not license.record_path().parent.exists()
 
 
 def test_refused_download_explains_the_manual_way(home, monkeypatch):
-    license.accept()
     refusal = HTTPError(build.SDK_URL, 403, "Forbidden", None, None)
     monkeypatch.setattr("urllib.request.urlopen", Mock(side_effect=refusal))
     with pytest.raises(SystemExit, match=r"403.*\n.*browser.*--sdk"):
@@ -142,16 +138,15 @@ def test_record_is_personal_and_tied_to_the_current_agreements(home, monkeypatch
     assert not license.accepted()
 
 
-def test_nothing_native_loads_without_consent(tmp_path, home, monkeypatch):
+def test_core_works_without_a_consent_file(tmp_path, home, monkeypatch):
     core = tmp_path / runtime.CORE
     core.touch()
     monkeypatch.setenv("FLET_ANIM_CUBISM_CORE", str(core))
-    assert anim.check_backend("live2d").code == "live2d_license_required"
+    monkeypatch.setattr(license, "accepted", Mock(side_effect=AssertionError("read record")))
+    assert anim.check_backend("live2d").code == "live2d_runtime_missing"
     for explicit in (None, core):
-        with pytest.raises(RuntimeError, match="consent"):
-            runtime.require_core(explicit)
-    license.accept()
-    assert runtime.require_core() == core
+        assert runtime.require_core(explicit) == core
+    assert not license.record_path().parent.exists()
 
 
 class FakePage:
@@ -176,57 +171,41 @@ async def reach(check):
             await asyncio.sleep(0)
 
 
-async def test_dialog_needs_the_check_box_and_then_installs(home, monkeypatch):
-    monkeypatch.setattr(setup, "missing_dependencies", lambda _: [])
+async def test_setup_shows_progress_without_requiring_confirmation(home, monkeypatch):
     page, built = FakePage(), []
 
     async def install(sdk):
-        assert license.accepted()
+        (dialog,) = page.dialogs
+        links = [c.url for c in dialog.content.controls if isinstance(c, ft.TextButton)]
+        assert links == list(license.AGREEMENTS.values())
+        assert not any(isinstance(c, ft.Checkbox) for c in dialog.content.controls)
+        assert not dialog.actions
         built.append(sdk)
-        monkeypatch.setattr(setup, "runtime_installed", lambda: True)
+        runtime.bridge_library().parent.mkdir(parents=True)
+        runtime.bridge_library().touch()
+        (home / runtime.CORE).touch()
+        monkeypatch.setattr(platforms, "check_library", lambda _: None)
 
     monkeypatch.setattr(setup, "_build", install)
-    task = asyncio.create_task(anim.setup_live2d(page, sdk="own.zip", language="zh"))
-    await reach(lambda: page.updates)
-    dialog = page.dialogs[0]
-    links = [c.url for c in dialog.content.controls if isinstance(c, ft.TextButton)]
-    assert links[:2] == list(license.AGREEMENTS.values())
-    box = next(c for c in dialog.content.controls if isinstance(c, ft.Checkbox))
-    accept = dialog.actions[1]
-    assert box.value is False and accept.disabled and dialog.modal
-    accept.on_click(None)
-    await asyncio.sleep(0.01)
-    assert not task.done() and not license.accepted()
-    box.value = True
-    box.on_change(None)
-    assert not accept.disabled
-    accept.on_click(None)
-    assert await task and built == ["own.zip"] and not page.dialogs
-    # Set up already: no dialog, also for the server of a website.
-    page.web = True
-    assert await anim.setup_live2d(page) and not page.dialogs
+    assert await anim.setup_live2d(page, sdk="own.zip", language="zh")
+    assert built == ["own.zip"] and not page.dialogs
+    for page.web in (False, True):
+        assert await anim.setup_live2d(page) and not page.dialogs
+    assert built == ["own.zip"] and not license.record_path().parent.exists()
 
 
 async def test_dialog_names_missing_python_packages_first(home, monkeypatch):
-    monkeypatch.setattr(setup, "missing_dependencies", lambda _: ["PyOpenGL"])
+    monkeypatch.setattr(capabilities, "missing_dependencies", lambda _: ["PyOpenGL"])
     page = FakePage()
     with pytest.raises(RuntimeError, match=r"PyOpenGL.*flet-anim\[live2d\]"):
         await anim.setup_live2d(page)
     assert not page.dialogs
 
 
-async def test_declined_and_failed_setups_return_false(home, monkeypatch):
-    monkeypatch.setattr(setup, "missing_dependencies", lambda _: [])
+async def test_failed_setups_return_false(home, monkeypatch):
     page = FakePage()
     build_runtime = AsyncMock(return_value="cmake: command not found")
     monkeypatch.setattr(setup, "_build", build_runtime)
-    task = asyncio.create_task(anim.setup_live2d(page))
-    await reach(lambda: page.updates)
-    page.dialogs[0].actions[0].on_click(None)
-    assert not await task and not license.accepted() and not page.dialogs
-    build_runtime.assert_not_called()
-
-    license.accept()
     for packaged in (False, True):
         executable = "/Applications/Demo.app/Demo" if packaged else "/usr/bin/python3.13"
         monkeypatch.setattr(sys, "executable", executable)
@@ -244,7 +223,6 @@ async def test_declined_and_failed_setups_return_false(home, monkeypatch):
 
 
 def test_runtime_status_names_the_missing_piece(tmp_path, home, monkeypatch):
-    license.accept()
     missing = anim.check_backend("live2d")
     assert missing.code == "live2d_runtime_missing" and missing.hint == runtime.HINT
     assert "bridge" in missing.message and "Cubism Core" in missing.message
@@ -291,17 +269,39 @@ def test_json_is_adapted_to_the_framework_parser():
         "TotalSegmentCount": 3,
         "TotalPointCount": 6,
     }
-    for rows in ([], [0], [0, 0, 5]):
+    for rows in ([], [0]):
         motion["Curves"][0]["Segments"] = rows
-        if len(rows) < 2:
-            with pytest.raises(ValueError, match="no points"):
-                motion_json(json.dumps(motion).encode())
+        with pytest.raises(ValueError, match="no points"):
+            motion_json(json.dumps(motion).encode())
+    for rows in ([0, 0, 5], [0, 0, 1, 0, 1, 1], [0, 0, 2, 1], [0, None], [0, float("nan")]):
+        motion["Curves"][0]["Segments"] = rows
+        with pytest.raises(ValueError, match="motion|finite"):
+            motion_json(json.dumps(motion).encode())
     assert json.loads(physics_json(b'{"Meta": {}}'))["Meta"]["Fps"] == 60
     assert json.loads(physics_json(b'{"Meta": {"Fps": 30}}'))["Meta"]["Fps"] == 30
 
 
+def test_single_key_and_mixed_targets_get_native_playback_segments():
+    pytest.importorskip("numpy", reason="Model extras are not installed")
+    from flet_anim.live2d._native import motion_json
+
+    curves = [
+        {"Target": "PartOpacity", "Id": "Hat", "Segments": [0, 0.5]},
+        {"Target": "Parameter", "Id": "Y", "Segments": [2, -4]},
+        {"Target": "Model", "Id": "EyeBlink", "Segments": [0, 1, 0, 2, 1]},
+        {"Target": "Parameter", "Id": "X", "Segments": [0.5, 6]},
+    ]
+    meta = {"Duration": 2, "CurveCount": 4, "TotalSegmentCount": 4, "TotalPointCount": 8}
+    raw = json.dumps({"Meta": meta, "Curves": curves}).encode()
+    fixed = json.loads(motion_json(raw))
+    assert [c["Id"] for c in fixed["Curves"]] == ["EyeBlink", "Y", "X", "Hat"]
+    assert fixed["Curves"][2]["Segments"] == [0, 6, 0, 2, 6]
+    assert fixed["Curves"][1]["Segments"] == [0, -4, 0, 2, -4]
+    assert fixed["Meta"] == meta
+    assert json.loads(motion_json(motion_json(raw))) == fixed
+
+
 def test_build_problems_end_with_advice(tmp_path, home, monkeypatch, capsys):
-    license.accept()
     with pytest.raises(SystemExit, match="There is no Cubism SDK at .*nowhere"):
         build.main(["--sdk", str(tmp_path / "nowhere")])
 

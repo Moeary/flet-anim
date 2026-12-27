@@ -32,6 +32,8 @@ def main():
             "PIXI_PROJECT_ROOT",
             "FLET_VIEW_PATH",
             "FLET_SPINE_HOME",
+            "FLET_ANIM_LIVE2D_HOME",
+            "FLET_ANIM_CUBISM_CORE",
             "FLET_DESKTOP_FLAVOR",
         ):
             env.pop(k, None)
@@ -55,7 +57,7 @@ async def main():
     results=await anim.probe("spine","lottie","aseprite","dragonbones","webp")
     assert all(row["status"]=="rendered" for row in results.values()),results
     assert not anim.examples_dir().exists()
-    assert anim.check_backend("live2d").code=="live2d_license_required"
+    assert anim.check_backend("live2d").code=="live2d_runtime_missing"
     print("OFFLINE OK",sys.version.split()[0],anim.__version__,flush=True)
 
 if __name__=="__main__":asyncio.run(main())

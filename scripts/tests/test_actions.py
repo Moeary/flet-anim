@@ -264,3 +264,25 @@ async def test_catalog_matches_actual_playback(key):
                 assert tuple(frame.state["motion"]) == ref.motion
             else:
                 assert frame.state["animation"] == ref.motion
+
+
+def test_action_search_preserves_source_indices(tmp_path):
+    path = live(tmp_path)
+    table = anim.list_actions(path)
+    assert table.search("  ") == tuple(table)
+    assert table.search("相同 招手") == table[:2]
+    assert table.search(" IdLe ") == (table[2],)
+    assert table[2].matches("待机 idle", alias="待机")
+    assert table.search("#3") == (table[3],)
+    assert table.pairs(query="2") == ((2, ("", 0)),)
+    assert table.as_dict(query="a[4]") == {"a[4][0]": 3}
+    assert table.to_list(query="#2") == [table.to_list()[2]]
+    assert not table.search("#99")
+    for fmt, expected in (
+        ("list", table.to_list()[2:3]),
+        ("pairs", [[2, ["", 0]]]),
+        ("dict", {"[0]": 2}),
+    ):
+        result = cli(path, "--format", fmt, "--search", "#2")
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == expected

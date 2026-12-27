@@ -23,7 +23,10 @@ CUBISM_2 = "Cubism 2 models are not supported. Export for Cubism 3 or newer (.mo
 def _seconds(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) and value >= 0 else None
+    try:
+        return float(value) if math.isfinite(value) and value >= 0 else None
+    except OverflowError:
+        return None
 
 
 def validate_source(src: str) -> Path:
@@ -49,11 +52,17 @@ def validate_source(src: str) -> Path:
 
 def motion_timing(path: Path) -> tuple[float | None, list[tuple[float, str]]]:
     """Duration and timed user data of a motion3 file. Other formats report neither."""
+    return motion_metadata(path)[:2]
+
+
+def motion_metadata(path: Path) -> tuple[float | None, list[tuple[float, str]], float | None]:
+    """Duration, event markers and authoring frame rate from a single read."""
     if not path.name.lower().endswith(".json"):
-        return None, []
+        return None, [], None
     data = _read(path)
     meta = data.get("Meta")
     value = meta.get("Duration") if isinstance(meta, dict) else None
+    rate = _seconds(meta.get("Fps")) if isinstance(meta, dict) else None
     events = []
     rows = data.get("UserData")
     for row in rows if isinstance(rows, list) else ():
@@ -61,7 +70,8 @@ def motion_timing(path: Path) -> tuple[float | None, list[tuple[float, str]]]:
             at = _seconds(row.get("Time"))
             if at is not None:
                 events.append((at, row["Value"]))
-    return _seconds(value) or None, sorted(events, key=lambda e: e[0])
+    fps = rate if rate and 0 < rate <= 1000 else None
+    return _seconds(value) or None, sorted(events, key=lambda e: e[0]), fps
 
 
 def motion_entries(settings: Mapping[str, Any]) -> Iterator[tuple[str, int, str, str]]:
@@ -79,6 +89,22 @@ def motion_entries(settings: Mapping[str, Any]) -> Iterator[tuple[str, int, str,
                     file if isinstance(file, str) else "",
                     sound if isinstance(sound, str) else "",
                 )
+
+
+def desktop_motion(path: Path) -> tuple[str, int] | None:
+    """Prefer a declared idle motion, skipping missing optional sidecars."""
+    first = None
+    idle_file = None
+    for group, index, filename, _ in motion_entries(_read(path)):
+        if not filename or not (path.parent / filename).is_file():
+            continue
+        if group.strip().casefold() in ("idle", "待机", "待機"):
+            return group, index
+        if first is None:
+            first = group, index
+        if idle_file is None and "idle" in Path(filename).name.casefold():
+            idle_file = group, index
+    return idle_file or first
 
 
 def user_data(path: Path, settings: Mapping[str, Any]) -> dict[str, str]:
@@ -121,7 +147,9 @@ def stem(path: Path) -> str:
     return name
 
 
-def discover(src: Path, *, limit: int = 1000) -> tuple[list[Path], dict[str, Path]]:
+def discover(
+    src: Path, *, limit: int = 1000, reserved: Mapping[str, str] | None = None
+) -> tuple[list[Path], dict[str, Path]]:
     """Find motion3 and exp3 files below the model that its settings do not mention."""
     settings = _read(src)
     refs = settings.get("FileReferences")
@@ -129,24 +157,28 @@ def discover(src: Path, *, limit: int = 1000) -> tuple[list[Path], dict[str, Pat
         return [], {}
     root = src.parent
     known = {(root / file).resolve() for _, _, file, _ in motion_entries(settings) if file}
-    names = set()
+    names = set(reserved or ())
+    if reserved:
+        known.update(Path(file).resolve() for file in reserved.values())
     expressions = refs.get("Expressions")
     for entry in expressions if isinstance(expressions, list) else ():
         if isinstance(entry, dict):
             if isinstance(entry.get("File"), str):
                 known.add((root / entry["File"]).resolve())
-            if isinstance(entry.get("Name"), str):
+            if isinstance(entry.get("Name"), str) and entry["Name"]:
                 names.add(entry["Name"])
+            elif isinstance(entry.get("File"), str):
+                names.add(stem(Path(entry["File"])))
     motions: list[Path] = []
     extra: dict[str, Path] = {}
     files = (
-        p
-        for p in sorted(root.rglob("*.json"))
-        if p.name.lower().endswith((MOTION, EXPRESSION)) and p.is_file()
+        p for p in root.rglob("*") if p.name.lower().endswith((MOTION, EXPRESSION)) and p.is_file()
     )
-    for path in files:
-        if path.resolve() in known:
+    for path in sorted(files):
+        resolved = path.resolve()
+        if resolved in known:
             continue
+        known.add(resolved)
         if len(motions) + len(extra) >= limit:
             raise ValueError(f"More than {limit} unreferenced motion and expression files")
         if path.name.lower().endswith(MOTION):
@@ -155,6 +187,12 @@ def discover(src: Path, *, limit: int = 1000) -> tuple[list[Path], dict[str, Pat
         name = stem(path)
         if name in names:
             name = path.relative_to(root).as_posix()[: -len(EXPRESSION)]
+        base = name or "Expression"
+        name = base
+        number = 1
+        while name in names:
+            number += 1
+            name = f"{base} ({number})"
         names.add(name)
         extra[name] = path
     return motions, extra

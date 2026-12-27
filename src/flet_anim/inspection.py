@@ -6,6 +6,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+from ._python import mobile_host
 from .core import RenderError
 from .core.session import _reap
 from .structure import ModelStructure
@@ -40,6 +41,11 @@ def _serve_scan(pipe, *args):
 
 
 def _scan_native(timeout, *args) -> ModelStructure:
+    if host := mobile_host():
+        raise RenderError(
+            f"Binary model inspection needs a desktop worker unavailable on {host}. "
+            "Open Spine JSON, Cubism display info or a saved inventory with ModelStructure.from_dict()."
+        )
     if sys.platform == "emscripten":
         raise RenderError(
             "Binary model inspection requires a native host. In Pyodide, open Spine JSON, "
@@ -84,7 +90,7 @@ def inspect_model(
     Spine JSON and Cubism display-info JSON are read with Python alone.
     Binary Spine requires a matching inspection-capable bridge. An atlas
     is optional. Supplying one also resolves the atlas and its page mapping.
-    Live2D needs the Cubism Core library of build-live2d, or another trusted one.
+    Live2D needs the bundled Cubism Core, a local build or another trusted Core.
     Native reads use a separate process. Use asyncio.to_thread if calling this
     synchronous function from a running Flet application.
     """

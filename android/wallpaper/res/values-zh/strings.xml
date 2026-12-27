@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="description">在主屏幕实时播放本地 Live2D 或 Spine 模型。</string>
+    <string name="title">动态壁纸</string>
+    <string name="loading">正在载入预览…</string>
+    <string name="apply">设为动态壁纸</string>
+    <string name="import_zip">导入 ZIP</string>
+    <string name="reset">恢复 Lumi</string>
+    <string name="zoom">大小</string>
+    <string name="offset">高度</string>
+    <string name="notices">许可协议</string>
+    <string name="tip">请仅导入来源可信的 ZIP，每个压缩包放一个 Live2D 或 Spine 模型。文件仅保存在本机。</string>
+    <string name="unavailable">此设备没有可用的系统动态壁纸选择器。</string>
+    <string name="invalid">无法使用此模型</string>
+    <string name="missing_picker">此设备没有可用的系统文件选择器。</string>
+</resources>

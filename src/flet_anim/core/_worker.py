@@ -136,6 +136,14 @@ def serve(connection, name: str, module: str, options: dict, width: int, height:
                                     reply(value=asdict(renderer.get_pose()))
                                 elif message["query"] == "mesh":
                                     reply(value=asdict(renderer.get_mesh(message["layer"])))
+                                elif message["query"] == "local_pose" and engine == "spine":
+                                    reply(
+                                        value=asdict(
+                                            renderer.get_local_pose(
+                                                deform=message.get("deform", False)
+                                            )
+                                        )
+                                    )
                                 elif message["query"] == "shapes" and engine == "spine":
                                     reply(value=[asdict(s) for s in renderer.get_shapes()])
                                 elif message["query"] == "parameters" and engine == "live2d":

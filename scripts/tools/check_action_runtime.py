@@ -1,9 +1,10 @@
-"""Check actual action selection for four Spine families in the installed wheel."""
+"""Check actual action selection for all supported Spine families in the installed wheel."""
 
 import asyncio
 import hashlib
 import json
 import multiprocessing
+import os
 import tempfile
 from pathlib import Path
 
@@ -37,7 +38,9 @@ async def exercise(family: str, escape: bool) -> None:
         assert list(actions.as_dict()) == names
         actor = anim.Model.load(path).player(action=3, width=128, height=128)
         seen = {}
-        async with actor.session() as session:
+        async with actor.session(
+            timeout=float(os.getenv("FLET_ANIM_TEST_TIMEOUT", "30"))
+        ) as session:
             assert session.actions.pairs() == actions.pairs()
             for step in range(200):
                 k = (step * 3) % len(names)

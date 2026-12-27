@@ -94,16 +94,11 @@ class Live2D(ModelView):
             for name, path in (extra_expressions or {}).items()
         }
         if discover:
-            found, faces = _discover(local_path(src).resolve())
+            found, faces = _discover(local_path(src).resolve(), reserved=expressions)
             known = {path for paths in motions.values() for path in paths}
-            if rest := [str(path) for path in found if str(path) not in known]:
+            if rest := [str(path) for path in found if str(path.resolve()) not in known]:
                 motions["Extra"] = motions.get("Extra", []) + rest
-            used = set(expressions.values())
-            expressions |= {
-                name: str(path)
-                for name, path in faces.items()
-                if str(path) not in used and name not in expressions
-            }
+            expressions.update({name: str(path) for name, path in faces.items()})
         if shuffle is not False and motion is not None:
             raise TypeError("Specify motion or shuffle, not both")
         if motions:
@@ -132,7 +127,7 @@ class Live2D(ModelView):
             **kwargs,
         )
 
-    _LOOK = frozenset(("parameter", "offset", "part", "part_visible", "tint", "color"))
+    _LOOK = frozenset(("parameter", "offset", "part", "part_visible", "tint", "color", "lip_sync"))
     _NAMES = {
         **dict.fromkeys(("parameter", "offset", "part", "part_visible"), ((0, False),)),
         "color": ((1, False),),
@@ -156,16 +151,26 @@ class Live2D(ModelView):
                 auto_blink=state["auto_blink"],
                 auto_breath=state["auto_breath"],
             )
-        else:  # Not shown yet. Its changes still wait for the first frame.
-            for name, *args in self._changes():
-                if name in ("expression", "physics"):
-                    options[name] = args[0]
-                elif name in ("blink", "breath"):
-                    options[f"auto_{name}"] = args[0]
-                elif name == "motion":
-                    options.update(motion=(args[0], args[1]), loop=args[2], shuffle=False)
-                elif name == "stop_motion":
-                    options.update(motion=None, shuffle=False)
+            # A click followed immediately by export can precede the next frame.
+            # Fold only pending persistent changes over the last rendered state.
+            pending: Held = {}
+            with self._guard:
+                for command in self._commands.values():
+                    self._remember(pending, command)
+            changes = list(pending.values())
+        else:
+            changes = self._changes()
+        for name, *args in changes:
+            if name in ("expression", "physics"):
+                options[name] = args[0]
+            elif name in ("blink", "breath"):
+                options[f"auto_{name}"] = args[0]
+            elif name == "motion":
+                options.update(motion=(args[0], args[1]), loop=args[2], shuffle=False)
+            elif name == "random":
+                options.update(motion=None, loop=True, shuffle=args[0])
+            elif name == "stop_motion":
+                options.update(motion=None, shuffle=False)
         if "action" in overrides:
             options.pop("motion", None)
         if "action" in overrides or overrides.get("motion") is not None:
@@ -185,6 +190,16 @@ class Live2D(ModelView):
             for group, count in self._info.get("motions", {}).items()
             for i in range(count)
         )
+
+    @property
+    def motion_fps(self) -> float | None:
+        """The active motion's authored frame rate, independent of preview FPS and speed."""
+        return self._state.get("motion_fps")
+
+    @property
+    def model_opacity(self) -> float:
+        """The active motion's model opacity before any user-supplied tint."""
+        return self._state.get("model_opacity", 1.0)
 
     @property
     def expressions(self) -> tuple[str, ...]:
@@ -323,6 +338,10 @@ class Live2D(ModelView):
         """Temporarily hide a Part without losing its configured opacity."""
         self._send("part_visible", name, bool(visible), key=("part_visible", name))
 
+    def reset_dynamics(self) -> None:
+        """Reset physics and breathing without interrupting the motion or changing held parameters."""
+        self._send("reset_dynamics", key="reset_dynamics")
+
     def reset_visibility(self) -> None:
         """Restore hidden parts while preserving explicit opacity overrides."""
         self._send("reset_visibility")
@@ -340,6 +359,7 @@ class Live2D(ModelView):
         """Pass None to reset, or several names to combine them on Cubism 3+.
 
         A temporary expression lasts duration seconds, then the previous one returns.
+        A paused player shows the selected expression without waiting for the fade.
         """
         name = _expression(name)
         if duration is None:
@@ -348,6 +368,19 @@ class Live2D(ModelView):
             raise ValueError("Temporary expressions need a name and duration in (0, 3600]")
         else:
             self._send("expression", name, float(duration))
+
+    def settle_expression(self) -> None:
+        """Finish the current expression transition without advancing motion time."""
+        self._send("settle_expression", key="settle_expression")
+
+    def _drain_commands(self):
+        commands = super()._drain_commands()
+        if self.paused and (
+            (not self.frames_rendered and self._options.get("expression"))
+            or any(c[0] == "expression" for c in commands)
+        ):
+            commands.append(("settle_expression",))
+        return commands
 
     def set_lip_sync(self, level: float | None) -> None:
         """Set a normalized mouth opening. None releases the override."""

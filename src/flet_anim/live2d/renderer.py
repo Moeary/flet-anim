@@ -14,9 +14,10 @@ from PIL import Image
 from ..actions import _live_labels
 from ..core._names import unknown
 from ..structure import LayerMesh, LayerPose, ModelPose
+from . import opacity
 from ._native import ADD, ADD_AFTER_PHYSICS, HOLD
 from .inspection import labels
-from .resources import motion_entries, motion_timing, physics_outputs, stem, user_data
+from .resources import motion_entries, motion_metadata, physics_outputs, stem, user_data
 from .speech import RATE, level_at, read_levels
 
 FORCE = 3
@@ -143,6 +144,7 @@ class Renderer:
         self._hidden: set[int] = set()
         self.events = []
         self.playing = False
+        self._start_pending = False
         self.repeat = None
         self.return_to: tuple[str, int] | None = None
         self.motion: tuple[str, int, bool] | None = None
@@ -157,7 +159,13 @@ class Renderer:
         self.offsets = {}
         self.physics = True
         self.motion_lip_sync = bool(motion_lip_sync)
-        self.tint = None
+        self._tint = None
+        self._model_opacity = 1.0
+        self._opacity_curves: dict[
+            tuple[str, int], tuple[opacity.Curve | None, dict[int, opacity.Curve]]
+        ] = {}
+        self._motion_parts: set[int] = set()
+        self._posed_parts: set[str] = set()
         self._colors: dict[tuple[str, int], tuple] = {}
         # Levels, position, gain and whether the sound belongs to the motion.
         self._speech: tuple[list[float], float, float, bool] | None = None
@@ -183,6 +191,7 @@ class Renderer:
                 "version": 3,
                 "moc": self.structure.version,
                 "sdk": sdk.version,
+                "reset_dynamics": getattr(m, "can_reset_dynamics", False) is True,
                 "parameters": parameters,
                 "parts": list(self._parts),
                 "hit_areas": list(self._areas),
@@ -216,7 +225,15 @@ class Renderer:
         refs = settings["FileReferences"]
         for key, load in (("Physics", self.model.load_physics), ("Pose", self.model.load_pose)):
             if isinstance(name := refs.get(key), str) and name:
-                self._read(src.parent / name, load)
+                if key == "Pose":
+
+                    def load_pose(data):
+                        self._posed_parts = opacity.pose_ids(data)
+                        return self.model.load_pose(data)
+
+                    self._read(src.parent / name, load_pose)
+                else:
+                    self._read(src.parent / name, load)
         labels_by_group = {name: list(rows) for name, rows in _live_labels(settings).items()}
         groups = refs.get("Motions")
         counts = {
@@ -227,7 +244,9 @@ class Renderer:
         self._files: dict[tuple[str, int], tuple[Path, float, float]] = {}
         self._loaded: dict[tuple[str, int], int] = {}
         self._broken: set[tuple[str, int]] = set()
-        self._timing: dict[tuple[str, int], tuple[float | None, list[tuple[float, str]]]] = {}
+        self._timing: dict[
+            tuple[str, int], tuple[float | None, list[tuple[float, str]], float | None]
+        ] = {}
         self._sounds: dict[tuple[str, int], Path] = {}
         self._levels: dict[Path, list[float]] = {}
         for group, index, file, sound in motion_entries(settings):
@@ -238,7 +257,7 @@ class Renderer:
                     path,
                     *(float(v) if isinstance(v, (int, float)) else -1.0 for v in fades),
                 )
-                self._timing[group, index] = motion_timing(path)
+                self._timing[group, index] = motion_metadata(path)
             if sound and (src.parent / sound).is_file():
                 self._sounds[group, index] = (src.parent / sound).resolve()
         for group, files in extra_motions.items():
@@ -251,7 +270,7 @@ class Renderer:
                 titles.extend([""] * (index - len(titles)))
                 titles[index:] = [stem(path)]
                 self._files[group, index] = (path, -1.0, -1.0)
-                self._timing[group, index] = motion_timing(path)
+                self._timing[group, index] = motion_metadata(path)
         self._expressions: dict[str, Path] = {}
         rows = refs.get("Expressions")
         for row in rows if isinstance(rows, list) else ():
@@ -265,6 +284,8 @@ class Renderer:
             self._expressions[name] = Path(file)
         self._faces: dict[str | float, int] = {}
         self._fades: dict[str, float] = {}
+        self._fade_in: dict[str, float] = {}
+        self._transition = 0.0
         self.info["motions"] = counts
         self.info["motion_labels"] = labels_by_group
         self.info["expressions"] = list(self._expressions)
@@ -276,7 +297,7 @@ class Renderer:
             [group, index, str(path)] for (group, index), path in self._sounds.items()
         ]
         self.info["events"] = sorted(
-            {value for _, rows in self._timing.values() for _, value in rows}
+            {value for _, rows, _ in self._timing.values() for _, value in rows}
         )
         self.info["user_data"] = user_data(src, settings)
         self._physics_outputs = physics_outputs(src, settings)
@@ -306,9 +327,14 @@ class Renderer:
                 if key not in self._files:
                     raise ValueError(f"Motion {group!r}[{index}] has no file")
                 path, *fades = self._files[key]
-                self._loaded[key] = self._read(
-                    path, lambda data: self.model.add_motion(data, *fades)
-                )
+
+                def load(data):
+                    tracks = opacity.channels(data, self._parts, self._posed_parts)
+                    motion = self.model.add_motion(data, *fades)
+                    self._opacity_curves[key] = tracks
+                    return motion
+
+                self._loaded[key] = self._read(path, load)
             except (OSError, ValueError) as exc:
                 self._broken.add(key)
                 raise ValueError(str(exc)) from exc
@@ -357,8 +383,9 @@ class Renderer:
             path = self._expressions[name]
 
             def load(data):
-                fade = json.loads(data.decode("utf-8-sig")).get("FadeOutTime", 1.0)
-                self._fades[name] = float(fade)
+                settings = json.loads(data.decode("utf-8-sig"))
+                self._fades[name] = float(settings.get("FadeOutTime", 1.0))
+                self._fade_in[name] = float(settings.get("FadeInTime", 1.0))
                 return self.model.add_expression(data)
 
             self._faces[name] = self._read(path, load)
@@ -383,7 +410,23 @@ class Renderer:
         for channel, name in wanted.items():
             if self._shown.get(channel) != name:
                 self.model.show_expression(channel, loaded[channel])
+        if wanted != self._shown:
+            self._start_pending = True
+            self._transition = max(
+                1.0,
+                self._transition,
+                *(self._fades[n] for n in self._shown.values()),
+                *(self._fade_in[n] for n in wanted.values()),
+            )
         self._shown = wanted
+
+    def _settle_expression(self):
+        """Finish a fade on a still frame without advancing motion or physics."""
+        if self._transition:
+            # Cubism sets the start time on the first update of a channel.
+            self.model.advance(0.0, physics=False, face=0.0)
+            self.model.advance(0.0, physics=False, face=min(self._transition, 3600.0))
+            self._transition = 0.0
 
     def _set_expression(self, value, duration=None):
         names = [value] if isinstance(value, str) else list(value or ())
@@ -474,7 +517,8 @@ class Renderer:
             self.iterations = 0
             self._end_motion("replaced")
             m.start_motion(number)
-            duration, timed = self._timing.get((group, index), (None, []))
+            self._start_pending = True
+            duration, timed, _ = self._timing.get((group, index), (None, [], None))
             sound = self._sounds.get((group, index))
             self.events.append(
                 [
@@ -506,6 +550,8 @@ class Renderer:
                 self.shuffle, self.priority = shuffle, priority or FORCE
         elif name == "seek":
             self._seek(*args)
+        elif name == "reset_dynamics":
+            m.reset_dynamics()
         elif name == "reset_visibility":
             for index in self._hidden:
                 self._restore_part(index)
@@ -548,7 +594,7 @@ class Renderer:
         elif name == "physics":
             self.physics = bool(args[0])
         elif name == "tint":
-            self.tint = None if args[0] is None and args[1] is None else tuple(args)
+            self._tint = None if args[0] is None and args[1] is None else tuple(args)
         elif name == "color":
             kind, identifier, color, *rest = args
             screen = rest[0] if rest else None
@@ -572,6 +618,8 @@ class Renderer:
             m.stop_motions()
         elif name == "expression":
             self._set_expression(*args)
+        elif name == "settle_expression":
+            self._settle_expression()
         elif name == "offset":
             param, value = args
             if param not in self.info["parameters"]:
@@ -635,6 +683,33 @@ class Renderer:
         """Values of the latest pose, including motion, physics and overrides."""
         return dict(zip(self._order, self.model.parameters, strict=True))
 
+    @property
+    def tint(self):
+        """Apply model opacity once, to the composited frame including clipped ArtMeshes."""
+        if self._model_opacity == 1.0:
+            return self._tint
+        multiply, screen = self._tint or (None, None)
+        r, g, b, alpha = multiply or (1.0, 1.0, 1.0, 1.0)
+        return (r, g, b, alpha * self._model_opacity), screen
+
+    def _motion_opacity(self) -> float:
+        tracks = self._opacity_curves.get(self.motion[:2]) if self.motion else None
+        if not self._motion_parts and (not tracks or not tracks[1]):
+            return tracks[0].at(self.elapsed) if tracks and tracks[0] else 1.0
+        active: set[int] = set()
+        value = 1.0
+        if tracks:
+            model, direct = tracks
+            if model is not None:
+                value = model.at(self.elapsed)
+            for index, curve in direct.items():
+                self.model.set_part_opacity(index, curve.at(self.elapsed))
+                active.add(index)
+        for index in self._motion_parts - active:
+            self._restore_part(index)
+        self._motion_parts = active
+        return value
+
     def _restore_part(self, index):
         self.model.set_part_opacity(
             index, self.opacities.get(index, self.structure.parts[index].opacity)
@@ -661,7 +736,8 @@ class Renderer:
         hit = [
             i
             for i in sorted(range(len(layers)), key=lambda i: -orders[i])
-            if alpha[i] > FAINT and _contains(model.vertices(i), model.triangles(i), x, y)
+            if alpha[i] * self._model_opacity > FAINT
+            and _contains(model.vertices(i), model.triangles(i), x, y)
         ]
         areas = []
         for name, meshes in self._areas.items():
@@ -698,7 +774,7 @@ class Renderer:
                     identifier,
                     orders[index],
                     None,
-                    alpha[index] > FAINT,
+                    alpha[index] * self._model_opacity > FAINT,
                     LayerMesh(identifier, self._vertices(index), ()).bounds,
                 )
                 for identifier, index in self._drawables.items()
@@ -752,6 +828,9 @@ class Renderer:
             physics=self.physics,
             face=0.0 if seeking else delta,
         )
+        self._start_pending = False
+        if not seeking:
+            self._transition = max(0.0, self._transition - delta)
         return pose
 
     def _timed_events(self, finished):
@@ -779,6 +858,10 @@ class Renderer:
             else:
                 self._random_motion(shuffle, True, priority or FORCE)
             self.iterations, self.shuffle = count, shuffle
+        # Cubism anchors a new motion or expression on its first update.
+        # A session may request a nonzero time in that very first frame.
+        if self._start_pending and delta:
+            self._advance(0.0)
         self.elapsed += delta
         pose = self._advance(delta)
         if self._temporary is not None:
@@ -796,6 +879,7 @@ class Renderer:
                 self._speech = None
                 if not owned:
                     self.events.append(["speech_end", {}])
+        self._model_opacity = self._motion_opacity()
         for index, value in self.opacities.items():
             m.set_part_opacity(index, value)
         for index in self._hidden:
@@ -813,6 +897,8 @@ class Renderer:
         return {
             "time": self.elapsed,
             "duration": self._duration(),
+            "motion_fps": self._timing[self.motion[:2]][2] if self.motion else None,
+            "model_opacity": self._model_opacity,
             "shuffle": self.shuffle or self.return_shuffle,
             "physics": self.physics,
             "speaking": speaking,

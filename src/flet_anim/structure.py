@@ -94,6 +94,71 @@ class Constraint:
 
 
 @dataclass(frozen=True, slots=True)
+class LocalBone:
+    """A Spine animation transform in local skeleton units and degrees."""
+
+    name: str
+    x: float
+    y: float
+    rotation: float
+    scale_x: float
+    scale_y: float
+    shear_x: float
+    shear_y: float
+
+
+@dataclass(frozen=True, slots=True)
+class LocalSlot:
+    """Linear slot multipliers before attachment and renderer tint. -1 selects the setup frame."""
+
+    name: str
+    attachment: str | None
+    color: tuple[float, float, float, float]
+    dark: tuple[float, float, float] | None
+    sequence: int
+    deform: tuple[float, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class LocalConstraint:
+    """Spine constraint values using the same field names as set_constraint."""
+
+    kind: str
+    name: str
+    values: tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LocalPose:
+    """Detached animation inputs to Spine world transforms. Slots run back to front."""
+
+    bones: tuple[LocalBone, ...]
+    slots: tuple[LocalSlot, ...]
+    constraints: tuple[LocalConstraint, ...]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        return cls(
+            tuple(LocalBone(**row) for row in data["bones"]),
+            tuple(
+                LocalSlot(
+                    row["name"],
+                    row["attachment"],
+                    tuple(row["color"]),
+                    tuple(row["dark"]) if row["dark"] else None,
+                    row["sequence"],
+                    tuple(row["deform"]) if row["deform"] is not None else None,
+                )
+                for row in data["slots"]
+            ),
+            tuple(
+                LocalConstraint(row["kind"], row["name"], tuple((k, v) for k, v in row["values"]))
+                for row in data["constraints"]
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Shape:
     """A posed Spine bounding box or point, in framebuffer pixels."""
 

@@ -8,7 +8,7 @@ from typing import Any, Self
 
 from ..actions import Action, ActionCatalog, ActionRef, _file_actions, _runtime_actions
 from ..behavior import ModelBehavior
-from ..structure import Bone, Layer, LayerMesh, ModelPose, ModelStructure, Part, Shape
+from ..structure import Bone, Layer, LayerMesh, LocalPose, ModelPose, ModelStructure, Part, Shape
 from .session import Command, Frame, RenderError, RenderSession
 from .view import AnimationView
 
@@ -94,6 +94,12 @@ class ModelSession(RenderSession):
         if not isinstance(layer, str) or not layer:
             raise ValueError("Provide a non-empty layer ID")
         return LayerMesh.from_dict(await self._query("mesh", layer=layer))
+
+    async def get_local_pose(self, *, deform: bool = False) -> LocalPose:
+        """Inspect the latest Spine animation inputs without advancing the skeleton."""
+        if not self.info.get("local_pose"):
+            raise ValueError("Local pose inspection needs a recent Spine runtime")
+        return LocalPose.from_dict(await self._query("local_pose", deform=bool(deform)))
 
     async def get_shapes(self) -> tuple[Shape, ...]:
         """Read Spine bounding boxes and points for the most recent pose."""
@@ -232,8 +238,8 @@ class ModelView(AnimationView):
                 await self._report(str(exc))
         await super()._dispatch(kind, data)
 
-    def session(self, *, timeout: float = 30) -> ModelSession:
-        return ModelSession(self._module, self._options, *self._size, timeout=timeout)
+    def session(self, *, timeout: float = 30, size: tuple[int, int] | None = None) -> ModelSession:
+        return ModelSession(self._module, self._options, *self._session_size(size), timeout=timeout)
 
     def _clone_options(self) -> dict[str, Any]:
         return dict(

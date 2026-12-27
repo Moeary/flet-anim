@@ -108,9 +108,20 @@ async def exercise(studio, shot):
     assert len(view.list_layers()) == 18 and len(view.list_bones()) == 19
     assert (await view.hit_test(160, 160))["slot"] == "slot-body"
     pid = view.renderer_pid
+    modes = []
     for mode in anim.PetMode:
+        if mode == anim.PetMode.WALLPAPER and not (
+            sys.platform == "darwin" or os.getenv("FLET_ANIM_TEST_WALLPAPER")
+        ):
+            # Weston and bare Xvfb have no wallpaper layer. Exercise the
+            # native hosts separately on a compatible, logged-in desktop.
+            continue
         await panel.set_mode(mode)
+        modes.append(mode.value)
         assert one.settings.mode == mode and view.renderer_pid == pid
+        assert panel.pin.disabled == (mode == anim.PetMode.WALLPAPER)
+        assert panel.pointer_actions.visible == (mode != anim.PetMode.WALLPAPER)
+        assert one.settings.click_through
     panel.mirror.value = True
     panel.scale.value = 85
     # Studio shows configuration errors in a SnackBar. Preserve the
@@ -139,7 +150,7 @@ async def exercise(studio, shot):
     await panel.play()
     n = view.frames_rendered
     await wait_for(lambda: view.frames_rendered > n, studio, pet=one)
-    print("Interaction, skin, four modes, hide and resume OK", flush=True)
+    print("Interaction, skin, hide and resume OK", modes, flush=True)
 
     if os.environ.get("FLET_ANIM_PET_SHOT"):
         # Only the original included artwork is shown in these documents.
@@ -206,6 +217,17 @@ async def exercise(studio, shot):
         print("Dock, rule bindings and layout replacement OK", flush=True)
     await panel.close_all()
     assert not panel.items and new.closed and one.closed and not view.mounted
+    if "wallpaper" in modes:
+        await panel.set_mode("wallpaper")
+        assert panel.call.content == "添加到壁纸层"
+        await panel.summon()
+        wall = panel.current
+        assert wall and wall.settings.mode == "wallpaper" and wall.settings.click_through
+        assert not wall.settings.draggable and not wall.settings.pinned
+        await wait_for(lambda: wall.player.frames_rendered >= 3, studio, pet=wall)
+        await panel.close_all()
+        assert wall.closed
+        print("New wallpaper from the Studio preview OK", flush=True)
     studio.pets.show(False)
     assert studio.current.mounted and studio.right.visible and not panel.panel.visible
     await panel.shutdown()

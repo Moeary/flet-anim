@@ -5,8 +5,17 @@ from pathlib import Path
 
 from .._python import remedy
 from ..core._names import unknown
-from ..structure import Attachment, Bone, Layer, ModelStructure
-from .runtime import ABI, LIBRARY, runtime_dir
+from ..structure import (
+    Attachment,
+    Bone,
+    Layer,
+    LocalBone,
+    LocalConstraint,
+    LocalPose,
+    LocalSlot,
+    ModelStructure,
+)
+from .runtime import ABI, LIBRARY, repair_hint, runtime_dir
 from .source import Source
 
 P, S, Int, F = c.c_void_p, c.c_char_p, c.c_int, c.c_float
@@ -141,19 +150,52 @@ TRACK_FIELDS = ("speed", "alpha", "reverse", "additive", "shortest_rotation")
 TRACK_EVENTS = ("start", "interrupt", "end", "complete")  # Then keyed events.
 
 
+class _LocalBone(c.Structure):
+    _fields_ = [("name", S), ("values", F * len(BONE_FIELDS))]
+
+
+class _LocalSlot(c.Structure):
+    _fields_ = [
+        ("name", S),
+        ("attachment", S),
+        ("deform", c.POINTER(F)),
+        ("size", Int),
+        ("sequence", Int),
+        ("dark", Int),
+        ("color", F * 7),
+    ]
+
+
+class _LocalConstraint(c.Structure):
+    _fields_ = [
+        ("name", S),
+        ("kind", Int),
+        ("mask", Int),
+        ("values", F * len(CONSTRAINT_FIELDS)),
+    ]
+
+
+class _LocalPose(c.Structure):
+    _fields_ = [
+        ("bones", c.POINTER(_LocalBone)),
+        ("slots", c.POINTER(_LocalSlot)),
+        ("constraints", c.POINTER(_LocalConstraint)),
+        ("bone_count", Int),
+        ("slot_count", Int),
+        ("constraint_count", Int),
+    ]
+
+
 def bind(path: Path, family: str):
     if not path.is_file():
         raise FileNotFoundError(
-            f"Spine {family} runtime missing at {path}. "
-            + remedy(f"Run python -m flet_anim build-spine {family}")
+            f"Spine {family} runtime missing at {path}. " + remedy(repair_hint(family))
         )
     lib = c.CDLL(str(path))
     lib.fs_version.argtypes = []
     lib.fs_version.restype = Int
     if lib.fs_version() != ABI * 100 + int(family.replace(".", "")):
-        raise RuntimeError(
-            f"Spine ABI mismatch. Rebuild with python -m flet_anim build-spine {family}"
-        )
+        raise RuntimeError("Spine ABI mismatch. " + remedy(repair_hint(family)))
     signatures = {
         "version": (Int,),
         "create": (P,),
@@ -179,6 +221,10 @@ def bind(path: Path, family: str):
         "clear_overlay": (Int, P, Int, F),
         "seek": (Int, P, F),
     }
+    if hasattr(lib, "fs_local_pose"):
+        signatures["local_pose"] = (Int, P, c.POINTER(_LocalPose))
+    if hasattr(lib, "fs_seek_tracks"):
+        signatures["seek_tracks"] = (Int, P, F, c.POINTER(Int), c.POINTER(F), Int)
     # The inspection functions are additive. Keep playback working with the
     # older ABI 2 binaries, including existing 0.4 source build caches.
     if hasattr(lib, "fs_inspect_version"):
@@ -313,6 +359,8 @@ class Skeleton:
     def __init__(self, source: Source, *, load_textures: bool = True):
         self.lib = lib = bind(runtime_dir(source.version) / LIBRARY, source.version)
         self.family = source.version
+        self.can_seek_tracks = hasattr(lib, "fs_seek_tracks")
+        self.can_read_locals = hasattr(lib, "fs_local_pose")
         self.can_inspect = hasattr(lib, "fs_inspect_version") and lib.fs_inspect_version() == 1
         self.can_control = hasattr(lib, "fs_control_version") and lib.fs_control_version() == 1
         self.constraints: list[tuple[str, str, str]] = []
@@ -374,6 +422,40 @@ class Skeleton:
         self._check(self.lib.fs_inspect_setup(self.handle, c.byref(result)))
         return _decode_setup(result, self.family, self.skins, tuple(self.animations))
 
+    def local_pose(self, *, deform=False) -> LocalPose:
+        if not self.can_read_locals:
+            raise ValueError("Update the Spine bridge for local pose inspection")
+        snapshot = _LocalPose()
+        self._check(self.lib.fs_local_pose(self.handle, c.byref(snapshot)))
+        return LocalPose(
+            tuple(
+                LocalBone(b.name.decode(), *b.values) for b in snapshot.bones[: snapshot.bone_count]
+            ),
+            tuple(
+                LocalSlot(
+                    s.name.decode(),
+                    s.attachment.decode() if s.attachment is not None else None,
+                    tuple(s.color[:4]),
+                    tuple(s.color[4:]) if s.dark else None,
+                    s.sequence,
+                    (tuple(s.deform[: s.size]) if s.size else ()) if deform else None,
+                )
+                for s in snapshot.slots[: snapshot.slot_count]
+            ),
+            tuple(
+                LocalConstraint(
+                    CONSTRAINT_KINDS[row.kind],
+                    row.name.decode(),
+                    tuple(
+                        (key, row.values[i])
+                        for i, key in enumerate(CONSTRAINT_FIELDS)
+                        if row.mask & 1 << i
+                    ),
+                )
+                for row in snapshot.constraints[: snapshot.constraint_count]
+            ),
+        )
+
     def pose(self) -> PoseInfo:
         self._require_inspection()
         result = PoseInfo()
@@ -406,8 +488,17 @@ class Skeleton:
             raise unknown("slot", name, self.slots)
         self._check(self.lib.fs_slot_visible(self.handle, name.encode(), visible))
 
-    def seek(self, seconds):
-        self._check(self.lib.fs_seek(self.handle, seconds))
+    def seek(self, seconds, overlays=()):
+        if not overlays:
+            self._check(self.lib.fs_seek(self.handle, seconds))
+            return
+        if not self.can_seek_tracks:
+            raise ValueError("Update the Spine bridge for multi-track seeking")
+        tracks, times = zip(*overlays, strict=True)
+        count = len(tracks)
+        ids = (Int * count)(*tracks)
+        offsets = (F * count)(*times)
+        self._control(self.lib.fs_seek_tracks(self.handle, seconds, ids, offsets, count))
 
     def require_control(self):
         if not self.can_control:

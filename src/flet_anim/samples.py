@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+_BUNDLED = Path(__file__).resolve().with_name("_samples")
+
 SAMPLES = {
     "spine": "lumi/lumi.json",
     "dragonbones": "samples/ray_ske.json",
@@ -18,6 +20,15 @@ SAMPLES = {
     "tgs": "samples/orbs.tgs",
     "rive": "samples/orbit.riv",
 }
+
+
+def _present(name: str, path: Path) -> bool:
+    return path.is_dir() if name == "sequence" else path.is_file()
+
+
+def bundled_samples() -> tuple[str, ...]:
+    """Self-contained sample sets installed by the platform wheel."""
+    return tuple(name for name, rel in SAMPLES.items() if _present(name, _BUNDLED / rel))
 
 
 def _cache() -> Path:
@@ -49,12 +60,19 @@ def examples_dir() -> Path:
 
 
 def sample(name: str = "spine", *, root: str | Path | None = None) -> Path:
-    """Find an already available example. The base wheel contains no demo files."""
+    """Resolve an explicit location, a local sample or the desktop wheel's copy."""
     if name not in SAMPLES:
         raise ValueError(f"Unknown sample {name!r}. Choose from {', '.join(SAMPLES)}")
     base = Path(root).expanduser().resolve() if root is not None else examples_dir()
     path = base / SAMPLES[name]
-    if not (path.is_dir() if name == "sequence" else path.is_file()):
+    if (
+        root is None
+        and not os.getenv("FLET_ANIM_EXAMPLES")
+        and not path.exists()
+        and _present(name, _BUNDLED / SAMPLES[name])
+    ):
+        return _BUNDLED / SAMPLES[name]
+    if not _present(name, path):
         raise FileNotFoundError(
             f"Example {name!r} is unavailable at {path}. Use your own file, run "
             f"'python -m flet_anim examples fetch {name}', or set FLET_ANIM_EXAMPLES to a local examples directory."

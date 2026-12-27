@@ -1,11 +1,16 @@
 name: Release
 
-# Push a v* tag to publish to PyPI. Run manually to rehearse on TestPyPI.
+# Push a v* tag to publish to PyPI. A manual rehearsal can skip TestPyPI.
 # Both use Trusted Publishing, so the repository stores no PyPI token.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish_testpypi:
+        description: Upload the checked packages to TestPyPI after the install tests
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -16,8 +21,12 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Apple SDK for both Mac builds. Zig cross-compiles Windows and Linux here.
+    runs-on: ${{ vars.FLET_ANIM_RELEASE_PLATFORMS == 'true' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+      runners: ${{ steps.plan.outputs.runners }}
     permissions:
       contents: read
       actions: read
@@ -41,6 +50,20 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Tag a commit on main"; exit 1; }
           passed=$(gh run list --workflow desktop.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
           [ "$passed" -gt 0 ] || { echo "::error::Desktop checks have not passed for $GITHUB_SHA. Run that workflow first."; exit 1; }
+      - name: Choose the release inventory
+        id: plan
+        env:
+          DESKTOP: ${{ vars.FLET_ANIM_RELEASE_PLATFORMS }}
+          CUBISM_ACCEPTED: ${{ vars.CUBISM_LICENSE_ACCEPTED }}
+        run: |
+          if [ "$DESKTOP" = true ]; then
+            [ "$CUBISM_ACCEPTED" = true ] || { echo "::error::Cubism terms must be reviewed first"; exit 1; }
+            echo 'platforms=true' >> "$GITHUB_OUTPUT"
+            echo 'runners=["windows-2025","ubuntu-24.04","ubuntu-24.04-arm","macos-26","macos-26-intel"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'platforms=false' >> "$GITHUB_OUTPUT"
+            echo 'runners=["ubuntu-24.04"]' >> "$GITHUB_OUTPUT"
+          fi
       - name: Install build tools
         run: python -m pip install -e . "flet[desktop]==1.1.4" "pytest>=8" "pytest-asyncio>=0.25" build hatchling packaging ruff mypy==2.4.1 twine==7.0.0
       - name: Build and check the distributions
@@ -49,17 +72,33 @@ jobs:
           python scripts/tools/archive_examples.py
           python scripts/tools/build.py
           python scripts/tools/check_pypi.py
-      - name: Try the wheel in a clean environment
+      - name: Set up locked platform build tools
+        if: steps.plan.outputs.platforms == 'true'
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.86.0
+          locked: true
+          cache: false
+          environments: platforms
+      - name: Verify the approved Cubism SDK archive
+        if: steps.plan.outputs.platforms == 'true'
+        env:
+          SDK_URL: ${{ secrets.CUBISM_SDK_URL }}
+          SDK_SHA256: ${{ vars.CUBISM_SDK_SHA256 }}
+        run: bash scripts/tools/ci_sdk.sh
+      - name: Build and audit all five platform wheels
+        if: steps.plan.outputs.platforms == 'true'
         run: |
-          python -m venv "$RUNNER_TEMP/consumer"
-          "$RUNNER_TEMP/consumer/bin/python" -m pip install dist/pypi/*/*.whl
-          cd "$RUNNER_TEMP"
-          consumer/bin/python -I -m flet_anim doctor --backend gif --strict
-          consumer/bin/python -I "$GITHUB_WORKSPACE/scripts/tools/check_github_examples.py"
+          pixi run --locked -e platforms platform-wheels --jobs 3
+          pixi run --locked -e platforms platform-check --stage dist/platforms
+          python -m twine check --strict dist/platforms/*.whl
       - name: Collect release files
         run: |
           mkdir -p release/pypi release/extra
           cp dist/pypi/*/* release/pypi/
+          if [ "${{ steps.plan.outputs.platforms }}" = true ]; then
+            cp dist/platforms/*.whl release/pypi/
+          fi
           cp dist/FletAnim-Examples-*.zip dist/FletAnim-Examples-*.zip.sha256 release/extra/
           python scripts/tools/release_notes.py > release/extra/NOTES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,9 +108,60 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  testpypi:
-    if: github.event_name == 'workflow_dispatch'
+  install:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.build.outputs.runners) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTHONUTF8: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Try the portable wheel in a clean environment
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          python -m venv "$RUNNER_TEMP/consumer"
+          "$RUNNER_TEMP/consumer/bin/python" -m pip install release/pypi/*-none-any.whl
+          cd "$RUNNER_TEMP"
+          consumer/bin/python -I -m flet_anim doctor --backend gif --strict
+          consumer/bin/python -I "$GITHUB_WORKSPACE/scripts/tools/check_github_examples.py"
+      - name: Set up the Linux desktop and Mesa OpenGL
+        if: needs.build.outputs.platforms == 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libgles2 libglu1-mesa libgtk-3-0t64 libsecret-1-0 libgstreamer-plugins-base1.0-0 libunwind8 libasound2t64
+      - name: Set up Mesa OpenGL on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/tools/install_mesa.ps1
+      - name: Install flet-anim by name and render from the uploaded wheels
+        if: needs.build.outputs.platforms == 'true'
+        shell: bash
+        run: |
+          python -m pip install -e . hatchling packaging
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1360x900x24 +extension GLX -nolisten tcp" dbus-run-session -- python scripts/tools/check_desktop_wheel.py --directory release/pypi --window
+          else
+            python scripts/tools/check_desktop_wheel.py --directory release/pypi --window
+          fi
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_testpypi
+    needs: install
     runs-on: ubuntu-24.04
     environment:
       name: testpypi
@@ -91,7 +181,7 @@ jobs:
 
   pypi:
     if: github.event_name == 'push'
-    needs: build
+    needs: install
     runs-on: ubuntu-24.04
     environment:
       name: pypi

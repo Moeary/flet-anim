@@ -1,12 +1,12 @@
 # 模型结构、图层与骨骼
 
-FletAnim 0.8 支持三种用法。脚本可以直接读取文件，Flet 应用可以复用已加载的模型，Studio 可以在画面和层级树之间选择对象。所有操作只影响当前预览，源文件保持不变。
+FletAnim 0.9 支持三种用法。脚本可以直接读取文件，Flet 应用可以复用已加载的模型，Studio 可以在画面和层级树之间选择对象。所有操作只影响当前预览，源文件保持不变。
 
 ![Studio 选中 Lumi 的 arm1b 骨骼](../images/inspector.png)
 
 在 Studio 中，右侧「模型结构」会关联当前播放器。顶部的树形图标可独立打开 `.skel`、`.moc3` 或 JSON 文件，即使缺少贴图也可以浏览清单。只读面板不改变左侧的播放进度或显隐状态。
 
-只需要动作时，使用 `table = anim.list_actions(path)` 即可，见[按下标播放](actions.md)。本页的 `anim.sample()` 和 `--sample spine` 使用可选的 Lumi 示例。安装 wheel 后先[获取 spine 组件](examples.md)，或传入自己的路径。
+只需要动作时，使用 `table = anim.list_actions(path)` 即可，见[按下标播放](actions.md)。本页的 `anim.sample()` 和 `--sample spine` 使用可选的 Lumi 示例。桌面 wheel 已内置 Lumi。使用通用包时先[获取 spine 组件](examples.md)，或传入自己的路径。
 
 ## 加载后先检查资源
 
@@ -80,7 +80,7 @@ python -m flet_anim inspect --sample spine --structure > lumi.json
 | 输入 | 需要准备 | 可读内容 |
 | --- | --- | --- |
 | Spine JSON、指向 JSON 的 ViewerEX 配置 | 基础包 | 骨骼父子关系、初始变换、插槽顺序、混合模式、皮肤和附件 |
-| Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 至 0.8 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
+| Spine 二进制骨骼或对应的 ViewerEX 配置 | 匹配版本的 0.5 至 0.9 桥接库 | 只读骨架时不需要图集和贴图。显式传入 `atlas=` 会额外解析图集和页映射。实际播放仍需资源齐全 |
 | Live2D 模型 JSON 或单个 `.moc3` | Cubism Core，无需桥接库、图形驱动、贴图或动作 | ArtMesh 与部件的层级、参数范围、显示名称、顶点数、纹理编号、遮罩来源、初始透明度和绘制顺序 |
 | Cubism `.cdi3.json` 显示信息 | 基础包 | 部件、参数和参数分组的名称，不含网格或骨架 |
 
@@ -98,13 +98,13 @@ python -m flet_anim inspect "/path/to/actor.cdi3.json" --parameters --search eye
 python -m flet_anim inspect "/path/to/actor.model3.json" --layers --part PartFace --top-first
 ```
 
-默认使用 `build-live2d` 复制的 Cubism Core。也可在 `anim.Live2D(path, core=...)`、`anim.inspect_model(path, core=...)`、命令行的 `--core` 或环境变量 `FLET_ANIM_CUBISM_CORE` 中指定另一份动态库。该库是可执行代码，请从可信来源取得。不会自动在模型目录寻找动态库，也不会读取配置中指定的可执行路径。播放另外需要桥接库、模型配置、贴图和图形驱动。
+默认使用桌面 wheel 内置或由 `build-live2d` 复制的 Cubism Core。也可在 `anim.Live2D(path, core=...)`、`anim.inspect_model(path, core=...)`、命令行的 `--core` 或环境变量 `FLET_ANIM_CUBISM_CORE` 中指定另一份动态库。该库是可执行代码，请从可信来源取得。不会自动在模型目录寻找动态库，也不会读取配置中指定的可执行路径。播放另外需要桥接库、模型配置、贴图和图形驱动。
 
 `inspect_model()` 读取初始姿势。播放中的 `get_pose()` 给出当前绘制顺序和可见性，透明度不足半个色阶的网格视为不可见。网格高亮只叠加线框。显隐和透明度控制针对 Part，不能逐个隐藏任意 ArtMesh。参见 [Cubism Core API](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core-api-reference/) 与[分发说明](../project/distribution.md)。
 
 ## 在自己的 Flet 页面里放置检查面板
 
-安装 `[spine]` 和 4.2 运行时后，可直接使用下面的页面。按名称筛选，选中骨骼可查看关节，选中插槽可查看网格。点击画面可以反选图层。复制按钮只在点击时写入剪贴板。
+安装桌面 wheel，或为通用包配好 `[spine]` 和 4.2 运行时后，可直接使用下面的页面。按名称筛选，选中骨骼可查看关节，选中插槽可查看网格。点击画面可以反选图层。复制按钮只在点击时写入剪贴板。
 
 ```python
 import flet as ft

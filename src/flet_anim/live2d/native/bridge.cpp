@@ -113,6 +113,8 @@ struct Model : CubismUserModel {
     std::vector<std::unique_ptr<CubismExpressionMotionManager>> channels;
     std::vector<int> showing;
     csmVector<CubismIdHandle> blink_ids, lip_ids;
+    std::vector<csmByte> physics_data;
+    bool physics_advanced = false, breath_advanced = false;
 
     ~Model() override
     {
@@ -175,14 +177,25 @@ struct Model : CubismUserModel {
 
     bool physics(const csmByte* data, csmSizeInt size)
     {
-        LoadPhysics(data, size);
-        return _physics != nullptr;
+        // CubismUserModel::LoadPhysics just assigns the pointer. Applications
+        // can switch rigs many times while tuning a model. Validate a candidate
+        // before retiring the old rig and its simulation state.
+        auto* rig = CubismPhysics::Create(data, size);
+        if (!rig) return false;
+        CubismPhysics::Delete(_physics);
+        _physics = rig;
+        physics_data.assign(data, data + size);
+        physics_advanced = false;
+        return true;
     }
 
     bool pose(const csmByte* data, csmSizeInt size)
     {
-        LoadPose(data, size);
-        return _pose != nullptr;
+        auto* next = CubismPose::Create(data, size);
+        if (!next) return false;
+        CubismPose::Delete(_pose);
+        _pose = next;
+        return true;
     }
 
     int add_motion(const csmByte* data, csmSizeInt size, float fade_in, float fade_out)
@@ -234,7 +247,37 @@ struct Model : CubismUserModel {
 
     void reset_pose()
     {
+        // Called after stop_motions() at the start of an absolute seek or
+        // restart. Stopping alone retains a float clock. Even a short series
+        // of seeks then evaluates the same key at slightly different times.
+        auto* clock = CSM_NEW CubismMotionManager();
+        clock->SetEventCallback(CubismDefaultMotionEventCallback, this);
+        CSM_DELETE(_motionManager);
+        _motionManager = clock;
+        reset_dynamics();
         if (_pose) _pose->Reset(_model);
+    }
+
+    void reset_dynamics()
+    {
+        if (breath_advanced) {
+            auto* fresh = CubismBreath::Create();
+            fresh->SetParameters(_breath->GetParameters());
+            CubismBreath::Delete(_breath);
+            _breath = fresh;
+            breath_advanced = false;
+        }
+        // Reset() leaves the fractional simulation step and previous outputs
+        // alive. A new solver starts at the same state as a newly loaded model.
+        if (physics_advanced) {
+            auto* rig = CubismPhysics::Create(physics_data.data(),
+                                             static_cast<csmSizeInt>(physics_data.size()));
+            if (rig) {
+                CubismPhysics::Delete(_physics);
+                _physics = rig;
+                physics_advanced = false;
+            }
+        }
     }
 
     // The motion result is saved before anything else is applied, so that
@@ -259,10 +302,16 @@ struct Model : CubismUserModel {
         for (auto& channel : channels) channel->UpdateMotion(_model, face);
         _dragManager->Update(face);
         _look->UpdateParameters(_model, _dragManager->GetX(), _dragManager->GetY());
-        if (flags & Breath) _breath->UpdateParameters(_model, delta);
+        if (flags & Breath) {
+            _breath->UpdateParameters(_model, delta);
+            if (delta > 0) breath_advanced = true;
+        }
         apply(0);
         apply(1);
-        if (flags & Physics && _physics) _physics->Evaluate(_model, delta);
+        if (flags & Physics && _physics) {
+            _physics->Evaluate(_model, delta);
+            if (delta > 0) physics_advanced = true;
+        }
         apply(2);
         if (_pose) _pose->UpdateParameters(_model, delta);
         apply(0);  // A held value also wins over physics.
@@ -372,6 +421,8 @@ API void fc_gaze(Model* model, float x, float y) { model->SetDragging(x, y); }
 API void fc_reset_parameters(Model* model) { model->reset_parameters(); }
 
 API void fc_reset_pose(Model* model) { model->reset_pose(); }
+
+API void fc_reset_dynamics(Model* model) { model->reset_dynamics(); }
 
 API int fc_advance(Model* model, float delta, float face, int flags, const Change* changes,
                    int count)

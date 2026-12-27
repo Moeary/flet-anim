@@ -60,7 +60,7 @@ def _get_skeleton(path: Path):
 
 
 def _infer_atlas(skeleton: Path):
-    stem = skeleton.name.removesuffix(".bytes").rsplit(".", 1)[0]
+    stem = re.sub(r"(?i)\.bytes$", "", skeleton.name).rsplit(".", 1)[0]
     for ext in (".atlas", ".atlas.txt", ".atlas.bytes"):
         candidate = skeleton.with_name(stem + ext)
         if candidate.is_file():
@@ -72,6 +72,23 @@ def _infer_atlas(skeleton: Path):
     ]
     if len(matches) == 1:
         return matches[0]
+
+    # Official exports often share hero.atlas between hero-pro and hero-ess.
+    # Prefer the plain atlas over its premultiplied twin when both are present.
+    def atlas_stem(path: Path) -> str:
+        return re.sub(r"\.atlas(?:\.txt|\.bytes)?$", "", path.name.casefold())
+
+    base = re.sub(r"[-_](?:pro|ess)$", "", stem.casefold())
+    for name in dict.fromkeys((stem.casefold(), base)):
+        plain = [f for f in matches if atlas_stem(f) == name]
+        if len(plain) == 1:
+            return plain[0]
+        if plain:
+            break
+    else:
+        pma = [f for f in matches if atlas_stem(f) in (base + "-pma", base + "_pma")]
+        if len(pma) == 1:
+            return pma[0]
     raise ValueError("Pass atlas=... when there is no unique matching atlas")
 
 

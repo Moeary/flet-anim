@@ -41,6 +41,7 @@ class WindowInfo:
     height: int
     alpha: float
     onscreen: bool | None
+    layer: int = 0
 
 
 class _Rect(c.Structure):
@@ -78,9 +79,12 @@ class _WindowServer:
         count = c.POINTER(c.c_uint32)
         self.displays = _bind(cg, "CGGetActiveDisplayList", c.c_int32, c.c_uint32, count, count)
         self.display = _bind(cg, "CGDisplayBounds", _Rect, c.c_uint32)
+        self.level = _bind(cg, "CGWindowLevelForKey", c.c_int32, c.c_int32)
+        self.main = _bind(cg, "CGMainDisplayID", c.c_uint32)
+        self.asleep = _bind(cg, "CGDisplayIsAsleep", c.c_uint32, c.c_uint32)
         self.keys = {
             name: ptr.in_dll(cg, f"kCGWindow{name}").value
-            for name in ("Number", "OwnerPID", "Bounds", "Alpha", "IsOnscreen")
+            for name in ("Number", "OwnerPID", "Bounds", "Alpha", "IsOnscreen", "Layer")
         }
 
     def integer(self, row, field):
@@ -131,11 +135,24 @@ class _WindowServer:
                         round(bounds.height),
                         alpha.value,
                         self.boolean(shown) if shown else None,
+                        self.integer(row, "Layer"),
                     )
                 )
             return result
         finally:
             self.release(array)
+
+
+def wallpaper_levels() -> tuple[int, int, int]:
+    """Use CGWindowLevelKey values from CGWindowLevel.h, never fixed layer numbers."""
+    desktop, icons, normal, floating = (_api().level(key) for key in (2, 18, 4, 5))
+    if not desktop < desktop + 1 < icons < normal < floating:
+        raise RuntimeError("No window level available between the wallpaper and desktop icons")
+    return desktop + 1, normal, floating
+
+
+def display_asleep() -> bool:
+    return bool(_api().asleep(_api().main()))
 
 
 def windows(pid: int) -> list[WindowInfo]:

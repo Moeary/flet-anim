@@ -309,8 +309,10 @@ class RasterView(AnimationView):
             "software", src, options=dict(options or {}, loop=loop, filtering=filtering), **layout
         )
 
-    def session(self, *, timeout: float = 30) -> RasterSession:
-        return RasterSession(self._source_type, self._options, *self._size, timeout=timeout)
+    def session(self, *, timeout: float = 30, size: tuple[int, int] | None = None) -> RasterSession:
+        return RasterSession(
+            self._source_type, self._options, *self._session_size(size), timeout=timeout
+        )
 
     def seek(self, seconds: float) -> None:
         if not math.isfinite(seconds) or seconds < 0:

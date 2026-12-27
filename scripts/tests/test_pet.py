@@ -19,6 +19,7 @@ from flet_anim.pet._x11 import mask_bytes
 
 class Window:
     name = "test"
+    workarea = (0, 0, 1280, 720)
 
     def __init__(self, size, notify):
         self.logical = size
@@ -33,7 +34,7 @@ class Window:
         self.frames.append(frame)
 
     async def apply(self, config):
-        x, y = position((0, 0, 1280, 720), config.size(self.logical), config.x, config.y)
+        x, y = position(self.workarea, config.size(self.logical), config.x, config.y)
         self.settings = replace(config, x=x, y=y)
         return self.settings
 
@@ -47,6 +48,7 @@ def displays(monkeypatch):
 
     def create(backend, size, notify):
         hosts.append(Window(size, notify))
+        hosts[-1].backend = backend
         return hosts[-1]
 
     monkeypatch.setattr(desktop, "_surface", create)
@@ -59,6 +61,337 @@ async def wait_for(test):
             await asyncio.sleep(0.01)
 
 
+def run_command(monkeypatch, *args):
+    from flet_anim.__main__ import main
+
+    monkeypatch.setattr(sys, "argv", ["flet-anim", *args])
+    main()
+
+
+def test_play_desktop_opens_only_a_live_corner_window(displays, monkeypatch, capsys):
+    run_command(monkeypatch, "play", "--desktop", "--sample", "gif", "--seconds", "0.28")
+    (display,) = displays
+    assert display.settings.mode == "desktop" and not display.settings.pinned
+    assert display.logical == (320, 320)
+    assert (display.settings.x, display.settings.y) == (936, 376)
+    assert len({frame.pixels for frame in display.frames}) > 1
+    assert "Right-click or Ctrl+C" in capsys.readouterr().out
+    assert display.releases == 1 and not desktop._active
+
+
+def test_wallpaper_cli_starts_multiple_live_players(displays, monkeypatch, capsys):
+    run_command(
+        monkeypatch,
+        "play",
+        "--wallpaper",
+        "--sample",
+        "gif",
+        "--add",
+        str(anim.sample("apng")),
+        "--seconds",
+        "0.43",
+    )
+    assert [(d.settings.x, d.settings.y) for d in displays] == [(936, 376), (616, 376)]
+    for display in displays:
+        assert display.backend == "wallpaper"
+        assert display.settings.mode == anim.PetMode.WALLPAPER
+        assert display.settings.click_through and not display.settings.draggable
+        assert not display.settings.pinned and display.settings.visible
+        assert len({frame.pixels for frame in display.frames}) > 1
+        assert display.releases == 1
+    message = capsys.readouterr().out
+    assert message.count("Wallpaper ready") == 2 and "Right-click" not in message
+    assert not desktop._active
+
+
+def test_wallpaper_timeout_applies_to_each_startup_only(displays, monkeypatch):
+    from flet_anim.core.session import Frame, RenderSession
+
+    budgets = []
+
+    class Renderer(RenderSession):
+        async def __aenter__(self):
+            budgets.append([self.timeout])
+            self.requests = budgets[-1]
+            return self
+
+        async def frame(self, *args):
+            self.requests.append(self.timeout)
+            return Frame(1, 1, bytes(4), {}, [])
+
+    def session(view):
+        return Renderer("test", {}, 1, 1)
+
+    monkeypatch.setattr(anim.Gif, "session", session)
+    run_command(
+        monkeypatch,
+        "play",
+        "--wallpaper",
+        "--sample",
+        "gif",
+        "--add",
+        str(anim.sample("gif")),
+        "--timeout",
+        "95",
+        "--seconds",
+        "0.25",
+    )
+    assert len(budgets) == 2
+    for requests in budgets:
+        assert requests[:3] == [95, 95, 30]
+        assert all(t == 30 for t in requests[2:])
+
+
+def test_wallpaper_python_layout_keeps_players_visible(displays):
+    src = anim.sample("gif")
+    secondary = anim.Gif(src, width=220, height=150, fps=16)
+    anim.play_wallpaper(src, secondary, src, x=24, y=360, seconds=0.06)
+    assert [(d.settings.x, d.settings.y) for d in displays] == [(24, 360), (344, 530), (564, 360)]
+    assert secondary.fps == 16 and not secondary.mounted
+    assert all(d.releases == 1 for d in displays) and not desktop._active
+    with pytest.raises(TypeError, match="already selects"):
+        anim.play_wallpaper(src, mode="floating")
+
+
+async def test_wallpaper_switch_preserves_player_and_ignores_retired_events(displays):
+    async with await anim.summon(anim.sample("gif"), mode="desktop", draggable=False) as pet:
+        old = pet._surface
+        before = pet.player._generation
+        await pet.set_mode("wallpaper")
+        assert pet.player._generation == before and old.releases == 1
+        assert displays[1].frames and pet.settings.click_through and not pet.settings.pinned
+        old.notify("close", 0, 0)
+        old.notify("move", 2, 4)
+        await asyncio.sleep(0)
+        assert pet.visible and pet.settings.x != 2
+        displays[1].notify("suspend", 1, 0)
+        await wait_for(lambda: not pet.visible)
+        await pet.hide()
+        displays[1].notify("suspend", 0, 0)
+        await asyncio.sleep(0)
+        assert not pet.visible
+        await pet.show()
+        await pet.set_mode("desktop")
+        assert not pet.settings.click_through and not pet.settings.draggable
+        assert pet.player._generation == before and pet.visible
+    assert len(displays) == 3 and all(w.releases == 1 for w in displays)
+    assert not desktop._active
+
+
+async def test_wallpaper_switch_rolls_back_failed_first_frame(displays, monkeypatch):
+    async with await anim.summon(anim.sample("gif")) as pet:
+        old = pet._surface
+        original = Window.draw
+
+        async def fail(win, frame):
+            if win is old:
+                await original(win, frame)
+                return
+            raise RuntimeError("Host rejected wallpaper")
+
+        monkeypatch.setattr(Window, "draw", fail)
+        with pytest.raises(RuntimeError, match="rejected wallpaper"):
+            await pet.set_mode("wallpaper")
+        assert pet._surface is old and pet.settings.mode == "floating" and pet.visible
+        assert not old.releases and displays[1].releases == 1
+        await wait_for(lambda: len(old.frames) > 1)
+    assert old.releases == 1 and not desktop._active
+
+
+async def test_wallpaper_close_of_one_dismisses_companions(displays):
+    players = []
+    src = anim.sample("gif")
+    task = asyncio.create_task(
+        desktop._play_until_closed(src, mode="wallpaper", companions=(src,), ready=players.append)
+    )
+    await wait_for(lambda: len(players) == 2)
+    assert all(p.player.fps == 24 for p in players)
+    displays[1].notify("close", 0, 0)
+    await asyncio.wait_for(task, 4)
+    assert all(w.releases == 1 for w in displays) and not desktop._active
+
+
+async def test_wallpaper_rejects_incompatible_backend_and_unwinds_group(displays, tmp_path):
+    src = anim.sample("gif")
+    with pytest.raises(RuntimeError, match="wallpaper"):
+        anim.play_wallpaper(src)
+    with pytest.raises(ValueError, match="native backend"):
+        await anim.summon(src, mode="wallpaper", backend="flet")
+    with pytest.raises(ValueError, match="tap"):
+        await desktop._play_until_closed(src, mode="wallpaper", tap_action=1)
+    with pytest.raises(ValueError, match="wallpaper"):
+        await desktop._play_until_closed(src, companions=(src,))
+    assert not displays
+    with pytest.raises((ValueError, RuntimeError, OSError)):
+        await desktop._play_until_closed(
+            src, mode="wallpaper", companions=(tmp_path / "missing.gif",)
+        )
+    assert displays and all(w.releases == 1 for w in displays) and not desktop._active
+
+
+async def test_wallpaper_layout_roundtrip(displays, tmp_path):
+    async with anim.PetManager() as pets:
+        await pets.summon(
+            "one", anim.sample("gif"), mode="wallpaper", x=12, y=60, fps=22, mirror=True
+        )
+        path = await pets.save(tmp_path / "room.json")
+        await pets.restore(path, replace=True)
+        pet = pets["one"]
+        assert pet.settings.mode == "wallpaper" and pet.settings.mirror
+        assert pet.settings.click_through and not pet.settings.draggable
+        assert pet.player.fps == 22 and (pet.settings.x, pet.settings.y) == (12, 60)
+        await pet.recover()
+        assert pet.settings.mode == "floating" and not pet.settings.click_through
+    assert not desktop._active
+
+
+def test_play_desktop_options_and_legacy_pet(displays, monkeypatch, capsys):
+    options = (
+        "--desktop --topmost --size 128 --scale 1.5 --position 117 221 "
+        "--opacity 0.8 --mirror --click-through --lock --seconds 0.03"
+    )
+    run_command(monkeypatch, "play", str(anim.sample("gif")), *options.split())
+    (display,) = displays
+    assert display.settings == anim.PetSettings(
+        mode="desktop",
+        topmost=True,
+        scale=1.5,
+        x=117,
+        y=221,
+        opacity=0.8,
+        mirror=True,
+        click_through=True,
+        draggable=False,
+    )
+    assert display.logical == (128, 128)
+    assert "Right-click" not in capsys.readouterr().out
+    run_command(monkeypatch, "pet", "--sample", "gif", "--seconds", "0.03")
+    assert displays[-1].settings.mode == "floating" and displays[-1].settings.pinned
+    assert all(w.releases == 1 for w in displays) and not desktop._active
+
+
+@pytest.mark.parametrize(
+    "args, code, message",
+    [
+        ("--web --desktop", 2, "not allowed"),
+        ("--web --wallpaper", 2, "not allowed"),
+        ("--desktop --wallpaper", 2, "not allowed"),
+        ("--wallpaper --topmost", 2, "--topmost"),
+        ("--wallpaper --tap-action 1", 2, "--tap-action"),
+        ("--desktop --add extra.gif", 2, "--wallpaper"),
+        ("--wallpaper --sample gif --backend flet", 1, "native backend"),
+        ("--wallpaper --sample rive", 1, "artboard"),
+        ("--wallpaper --sample gif --timeout 0", 1, "timeout"),
+        ("--web --timeout 90", 2, "--desktop"),
+        ("--desktop --host localhost", 2, "--web"),
+        ("--desktop --port 1234", 2, "--web"),
+        ("--topmost", 2, "--desktop"),
+        ("--web --tap-action 1", 2, "--desktop"),
+        ("--desktop file.gif --sample gif", 2, "file or --sample"),
+        ("--desktop --sample gif --seconds nan", 1, "finite and positive"),
+        ("--desktop --sample gif --seconds 0", 1, "finite and positive"),
+        ("--desktop --sample gif --tap-action 1", 1, "Live2D and Spine"),
+        ("--desktop --sample spine --tap-action 1 --click-through", 1, "click-through"),
+        ("--desktop --sample rive", 1, "artboard"),
+    ],
+)
+def test_play_invalid_target_never_opens_a_window(
+    args, code, message, displays, monkeypatch, capsys
+):
+    with pytest.raises(SystemExit) as exc:
+        run_command(monkeypatch, "play", *args.split())
+    assert exc.value.code == code and message in capsys.readouterr().err
+    assert not displays and not desktop._active
+
+
+def test_play_desktop_with_an_existing_player(displays):
+    player = anim.Gif(anim.sample("gif"), width=96, height=80)
+    anim.play_desktop(player, seconds=0.05)
+    (display,) = displays
+    assert display.logical == (96, 80) and display.frames and display.releases == 1
+    assert not player.mounted and not desktop._active
+
+
+async def test_play_desktop_handles_cancel_and_prevents_nested_run(displays):
+    src = anim.sample("gif")
+    with pytest.raises(RuntimeError, match="await summon"):
+        anim.play_desktop(src)
+    with pytest.raises(ValueError, match="hidden"):
+        await desktop._play_until_closed(src, visible=False)
+    assert not displays
+    ready = asyncio.Event()
+    task = asyncio.create_task(desktop._play_until_closed(src, ready=lambda _: ready.set()))
+    await asyncio.wait_for(ready.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert displays[0].releases == 1 and not desktop._active
+
+
+@pytest.mark.skipif(not anim.available("spine", family="4.2"), reason="Needs Spine 4.2")
+async def test_play_desktop_tap_and_return_to_idle(displays):
+    src = anim.sample("spine")
+    ready = asyncio.get_running_loop().create_future()
+    task = asyncio.create_task(
+        desktop._play_until_closed(src, tap_action=1, ready=ready.set_result, seconds=12)
+    )
+    try:
+        pet = await asyncio.wait_for(ready, 10)
+        assert pet.player.state["animation"] == "idle"
+        displays[0].notify("tap", 160, 160)
+        await wait_for(lambda: pet.player.state["animation"] == "wave")
+        pet.player.speed = 12
+        await wait_for(lambda: pet.player.state["animation"] == "idle")
+        displays[0].notify("close")
+        await asyncio.wait_for(task, 5)
+        assert pet.closed and pet.player.renderer_pid is None
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    with pytest.raises(ValueError, match="Unknown tap action"):
+        await desktop._play_until_closed(src, tap_action=9999, seconds=0.1)
+    assert all(w.releases == 1 for w in displays) and not desktop._active
+
+
+async def test_live2d_desktop_motion_selection_and_user_overrides(monkeypatch, tmp_path, displays):
+    from flet_anim.live2d.resources import desktop_motion
+
+    source = tmp_path / "actor.model3.json"
+    motions = {
+        "TapBody": [{"File": "tap.motion3.json"}],
+        "": [{"File": "idle_01.motion3.json"}],
+        "IDLE": [{"File": "missing.motion3.json"}, {"File": "rest.motion3.json"}],
+    }
+    refs = {"Moc": "unit.moc3", "Textures": ["actor.png"], "Motions": motions}
+    source.write_text(json.dumps({"FileReferences": refs}), encoding="utf-8-sig")
+    assert desktop_motion(source) is None
+    (tmp_path / "tap.motion3.json").touch()
+    assert desktop_motion(source) == ("TapBody", 0)
+    (tmp_path / "idle_01.motion3.json").touch()
+    assert desktop_motion(source) == ("", 0)
+    (tmp_path / "rest.motion3.json").touch()
+    assert desktop_motion(source) == ("IDLE", 1)
+
+    calls = []
+
+    async def skip_mount(self, timeout):
+        pass
+
+    def record(self, group, index, *, loop):
+        calls.append((group, index, loop))
+
+    monkeypatch.setattr(anim.DesktopPet, "_open", skip_mount)
+    monkeypatch.setattr(anim.Live2D, "play_motion", record)
+    await anim.summon(source, mode="desktop")
+    await anim.summon(source, mode="desktop", loop=False)
+    await anim.summon(source, mode="desktop", motion=("TapBody", 0))
+    await anim.summon(source, mode="desktop", shuffle=True)
+    await anim.summon(anim.Live2D(source), mode="desktop")
+    await anim.summon(source)
+    assert calls == [("IDLE", 1, True), ("IDLE", 1, False)]
+
+
 @pytest.mark.parametrize(
     "opts",
     [
@@ -69,7 +402,8 @@ async def wait_for(test):
         {"scale": -1},
         {"scale": 8.1},
         {"opacity": math.inf},
-        {"mode": "wallpaper"},
+        {"mode": "invalid"},
+        {"mode": "wallpaper", "topmost": True},
         {"x": 1},
         {"x": True, "y": 0},
         {"x": 0, "y": -2_000_000},

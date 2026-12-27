@@ -31,6 +31,16 @@ class Action:
     def group_index(self) -> int | None:
         return self.motion[1] if isinstance(self.motion, tuple) else None
 
+    def matches(self, query: str, *, alias: str = "") -> bool:
+        """Match a display name, exact #index or words in the label, key and UI alias."""
+        query = query.strip().casefold()
+        if not query or query == str(self.index):
+            return True
+        if query.startswith("#") and query[1:].isdecimal():
+            return query == f"#{self.index}"
+        text = f"{self.key} {self.label} {alias}".casefold()
+        return all(word in text for word in query.split())
+
     def command(self, *, loop: bool = True) -> tuple[Any, ...]:
         """A command for session.frame() or export(), without a page or mounted actor."""
         if type(loop) is not bool:
@@ -107,15 +117,19 @@ class ActionCatalog(Sequence[Action]):
                 raise ValueError("This action belongs to a different backend")
         return self[value]
 
-    def pairs(self) -> tuple[tuple[int, Motion], ...]:
+    def search(self, query: str) -> tuple[Action, ...]:
+        """Return matching rows in source order, preserving their playback indices."""
+        return tuple(a for a in self if a.matches(query)) if query else self._items
+
+    def pairs(self, *, query: str = "") -> tuple[tuple[int, Motion], ...]:
         """Ordered (zero-based index, native motion) pairs."""
-        return tuple((a.index, a.motion) for a in self)
+        return tuple((a.index, a.motion) for a in self.search(query))
 
-    def as_dict(self) -> dict[str, int]:
+    def as_dict(self, *, query: str = "") -> dict[str, int]:
         """Return an independent lookup from exact action keys to list positions."""
-        return {a.key: a.index for a in self}
+        return {a.key: a.index for a in self.search(query)}
 
-    def to_list(self) -> list[dict[str, Any]]:
+    def to_list(self, *, query: str = "") -> list[dict[str, Any]]:
         return [
             {
                 "index": a.index,
@@ -124,7 +138,7 @@ class ActionCatalog(Sequence[Action]):
                 "motion": list(a.motion) if isinstance(a.motion, tuple) else a.motion,
                 "duration": a.duration,
             }
-            for a in self
+            for a in self.search(query)
         ]
 
 

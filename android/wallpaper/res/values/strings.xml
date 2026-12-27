@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FletAnim</string>
+    <string name="description">Play a local Live2D or Spine model on your home screen.</string>
+    <string name="title">Live wallpaper</string>
+    <string name="loading">Loading preview…</string>
+    <string name="apply">Set live wallpaper</string>
+    <string name="import_zip">Import ZIP</string>
+    <string name="reset">Use Lumi</string>
+    <string name="zoom">Scale</string>
+    <string name="offset">Height</string>
+    <string name="notices">Licenses</string>
+    <string name="tip">Use trusted ZIP files containing one Live2D or Spine model. Your files stay on this device.</string>
+    <string name="unavailable">This device has no live wallpaper picker.</string>
+    <string name="invalid">Could not use this model</string>
+    <string name="missing_picker">No document picker is available.</string>
+</resources>

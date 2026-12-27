@@ -375,3 +375,67 @@ def test_public_web_type_hints_do_not_require_the_server():
                 if inspect.isfunction(attr):
                     get_type_hints(attr)
     assert get_type_hints(anim.web_app)["return"] is not None
+
+
+def test_preview_cli_serves_one_selected_source_on_loopback(monkeypatch):
+    from unittest.mock import Mock
+
+    from flet_anim import __main__ as cli
+    from flet_anim import _preview, web
+
+    monkeypatch.delenv("FLET_ASSETS_DIR", raising=False)
+    monkeypatch.delenv("FLET_UPLOAD_DIR", raising=False)
+    runner = Mock()
+    display = Mock()
+    monkeypatch.setattr(web, "run_web", runner)
+    monkeypatch.setattr(_preview, "BrowserPreview", display)
+    monkeypatch.setattr(
+        sys, "argv", ["flet-anim", "play", "--web", "--sample", "spine", "--action", "1"]
+    )
+    cli.main()
+    options = runner.call_args.kwargs
+    assert (
+        options["host"] == "127.0.0.1"
+        and "assets_dir" not in options
+        and "upload_dir" not in options
+    )
+    (main,) = runner.call_args.args
+    for _ in range(2):
+        asyncio.run(main(object()))
+    assert display.call_count == 2
+    assert display.call_args.args[1:] == (
+        anim.sample("spine"),
+        "spine",
+        {"animation": "wave", "loop": True},
+    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--port", "8123"),
+        ("--host", "127.0.0.1"),
+        ("--web", "--sample", "rive"),
+        ("--web", "--sample", "gif", "also.gif"),
+        ("--web", "--kind", "unsupported"),
+        ("--web", "--sample", "gif", "--atlas", "other.atlas"),
+    ],
+)
+def test_preview_cli_rejects_ambiguous_targets(monkeypatch, args):
+    from flet_anim import __main__ as cli
+
+    monkeypatch.setattr(sys, "argv", ["flet-anim", "play", *args])
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("name", ["FLET_ASSETS_DIR", "FLET_UPLOAD_DIR"])
+def test_preview_cli_refuses_implicit_file_serving(monkeypatch, tmp_path, name, capsys):
+    from flet_anim import __main__ as cli
+
+    monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["flet-anim", "play", "--web", "--sample", "gif"])
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 2 and name in capsys.readouterr().err

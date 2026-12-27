@@ -13,6 +13,28 @@
 
 动态示例复用桌面端的 `MotionPlayer`、`SkinSelector`、`ParameterEditor` 和 `AnimationTimeline`。控件只持有本会话的播放器。选择相同素材的两个标签页可以各自换肤、定位和暂停。Live2D 动作声明了时长时也可定位，参数编辑器可以单独释放某个覆盖值。桌面窗口属于本机操作，浏览器会话不能调用 `summon` 或创建 `PetManager`。
 
+## 手机触控预览
+
+在装有[桌面 wheel](installation.md#安装桌面-wheel) 的电脑上运行以下命令。安装一次 Web 依赖后，只需运行第二条。将 `--sample spine` 换成自己的动画路径即可预览单个文件。
+
+```bash
+python -m pip install "flet[web]==1.1.4"
+python -m flet_anim play --sample spine --web --port 8550
+```
+
+源码用户可直接用 `pixi run --locked -e web python -m flet_anim play --sample spine --web`。未安装 Spine 运行时时可先试 `--sample gif`。在电脑浏览器打开 `http://127.0.0.1:8550/`。结束时按 Ctrl+C。
+
+<img src="../images/phone-preview.png" alt="手机竖屏预览，Lumi 下方为时间轴、暂停、重播、动作和皮肤选择器" width="292">
+
+手机可任选一种连接方式。
+
+- **Android USB** 电脑安装了 ADB、已在受信任的手机上授权 USB 调试时，可在另一个终端运行 `adb reverse tcp:8550 tcp:8550`。在手机浏览器打开 `http://127.0.0.1:8550/`。用完执行 `adb reverse --remove tcp:8550`。参见 [Android 端口转发说明](https://developer.android.com/develop/ui/views/layout/webapps/access-local-server)。
+- **可信局域网** 在启动命令里加 `--host 电脑的局域网地址`，手机浏览器访问相同地址及端口。例如电脑为 `192.168.1.23` 时指定 `--host 192.168.1.23`，手机打开 `http://192.168.1.23:8550/`。该预览没有登录验证或传输加密，请勿暴露到公网。默认仅监听本机，端口依次取 `--port`、`FLET_SERVER_PORT` 或 8550。
+
+电脑负责渲染。每个标签页有独立的播放状态，竖屏时画面和按钮上下排列，横屏有足够宽度时并排显示。点击暂停或重新播放，拖动时间轴后松手定位。动作、换装和表情按模型能力出现。单文件预览优先发送 WebP，缺少编码支持时回退到 PNG。Rive 需要单独配置公开资源，见下文。
+
+预览不会把模型文件夹设成静态目录。启动前请在当前终端取消 `FLET_ASSETS_DIR` 和 `FLET_UPLOAD_DIR`，防止 Flet 自动公开其他目录。
+
 ## 本机启动动态网页
 
 有 Pixi 0.86.0 及以上时从仓库根目录运行。`web` 环境包含 Flet Web 和浏览器测试驱动。播放 Lumi 需要 Spine 4.2 运行时。已经编译过时可跳过构建，缺少运行时会优先展示可播放的轻量示例。
@@ -99,7 +121,7 @@ pixi run --locked web-build
 pixi run --locked web-preview
 ```
 
-第一条命令生成 `dist/FletAnim-Web-0.8.0.zip` 及旁边的 `.zip.sha256`。第二条校验压缩包并在 `http://127.0.0.1:8551/` 提供临时静态服务。也可以解压后在含 `index.html` 的目录执行 `python -m http.server 8551 --bind 127.0.0.1`。需要 HTTP 加载资源，直接打开本地 HTML 文件不适用。首次加载后，当前页面可断网继续使用。未承诺关闭标签后离线重新打开。
+第一条命令生成 `dist/FletAnim-Web-0.9.0.zip` 及旁边的 `.zip.sha256`。第二条校验压缩包并在 `http://127.0.0.1:8551/` 提供临时静态服务。也可以解压后在含 `index.html` 的目录执行 `python -m http.server 8551 --bind 127.0.0.1`。需要 HTTP 加载资源，直接打开本地 HTML 文件不适用。首次加载后，当前页面可断网继续使用。未承诺关闭标签后离线重新打开。
 
 ![静态页面离线定位并查看骨骼属性](../images/web-static.png)
 
