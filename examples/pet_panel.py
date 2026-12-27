@@ -1,6 +1,7 @@
 """Desktop companion controls shared by Studio and the dedicated pet demo."""
 
 import asyncio
+import sys
 from pathlib import Path
 
 import flet as ft
@@ -11,6 +12,11 @@ BG, CARD, EDGE, INK, DIM, MINT = "#0B111B", "#141E2C", "#2A394B", "#EFF6FC", "#9
 MODES = {
     "floating": ("透明浮窗", ft.Icons.PICTURE_IN_PICTURE_ALT_ROUNDED, "透明背景，默认置顶。"),
     "desktop": ("普通桌面", ft.Icons.DESKTOP_WINDOWS_ROUNDED, "透明背景，其他窗口可以盖住它。"),
+    "wallpaper": (
+        "壁纸模式",
+        ft.Icons.WALLPAPER_ROUNDED,
+        "留在桌面图片上方，普通应用下方。鼠标点击会穿透。",
+    ),
     "compatible": (
         "兼容模式",
         ft.Icons.FILTER_NONE_ROUNDED,
@@ -92,6 +98,7 @@ class PetPanel:
         self.items = anim.PetManager(self.page, on_close=self.closed)
         self.serial = 0
         self.mode = "floating"
+        self._input_before_wallpaper = (False, False)
         self._busy = False
         self._spinner = None
         self._changing = False
@@ -147,6 +154,7 @@ class PetPanel:
         self.settings = ft.Column(
             [
                 ft.Row([self.buttons["floating"], self.buttons["desktop"]]),
+                ft.Row([self.buttons["wallpaper"]]),
                 ft.Row([self.buttons["compatible"], self.buttons["panel"]]),
                 self.explain,
                 ft.Row([label("桌宠大小", 14, INK, True, expand=True), self.scale_text]),
@@ -180,12 +188,8 @@ class PetPanel:
         self.breath = ft.Switch(label="呼吸", value=True, on_change=self.auto_changed)
         self.auto = ft.Row([self.blink, self.breath], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
         self.interactions = {}
-        self.actions = ft.Column(
+        self.pointer_actions = ft.Column(
             [
-                self.action_row,
-                self.outfit_row,
-                self.auto,
-                self.behavior,
                 ft.Divider(height=1, color=EDGE),
                 ft.Row(
                     [label("点击桌宠时", 14, INK, True, expand=True), self.test_reaction], height=34
@@ -193,6 +197,16 @@ class PetPanel:
                 self.area_row,
                 ft.Row([self.reaction]),
                 self.result,
+            ],
+            spacing=8,
+        )
+        self.actions = ft.Column(
+            [
+                self.action_row,
+                self.outfit_row,
+                self.auto,
+                self.behavior,
+                self.pointer_actions,
             ],
             spacing=8,
             visible=False,
@@ -300,6 +314,18 @@ class PetPanel:
             button.content.controls[0].color = MINT if active else DIM
             button.content.controls[1].color = MINT if active else INK
         self.explain.value = MODES[self.mode][2]
+        wallpaper = self.mode == "wallpaper"
+        self.pin.disabled = self.lock.disabled = self.pass_through.disabled = wallpaper
+        self.follow.disabled = wallpaper
+        self.pointer_actions.visible = not wallpaper
+        if wallpaper:
+            self.pin.value = False
+            self.lock.value = self.pass_through.value = True
+            self.guide.value = "先在普通桌面模式拖到合适位置，再切回壁纸。用下方控制栏暂停或收回。"
+        elif self.pass_through.value:
+            self.guide.value = "已穿透。用下方的定位按钮找回桌宠。"
+        else:
+            self.guide.value = "左键拖动，滚轮缩放，中键暂停，右键收回。"
 
     def show(self, visible=True):
         self.panel.visible = visible
@@ -318,6 +344,8 @@ class PetPanel:
         self.call.content = (
             "正在召唤…" if self._busy else "召唤到桌面" if ready else "等待可用的预览"
         )
+        if ready and not self._busy and self.mode == "wallpaper":
+            self.call.content = "添加到壁纸层"
         if isinstance(self.studio.current, anim.Rive):
             self.call.content = "Rive 仅支持页面播放"
         self.call.tooltip = self.studio.file.value
@@ -501,11 +529,6 @@ class PetPanel:
         self._paint_modes()
         self.dock.refresh()
         self.target.value = f"{self.dock.selected}  ·  {pet.size[0]} × {pet.size[1]}"
-        self.guide.value = (
-            "已穿透。用下方的定位按钮找回桌宠。"
-            if opts.click_through
-            else "左键拖动，滚轮缩放，中键暂停，右键收回。"
-        )
         return True
 
     async def add_folder(self, event):
@@ -525,12 +548,20 @@ class PetPanel:
         opts = dict(
             width=320, height=320, fps=min(60, source.fps), speed=source.speed, on_hit=self.hit
         )
+        if self.mode == "wallpaper":
+            opts.update(fps=min(24, source.fps))
+            if sys.platform == "darwin":
+                opts.update(pixel_ratio=2)
         name = self.studio.file.value
         path = Path(source.src)
         if isinstance(source, anim.Spine):
             return name, source.clone(fit=0.84, autoplay=True, **opts)
         elif isinstance(source, anim.Live2D):
             motion = self.studio.animation.selection
+            if motion is None and self.mode == "wallpaper":
+                from flet_anim.live2d.resources import desktop_motion
+
+                motion = desktop_motion(path)
             if motion is not None:
                 opts.update(motion=motion, loop=True)
         elif isinstance(source, anim.DragonBones):
@@ -707,6 +738,10 @@ class PetPanel:
         self.show(True)
 
     async def set_mode(self, key):
+        if self.mode != "wallpaper" and key == "wallpaper":
+            self._input_before_wallpaper = self.lock.value, self.pass_through.value
+        elif self.mode == "wallpaper" and key != "wallpaper":
+            self.lock.value, self.pass_through.value = self._input_before_wallpaper
         self.mode = key
         self.pin.value = key == "floating"
         self._paint_modes()
@@ -716,23 +751,26 @@ class PetPanel:
         self._changing = False
         self.meter()
         if (pet := self.current) and not pet.closed:
+            inputs = {}
+            if pet.settings.mode != "wallpaper" or self.mode == "wallpaper":
+                inputs = dict(draggable=not self.lock.value, click_through=self.pass_through.value)
             try:
                 await pet.configure(
                     mode=self.mode,
                     topmost=self.pin.value,
-                    draggable=not self.lock.value,
                     mirror=self.mirror.value,
-                    click_through=self.pass_through.value,
                     opacity=self.opacity.value / 100,
                     scale=self.scale.value / 100
                     if e is None or e.control is self.scale
                     else pet.settings.scale,
+                    **inputs,
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 if not pet.closed:
                     self.page.show_dialog(ft.SnackBar(ft.Text(f"无法更新桌宠 · {exc}")))
             self._previous = None
             self.sync()
+        self.preview_changed()
         self.page.update()
 
     async def action_changed(self, e):
