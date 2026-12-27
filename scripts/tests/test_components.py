@@ -156,7 +156,8 @@ async def test_controls_follow_the_player_in_components(stage):
 async def test_close_desktop_releases_a_declarative_root(stage, monkeypatch):
     from flet_anim import desktop
 
-    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    # Select the non-GTK teardown path without changing sample/path lookup on Windows.
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="darwin"))
 
     @ft.component
     def App():
