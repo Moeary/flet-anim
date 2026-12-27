@@ -8,6 +8,7 @@ import math
 import os
 import sys
 from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -98,7 +99,7 @@ def _read(base: Path, name: str) -> bytes:
         return _checked(name, f.read(_read_limit(name)))
 
 
-def _archive(path: Path, names: list[str]) -> dict[str, bytes]:
+def _archive(path: Path | BytesIO, names: list[str]) -> dict[str, bytes]:
     """Read allowlisted members only. Never extract or execute archive contents."""
     from zipfile import BadZipFile, ZipFile
 
@@ -129,11 +130,39 @@ def _archive(path: Path, names: list[str]) -> dict[str, bytes]:
                     out[name] = _checked(name, f.read(_read_limit(name)))
             return out
     except BadZipFile as exc:
-        raise ValueError(f"Invalid examples ZIP: {path.name}") from exc
+        source = path.name if isinstance(path, Path) else "GitHub"
+        raise ValueError(f"Invalid examples ZIP: {source}") from exc
+
+
+_ARCHIVE_LIMIT = 16 * 1024 * 1024
+
+
+class _RawUnavailable(OSError):
+    """GitHub's individual file service reported a temporary server failure."""
+
+
+def _download_archive(names: list[str], timeout: float) -> dict[str, bytes]:
+    from http.client import HTTPException
+    from urllib.request import urlopen
+
+    revision = _manifest()["revision"]
+    url = f"https://codeload.github.com/Moeary/flet-anim/zip/{revision}"
+    try:
+        with urlopen(url, timeout=timeout) as response:
+            data = response.read(_ARCHIVE_LIMIT + 1)
+    except (HTTPException, OSError) as exc:
+        raise OSError(
+            f"Could not fetch the GitHub archive at {revision[:12]}. "
+            f"Use --source with a matching checkout or examples ZIP. {exc}"
+        ) from exc
+    if len(data) > _ARCHIVE_LIMIT:
+        raise ValueError("GitHub archive exceeds the download limit")
+    return _archive(BytesIO(data), names)
 
 
 def _download(name: str, timeout: float) -> bytes:
     from http.client import HTTPException
+    from urllib.error import HTTPError
     from urllib.request import urlopen
 
     meta = _manifest()
@@ -142,6 +171,10 @@ def _download(name: str, timeout: float) -> bytes:
         with urlopen(url, timeout=timeout) as response:
             return response.read(_read_limit(name))
     except (HTTPException, OSError) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
+            if exc.code in (500, 502, 503, 504):
+                raise _RawUnavailable(str(exc)) from exc
         raise OSError(
             f"Could not fetch {name} from GitHub at {meta['revision'][:12]}. "
             f"For private access, use --github-auth or --source with a matching checkout. {exc}"
@@ -220,8 +253,9 @@ def fetch_examples(
 ) -> Path:
     """Fetch named components from a pinned GitHub commit, or import a local checkout.
 
-    Downloads only explicitly requested examples. An empty selection means all
-    examples. No scripts are imported or executed. Existing edits are preserved.
+    Installs only the selected examples. An empty selection means all examples.
+    Temporary GitHub server errors trigger a single bounded archive download.
+    No scripts are imported or executed. Existing edits are preserved.
     Use github_auth=True to request private files through a signed-in GitHub CLI.
     """
     if not isinstance(github_auth, bool):
@@ -259,13 +293,20 @@ def fetch_examples(
         download = _github_file if github_auth else _download
         bundled = _selection(tuple(SAMPLES))
         pending = {}
+        remote = []
         for name in missing:
             if base:
                 pending[name] = _read(base, name)
             elif name in bundled and (samples._BUNDLED / name).is_file():
                 pending[name] = _read(samples._BUNDLED, name)
             else:
+                remote.append(name)
+        for index, name in enumerate(remote):
+            try:
                 pending[name] = _checked(name, download(name, timeout))
+            except _RawUnavailable:
+                pending.update(_download_archive(remote[index:], timeout))
+                break
     for name, content in pending.items():
         target = _target(root, name)
         target.parent.mkdir(parents=True, exist_ok=True)

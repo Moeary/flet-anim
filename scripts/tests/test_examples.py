@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.error import HTTPError
+from zipfile import ZipFile
 
 import pytest
 
@@ -149,6 +151,74 @@ def test_fetch_uses_immutable_git_revision_and_only_missing_members(tmp_path, mo
     anim.fetch_examples("minimal", destination=root)
     assert len(requests) == 2
     assert anim.sample("gif", root=root).read_bytes() == (SOURCE / "samples/orbit.gif").read_bytes()
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_raw_server_failure_uses_one_pinned_zip_for_remaining_files(tmp_path, monkeypatch, status):
+    revision = anim.example_status(root=tmp_path)["revision"]
+    raw = f"https://raw.githubusercontent.com/Moeary/flet-anim/{revision}/examples/"
+    archive_url = f"https://codeload.github.com/Moeary/flet-anim/zip/{revision}"
+    names = ["actions.py", "lumi/lumi.json", "lumi/lumi.atlas", "lumi/lumi.png"]
+    buf = io.BytesIO()
+    with ZipFile(buf, "w") as archive:
+        for name in [*names[1:], "minimal.py"]:
+            archive.writestr(f"flet-anim-{revision}/examples/{name}", (SOURCE / name).read_bytes())
+        archive.writestr("../ignore.txt", b"ignore")
+    buf.seek(0)
+    requests = []
+
+    def serve(url, timeout):
+        requests.append(url)
+        assert timeout == 7
+        if url == raw + names[0]:
+            return io.BytesIO((SOURCE / names[0]).read_bytes())
+        if url == raw + names[1]:
+            raise HTTPError(url, status, "unavailable", {}, None)
+        assert url == archive_url
+        return buf
+
+    monkeypatch.setattr("urllib.request.urlopen", serve)
+    root = anim.fetch_examples("actions", destination=tmp_path / "out", timeout=7)
+    assert requests == [raw + names[0], raw + names[1], archive_url]
+    assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == set(names)
+    assert not (tmp_path / "ignore.txt").exists()
+    for name in names:
+        assert (root / name).read_bytes() == examples._canonical(name, (SOURCE / name).read_bytes())
+
+
+@pytest.mark.parametrize("status", [403, 404, 429])
+def test_client_error_never_triggers_archive_download(tmp_path, monkeypatch, status):
+    serve = Mock(side_effect=HTTPError("raw", status, "denied", {}, None))
+    monkeypatch.setattr("urllib.request.urlopen", serve)
+    with pytest.raises(OSError, match="--source"):
+        anim.fetch_examples("minimal", destination=tmp_path / "out")
+    serve.assert_called_once()
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("failure", ["checksum", "limit", "invalid", "offline"])
+def test_archive_failure_is_atomic(tmp_path, monkeypatch, failure):
+    buf = io.BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("examples/minimal.py", b"modified")
+    buf.seek(0)
+    if failure == "limit":
+        monkeypatch.setattr(examples, "_ARCHIVE_LIMIT", 12)
+    if failure == "invalid":
+        buf = io.BytesIO(b"not a zip")
+    serve = Mock(
+        side_effect=[
+            io.BytesIO((SOURCE / "samples/orbit.gif").read_bytes()),
+            HTTPError("raw", 503, "unavailable", {}, None),
+            ConnectionError("offline") if failure == "offline" else buf,
+        ]
+    )
+    monkeypatch.setattr("urllib.request.urlopen", serve)
+    message = {"invalid": "Invalid examples ZIP", "offline": "--source"}.get(failure, failure)
+    with pytest.raises(OSError if failure == "offline" else ValueError, match=message):
+        anim.fetch_examples("gif", "minimal", destination=tmp_path / "out")
+    assert serve.call_count == 3
+    assert not (tmp_path / "out").exists()
 
 
 def test_cli_no_network_listing_and_missing_asset_diagnostic(tmp_path):

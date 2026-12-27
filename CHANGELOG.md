@@ -10,7 +10,6 @@ Install with `python -m pip install --upgrade flet-anim`. On supported systems, 
 
 - Add real-time wallpaper playback with `play --wallpaper`, `--add`, `anim.play_wallpaper(...)` and `PetMode.WALLPAPER`. Use AppKit on macOS, an Explorer desktop host on Windows, and GTK on X11 or Wayland layer-shell. Switch between wallpaper and desktop windows while retaining the running player.
 - Add an experimental Android live wallpaper app with an offline Lumi sample, local ZIP import for Live2D and Spine, size and height controls, and Android's wallpaper picker. Build it separately with `pixi run --locked -e platforms android-wallpaper --sdk PATH`.
-
 - Let Studio add a preview to the wallpaper layer and restore its layout. Set `--timeout` to allow slower renderers more time to load a desktop model without changing the deadline for later frames.
 - Play an animation directly in a transparent corner window with `flet-anim play --desktop` or `anim.play_desktop(path)`. Live2D starts an available idle motion automatically. Use `--tap-action` with Live2D or Spine to play a reaction and resume the loop.
 - Open one animation from a phone with `play --web` on the computer. Each browser tab gets its own timeline and touch controls. Embedded Android and iOS hosts now report unsupported desktop renderers before trying to spawn a process.
@@ -19,10 +18,11 @@ Install with `python -m pip install --upgrade flet-anim`. On supported systems, 
 
 - Let pip select a desktop wheel by name on Windows x64, glibc Linux x86_64 and ARM64, and macOS 26+ on Apple Silicon and Intel. Check `doctor` for the installed `wheel_tag`. Other platforms can fall back to the portable distribution.
 - Add `platform-wheels` and `platform-check` to the locked Pixi `platforms` environment. Check binary architecture, library dependencies, notices and pip selection for Python 3.11–3.14. Platform release jobs are opt-in and test the staged wheels on each target before publication.
-
 - Build an integrated desktop wheel with `pixi run --locked desktop-wheel`. It includes five Spine families, the Cubism bridge and Core, native notices and all 12 sample sets. pip installs the desktop, graphics, Lottie and Rive dependencies. The portable wheel and sdist stay separate.
 - Show applicable Live2D and Spine terms before download and with `python -m flet_anim licenses`. Downloading, installing or using the respective runtime constitutes acceptance. Builds and playback no longer require a checkbox, terminal input or per-account file. Existing `--accept-license` invocations still work.
 - Report resolved Live2D libraries and bundled samples in `doctor`. Validate the active CPU slice of universal macOS Core libraries.
+- If GitHub temporarily fails to serve individual examples, try the pinned source archive once. Verify the selected files against the packaged SHA-256 manifest before writing them.
+
 ### Model playback
 
 - Read Spine animation inputs with `await actor.get_local_pose(deform=True)`. The optional bridge query returns local bone transforms, constraints and slots in draw order. Check `info.get("local_pose")` after startup.
@@ -30,6 +30,7 @@ Install with `python -m pip install --upgrade flet-anim`. On supported systems, 
 - Rewind the Cubism clock, breathing and physics on Live2D seeks and restarts with the updated ABI 1 bridge. Use `reset_dynamics()` independently when `info.get("reset_dynamics")` is true. Replacing a physics rig or pose releases the old one.
 - Render Live2D model opacity on the finished frame, and apply standalone part curves alongside native pose groups. Read the active motion's opacity with `actor.model_opacity`.
 - Play single-key Live2D curves as constant tracks. Group model, parameter and part opacity curves in runtime order and report incomplete segments before native playback. Motion files on disk stay unchanged.
+
 ### Studio and controls
 
 - Inspect transparent PNG crops and animation first frames in Studio. Zoom, pan or play a short loop in the export dialog without changing the saved composition.
